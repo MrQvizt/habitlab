@@ -49,6 +49,9 @@ const routes = ['today', 'meals', 'move', 'habits', 'progress', 'journey', 'body
       await audit(name);
     };
     await sheet('log sheet', () => page.click('.bottomnav .tab-log'));
+    await sheet('activity sheet', async () => { await page.click('.bottomnav .tab-log'); await page.click('.sheet .ql-tile[data-action=quickActivity]'); });
+    await sheet('habits sheet', async () => { await page.click('.bottomnav .tab-log'); await page.click('.sheet .ql-tile[data-action=quickHabits]'); });
+    await sheet('log sheet again', () => page.click('.bottomnav .tab-log'));
     await page.click('.sheet .ql-tile[data-action=openExtra]');
     await page.fill('.sheet [data-food-search]', 'kiwi green');
     await page.click('.sheet .food-hit >> nth=0');

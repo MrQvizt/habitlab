@@ -46,7 +46,7 @@ import { closeSheet } from './ui/sheet.js';
 import { sheetActions } from './views/sheets.js';
 import { daySummary, readDay } from './views/day.js';
 import youView from './views/you.js';
-import { openQuickLog } from './views/quicklog.js';
+import { openQuickLog, quickActions } from './views/quicklog.js';
 import { logPlannedActivity } from './views/move.js';
 
 const VIEWS = { you: youView, inbox: inboxView, account: accountView, sos: sosView, plan: planView, calendar: calendarView, join: joinView, rewards, journey: journeyView, wrap: wrapView, wake: wakeView, body: bodyView, start: onboarding, today: todayView, meals, move, habits, progress, checkin, learn, settings, shopping };
@@ -359,6 +359,7 @@ const GLOBAL = {
   ...calendarActions,
   ...organActions,
   ...ritualActions,
+  ...quickActions,
   activityDone(el, ev, ctx) {
     logPlannedActivity(ctx, el.dataset.id);
   },

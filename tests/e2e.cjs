@@ -102,7 +102,10 @@ const shots = process.argv[3] || null;
   }
   await page.fill('.sheet [data-food-search]', 'sausages');
   await page.click('.sheet .food-hit:has-text("Sausages (2)")');
-  await page.click('.sheet .side-chip:has-text("Side salad (no dressing)")');
+  // Build the plate piece by piece: the side comes from search too
+  if (await page.locator('.sheet .food-sides, .sheet .side-chip:has-text("Side salad")').count()) errors.push('no fixed side chips — sides come from search');
+  await page.fill('.sheet [data-food-search]', 'side salad');
+  await page.click('.sheet .food-hit:has-text("Side salad (no dressing)")');
   await page.waitForSelector('.sheet .food-total');
   if (!/385 kcal/.test(await page.textContent('.sheet .food-total'))) errors.push('picked total: ' + (await page.textContent('.sheet .food-total')));
   if ((await page.inputValue('.sheet input[name=kcal]')) !== '385') errors.push('kcal not filled from picks');

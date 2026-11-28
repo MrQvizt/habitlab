@@ -70,6 +70,8 @@ async function run(scale, width) {
   for (const r of routes) { await p.goto(base + '#/' + r); await p.waitForTimeout(r === 'today' ? 3000 : 300); await check(r); await p.reload(); }
   const sheet = async (label, fn) => { await p.goto(base + '#/today'); await p.waitForTimeout(300); try { await fn(); await check(label); } catch (e) { report[label] = ['could not open: ' + e.message.split('\n')[0]]; } await p.keyboard.press('Escape'); };
   await sheet('sheet: log', () => p.click('.bottomnav .tab-log'));
+  await sheet('sheet: activity', async () => { await p.click('.bottomnav .tab-log'); await p.click('.sheet .ql-tile[data-action=quickActivity]'); });
+  await sheet('sheet: habits', async () => { await p.click('.bottomnav .tab-log'); await p.click('.sheet .ql-tile[data-action=quickHabits]'); });
   await sheet('sheet: food picker', async () => { await p.click('.bottomnav .tab-log'); await p.click('.sheet .ql-tile[data-action=openExtra]'); await p.fill('.sheet [data-food-search]', 'chicken'); });
   await sheet('sheet: food picked', async () => { await p.click('.bottomnav .tab-log'); await p.click('.sheet .ql-tile[data-action=openExtra]'); await p.fill('.sheet [data-food-search]', 'kiwi green'); await p.click('.sheet .food-hit >> nth=0'); await p.fill('.sheet [data-food-search]', 'big mac'); await p.click('.sheet .food-hit >> nth=0'); });
   await sheet('sheet: builder', async () => { await p.click('.bottomnav .tab-log'); await p.click('.sheet .ql-tile[data-action=openExtra]'); await p.fill('.sheet [data-food-search]', 'burrito'); await p.click('.sheet .food-build'); for (const k of ['base.tortilla', 'protein.chicken', 'extras.guac', 'extras.guac']) await p.click(`.sheet [data-k="${k}"]`); });
