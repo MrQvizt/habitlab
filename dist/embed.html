@@ -1717,6 +1717,18 @@ body:has(.toast.show) .cal-fab { transform: translateY(-72px); }
 .cg-ev.cgx small { opacity: 1; color: var(--ink-2); }
 .cg-ev.cgx.done { opacity: 1; background: var(--surface-2); color: var(--ink-2); }
 .cg-ev.cgx.done small { color: var(--ink-3); }
+.ql-days { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.ql-days::-webkit-scrollbar { display: none; }
+.ql-days button { flex: none; border: 0; border-radius: 999px; padding: 8px 14px; background: var(--surface-2); font: inherit; font-size: var(--text-sm); font-weight: 600; color: var(--ink-2); cursor: pointer; }
+.ql-days button.on { background: var(--ink); color: var(--surface); }
+.act-sug { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.qh-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.qh-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px; border: 0; border-radius: 16px; background: var(--surface-2); font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
+.qh-row.on { background: var(--accent-tint); }
+.qh-row .check { flex: none; width: 30px; height: 30px; }
+.qh-row strong { display: block; font-weight: 600; }
+.qh-row small { display: block; color: var(--ink-3); font-size: var(--text-xs); }
+.int-opt:has(input:checked) small { color: var(--ink-2); }
 </style>
 <div class="app"><nav class="sidebar" aria-label="Main"></nav><main id="main" tabindex="-1"><div class="empty">Loading…</div></main></div>
 <nav class="bottomnav" aria-label="Main"></nav>
@@ -8732,7 +8744,7 @@ Object.assign(__m, { TEMPLATES, templateById, stepsOf, matchTemplates, buildFood
 // save a combination as one of your meals. Used by "Something else" on a planned meal and by
 // "Add something you ate".
 const { esc, icon, fmtNum } = __req(19);
-const { SIDES, SHOWN_SIDES, FOOD_CATS, FOOD_COUNT, searchFoods, totalOf, describe, foodById, foodOf, nutritionOf, gramsOf, ownFoods, newFoodId } = __req(13);
+const { FOOD_CATS, FOOD_COUNT, searchFoods, totalOf, describe, foodById, foodOf, nutritionOf, gramsOf, ownFoods, newFoodId } = __req(13);
 const { TEMPLATES, templateById, matchTemplates, stepsOf, buildFood } = __req(31);
 const { updateSheet } = __req(27);
 
@@ -8888,15 +8900,11 @@ function pickerHtml(show, state) {
   if (mode === 'build') return `<div class="food-picker">${builderHtml(show)}</div>`;
   if (mode === 'create') return `<div class="food-picker">${createHtml()}</div>`;
   const t = totalOf(items);
-  // Everyday sides as chips; anything else you picked through search stays visible too.
-  const chipSides = [...SHOWN_SIDES, ...SIDES.filter((x) => !SHOWN_SIDES.includes(x) && items.some((i) => i.id === x.id))];
-  const sides = chipSides.map((x) => `<button type="button" class="side-chip ${items.some((i) => i.id === x.id) ? 'on' : ''}" data-action="foodAdd" data-id="${x.id}">${esc(x.name)}${show && x.kcal ? ` <small>${fmtNum(x.kcal)}</small>` : ''}</button>`).join('');
   return `<div class="food-picker">
-      <label class="field" style="margin:0"><span class="sr-only">Search foods</span><input type="search" data-food-search data-show="${show ? 1 : 0}" value="${esc(query)}" placeholder="Search ${fmtNum(Math.floor(FOOD_COUNT / 100) * 100)}+ foods — kiwi, kefir, burrito…" autocomplete="off" enterkeyhint="search" aria-label="Search foods"></label>
+      <label class="field" style="margin:0"><span class="sr-only">Search foods</span><input type="search" data-food-search data-show="${show ? 1 : 0}" value="${esc(query)}" placeholder="${items.length ? 'Add more — potatoes, salad, a sauce…' : `Search ${fmtNum(Math.floor(FOOD_COUNT / 100) * 100)}+ foods — chicken, kiwi, burrito…`}" autocomplete="off" enterkeyhint="search" aria-label="Search foods"></label>
       <ul class="food-results">${resultsHtml(query, show)}</ul>
-      ${items.length ? `<div class="food-picked"><div class="over">Your meal</div><ul>${items.map((it, i) => itemHtml(it, i, show)).join('')}</ul>${show ? `<div class="food-total">${totalHtml(t)}</div>` : ''}
+      ${items.length ? `<div class="food-picked"><div class="over">Your meal · add each part with the search above</div><ul>${items.map((it, i) => itemHtml(it, i, show)).join('')}</ul>${show ? `<div class="food-total">${totalHtml(t)}</div>` : ''}
         <button type="button" class="link-btn" data-action="mealSave">${icon('star')}Add to my meals</button></div>` : quickHtml(state)}
-      <details class="food-sides" ${items.length ? 'open' : ''}><summary><strong>Add sides</strong> <span class="muted">salad, veggies, rice, sauce…</span></summary><div class="side-chips">${sides}</div></details>
       <p class="muted" style="font-size:var(--text-xs);margin:8px 0 0">Not there? <button type="button" class="link-btn" data-action="foodMode" data-m="create">Create a food</button> · Values are typical portions; most foods from USDA FoodData (public domain).</p>
     </div>`;
 }
@@ -8916,6 +8924,8 @@ const foodActions = {
     else items.push({ id, n: 1, u: 0 });
     query = '';
     rerender?.();
+    // Ready for the next part of the meal: chicken, then potatoes, then salad…
+    setTimeout(() => document.querySelector('.sheet [data-food-search]')?.focus({ preventScroll: true }), 30);
   },
   foodRemove(el) {
     items.splice(Number(el.dataset.i), 1);
@@ -12647,7 +12657,7 @@ __m.default = {
       ${h.own ? `<button class="icon-btn" data-action="ownDelete" data-id="${esc(h.id)}" aria-label="Delete ${esc(h.title)}">${icon('trash')}</button>` : ''}<button class="btn small tonal" data-action="add" data-id="${h.id}" aria-label="${full ? `Swap in ${esc(h.title)}` : `Add ${esc(h.title)}`}">${icon(full ? 'swap' : 'plus')}${full ? 'Swap in' : 'Add'}</button></div></li>`).join('');
     const libraryBlock = () => `<div class="scroll-x" style="margin-bottom:10px">${[['all', 'All'], ...(own.length ? [['own', 'Yours']] : []), ...Object.entries(HABIT_CATEGORIES)].map(([k, l]) => `<button type="button" class="qchip ${filter === k ? 'done' : ''}" style="padding-left:12px" data-action="filter" data-value="${k}" aria-pressed="${filter === k}">${esc(l)}</button>`).join('')}</div>
       <div class="card tight" style="${full ? 'box-shadow:none;margin:0' : ''}"><ul class="rows">${libRows || '<li class="empty-state">Nothing else in this category.</li>'}</ul></div>`;
-    return `<header class="page-head"><div><div class="eyebrow">${state.habits.active.length} of ${MAX_ACTIVE} active</div><h1>Habits</h1></div></header>
+    return `<header class="page-head"><div><div class="eyebrow">${state.habits.active.length} of ${MAX_ACTIVE} active</div><h1>Habits</h1></div>${state.habits.active.length ? '<button class="btn small tonal" data-action="quickHabits">Forgot one?</button>' : ''}</header>
       <p class="muted" style="margin:-8px 0 14px">Small actions tied to something you already do. One missed day doesn’t matter — just don’t miss twice.</p>
       ${active.length ? `<div class="card tight"><ul class="rows">${rows}</ul></div>` : `<div class="card empty-state">${icon('habits')}<strong>No active habits</strong>Pick one small habit from the library below.</div>`}
       ${active.length ? `<div class="section-head"><h2>Last 4 weeks</h2></div><div class="card">${habitGrid(active.map((a) => a.id), state.habits.log, date, 28, names)}</div>` : ''}
@@ -16760,9 +16770,14 @@ Object.assign(__m, {  });
 },
 /* js/views/quicklog.js */ 70: function (__m, __req) {
 // The (+) in the tab bar: everything you can log, one tap away, from any screen.
-const { icon } = __req(19);
+const { esc, icon } = __req(19);
 const store = __req(18);
-const { openSheet } = __req(27);
+const { openSheet, closeSheet, updateSheet } = __req(27);
+const { CARDIO } = __req(6);
+const { INTENSITY } = __req(7);
+const { searchHobbies, hobbyByName, intensityFromMet } = __req(11);
+const { habitById, habitLevels } = __req(10);
+const { addDays } = __req(0);
 const { itemKey } = __req(7);
 const { planEmoji, itemName } = __req(28);
 
@@ -16783,9 +16798,9 @@ function quickLogHtml(state) {
     <div class="ql-grid">
       ${tile('🍽️', 'Food', 'data-action="openExtra"')}
       ${tile('⚖️', 'Weight', 'data-action="openWeigh"')}
-      ${tile('🚶', 'Walk', 'data-action="cardioDone" data-mode="walk" data-min="30"')}
+      ${tile('🏃', 'Activity', 'data-action="quickActivity"')}
+      ${tile('✅', 'Habits', 'data-action="quickHabits"')}
       ${tile('👟', 'Steps', 'data-action="openSteps"')}
-      ${tile('🏃', 'Other activity', 'data-action="quickGo" data-href="#/move"')}
       ${tile('🌊', 'Craving', 'data-action="quickGo" data-href="#/sos"')}
       ${tile('📅', 'Add to calendar', `data-action="calAdd" data-date="${today}"`)}
       ${tile('🌙', 'Plan tomorrow', 'data-action="quickGo" data-href="#/plan"')}
@@ -16796,7 +16811,136 @@ function openQuickLog(ctx) {
   openSheet(quickLogHtml(ctx.state), { label: 'Log something' });
 }
 
-Object.assign(__m, { quickLogHtml, openQuickLog });
+// ---------- Days you can fill in: today and the six before ----------
+const dayLabel = (d, today) => (d === today ? 'Today' : d === addDays(today, -1) ? 'Yesterday' : new Date(d + 'T12:00').toLocaleDateString(undefined, { weekday: 'short' }));
+function dayChips(action, cur, n = 7) {
+  const today = store.today();
+  return `<div class="ql-days" role="radiogroup" aria-label="Which day">${Array.from({ length: n }, (_, i) => addDays(today, -i)).map((d) => `<button type="button" role="radio" aria-checked="${d === cur}" class="${d === cur ? 'on' : ''}" data-action="${action}" data-d="${d}">${esc(dayLabel(d, today))}</button>`).join('')}</div>`;
+}
+
+// ---------- Activity: one way to log any movement ----------
+let act = null;
+function activityHtml(state) {
+  const regular = state.profile.activities || [];
+  const opts = [...Object.entries(CARDIO).map(([k, c]) => [`c:${k}`, c.label]), ...regular.map((a) => [`a:${a.id}`, a.name])];
+  return `<div class="sheet-head"><div><div class="over">Log</div><h2>Activity</h2></div><button class="icon-btn" data-action="sheetClose" aria-label="Close">${icon('x')}</button></div>
+    <form data-form="quickActivitySave">
+      ${dayChips('quickActDay', act.date, 3)}
+      <div class="over" style="margin-top:12px">What did you do?</div>
+      <div class="side-chips">${opts.map(([v, l]) => `<button type="button" class="side-chip ${act.what === v ? 'on' : ''}" aria-pressed="${act.what === v}" data-action="quickActWhat" data-v="${esc(v)}">${esc(l)}</button>`).join('')}</div>
+      <div class="suggest-wrap" style="margin-top:8px"><input type="text" name="other" maxlength="40" value="${esc(act.other)}" placeholder="Something else — tennis, gardening, yoga…" autocomplete="off" data-act-other aria-label="Something else"><div class="act-sug"></div></div>
+      <div class="over" style="margin-top:14px">How long?</div>
+      <div class="quick-chips">${[10, 20, 30, 45, 60, 90].map((m) => `<button type="button" data-action="sheetQuickMin" data-v="${m}">${m} min</button>`).join('')}</div>
+      <div class="inline-inputs"><input type="number" name="minutes" inputmode="numeric" min="1" max="600" value="${act.minutes}" required aria-label="Minutes"><span class="unit">min</span></div>
+      <fieldset class="field" style="border:0;padding:0;margin:12px 0 0"><legend style="font-weight:600;margin-bottom:6px">How hard did it feel?</legend>
+        <div class="intensity-opts">${Object.entries(INTENSITY).map(([k, v]) => `<label class="int-opt"><input type="radio" name="intensity" value="${k}" ${k === act.intensity ? 'checked' : ''}><span><strong>${v.label}</strong><small>${esc(v.hint)}</small></span></label>`).join('')}</div></fieldset>
+      <button class="btn primary large block" style="margin-top:14px">Log activity</button>
+    </form>`;
+}
+document.addEventListener('input', (ev) => {
+  if (!ev.target.matches?.('[data-act-other]') || !act) return;
+  act.other = ev.target.value;
+  if (act.other.trim()) act.what = '';
+  const box = ev.target.parentElement.querySelector('.act-sug');
+  box.innerHTML = searchHobbies(act.other, 5).map((h) => `<button type="button" class="side-chip" data-action="quickActSug" data-v="${esc(h.name)}">${esc(h.name)}</button>`).join('');
+  document.querySelectorAll('.sheet [data-action=quickActWhat].on').forEach((b) => b.classList.remove('on'));
+});
+
+// ---------- Habits: tick them for today or a day you forgot ----------
+let habitDay = null;
+function habitsHtml(state) {
+  const active = store.visibleHabits(state);
+  const log = state.habits.log[habitDay] || {};
+  return `<div class="sheet-head"><div><div class="over">Log</div><h2>Habits</h2></div><button class="icon-btn" data-action="sheetClose" aria-label="Close">${icon('x')}</button></div>
+    <p class="muted" style="margin:0 0 8px;font-size:var(--text-sm)">Forgot to tick one? Pick the day and tick it now.</p>
+    ${dayChips('quickHabitDay', habitDay)}
+    ${active.length ? `<ul class="qh-list">${active.map((a) => {
+      const h = habitById(a.id);
+      const v = log[a.id];
+      const full = v === true || (typeof v === 'number' && v >= habitLevels(a.id).length);
+      return `<li><button class="qh-row ${v ? 'on' : ''}" aria-pressed="${!!v}" data-action="quickHabitToggle" data-id="${esc(a.id)}"><span class="check ${full ? 'on' : v ? 'partial' : ''}" aria-hidden="true">${v ? icon('check') : ''}</span><span class="grow"><strong>${esc(h?.title || a.id)}</strong><small>${esc(a.cue)}</small></span></button></li>`;
+    }).join('')}</ul>` : `<p class="muted">No habits yet. <a href="#/habits">Pick one</a></p>`}`;
+}
+
+const quickActions = {
+  quickActivity(el, ev, ctx) {
+    act = { date: store.today(), what: 'c:walk', other: '', minutes: 30, intensity: 'moderate' };
+    openSheet(activityHtml(ctx.state), { label: 'Log activity' });
+  },
+  quickActDay(el, ev, ctx) {
+    keepActForm();
+    act.date = el.dataset.d;
+    updateSheet(activityHtml(ctx.state));
+  },
+  quickActWhat(el, ev, ctx) {
+    keepActForm();
+    act.what = el.dataset.v;
+    act.other = '';
+    const a = el.dataset.v.startsWith('a:') ? (ctx.state.profile.activities || []).find((x) => `a:${x.id}` === el.dataset.v) : null;
+    if (a?.intensity) act.intensity = a.intensity;
+    if (a?.minutes) act.minutes = a.minutes;
+    updateSheet(activityHtml(ctx.state));
+  },
+  quickActSug(el, ev, ctx) {
+    keepActForm();
+    act.other = el.dataset.v;
+    act.what = '';
+    const h = hobbyByName(el.dataset.v);
+    if (h) act.intensity = intensityFromMet(h.met);
+    updateSheet(activityHtml(ctx.state));
+  },
+  quickActivitySave(form, ev, ctx, data) {
+    const minutes = Math.round(Number(data.minutes));
+    if (!(minutes > 0 && minutes <= 600)) return ctx.toast('How many minutes?');
+    const intensity = INTENSITY[data.intensity] ? data.intensity : 'moderate';
+    const other = String(data.other || '').trim().slice(0, 40);
+    let entry;
+    if (other) entry = { kind: 'activity', name: other, intensity, minutes };
+    else if (act.what.startsWith('a:')) {
+      const a = (ctx.state.profile.activities || []).find((x) => `a:${x.id}` === act.what);
+      entry = a ? { kind: 'activity', actId: a.id, name: a.name, intensity, minutes } : null;
+    } else if (CARDIO[act.what.slice(2)]) entry = { kind: 'cardio', mode: act.what.slice(2), intensity, minutes };
+    if (!entry) return ctx.toast('Pick what you did, or type it.');
+    const date = act.date;
+    closeSheet();
+    ctx.update((st) => {
+      st.workouts.log[date] = [...(st.workouts.log[date] || []), entry];
+      return st;
+    });
+    ctx.toast(`${entry.name || CARDIO[entry.mode].label} logged — ${minutes} min${date === store.today() ? '' : `, ${dayLabel(date, store.today()).toLowerCase()}`}`);
+  },
+  quickHabits(el, ev, ctx) {
+    habitDay = store.today();
+    openSheet(habitsHtml(ctx.state), { label: 'Log habits' });
+  },
+  quickHabitDay(el, ev, ctx) {
+    habitDay = el.dataset.d;
+    updateSheet(habitsHtml(ctx.state));
+  },
+  quickHabitToggle(el, ev, ctx) {
+    const id = el.dataset.id;
+    const day = habitDay;
+    const was = !!ctx.state.habits.log[day]?.[id];
+    ctx.update((st) => {
+      const d = { ...(st.habits.log[day] || {}) };
+      if (was) delete d[id];
+      else d[id] = true;
+      st.habits.log = { ...st.habits.log, [day]: d };
+      return st;
+    }, { quiet: day !== store.today() });
+    updateSheet(habitsHtml(ctx.state));
+    if (!was && day !== store.today()) ctx.toast(`Ticked for ${dayLabel(day, store.today()).toLowerCase()} — your streak counts it`);
+  },
+};
+function keepActForm() {
+  const f = document.querySelector('.sheet form[data-form=quickActivitySave]');
+  if (!f || !act) return;
+  act.minutes = Number(f.minutes.value) || act.minutes;
+  act.intensity = f.querySelector('input[name=intensity]:checked')?.value || act.intensity;
+  act.other = f.other.value;
+}
+
+Object.assign(__m, { quickLogHtml, openQuickLog, quickActions });
 },
 /* js/app.js */ 71: function (__m, __req) {
 // Habit Lab — app shell: routing, persistence and event delegation.
@@ -16847,7 +16991,7 @@ const { closeSheet } = __req(27);
 const { sheetActions } = __req(33);
 const { daySummary, readDay } = __req(22);
 const youView = __req(69).default;
-const { openQuickLog } = __req(70);
+const { openQuickLog, quickActions } = __req(70);
 const { logPlannedActivity } = __req(30);
 
 const VIEWS = { you: youView, inbox: inboxView, account: accountView, sos: sosView, plan: planView, calendar: calendarView, join: joinView, rewards, journey: journeyView, wrap: wrapView, wake: wakeView, body: bodyView, start: onboarding, today: todayView, meals, move, habits, progress, checkin, learn, settings, shopping };
@@ -17160,6 +17304,7 @@ const GLOBAL = {
   ...calendarActions,
   ...organActions,
   ...ritualActions,
+  ...quickActions,
   activityDone(el, ev, ctx) {
     logPlannedActivity(ctx, el.dataset.id);
   },

@@ -51,6 +51,28 @@ const shots = process.argv[3] || null;
   await page.click('.sheet .ql-tile[data-action=openWeigh]');
   await page.waitForSelector('.sheet form[data-form=sheetWeigh]');
   await page.keyboard.press('Escape');
+  // One Activity entry for any movement (no separate "walk" and "other activity")
+  if (await page.locator('.ql-tile:has-text("Walk"), .ql-tile:has-text("Other activity")').count()) errors.push('log sheet should have one Activity tile');
+  await page.click('.bottomnav .tab-log');
+  await page.click('.sheet .ql-tile[data-action=quickActivity]');
+  await page.fill('.sheet [data-act-other]', 'tenn');
+  await page.click('.sheet .act-sug button >> nth=0');
+  await page.click('.sheet .quick-chips button:has-text("45 min")');
+  await page.click('.sheet .ql-days button >> nth=1');
+  await page.click('.sheet form[data-form=quickActivitySave] button.primary');
+  await page.waitForSelector('.toast.show >> text=45 min');
+  const acts = await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('habitlab.v1')); const d = new Date(Date.now() - 864e5); const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; return s.workouts.log[k] || []; });
+  if (!acts.some((x) => /tennis/i.test(x.name || '') && x.minutes === 45)) errors.push('activity should be logged on the chosen day: ' + JSON.stringify(acts));
+  // Habits from the Log sheet, including a day you forgot
+  await page.click('.bottomnav .tab-log');
+  await page.click('.sheet .ql-tile[data-action=quickHabits]');
+  await page.click('.sheet .ql-days button >> nth=2');
+  const hid = await page.getAttribute('.sheet .qh-row:not(.on) >> nth=0', 'data-id');
+  await page.click(`.sheet .qh-row[data-id="${hid}"]`);
+  await page.waitForSelector(`.sheet .qh-row.on[data-id="${hid}"]`);
+  const ticked = await page.evaluate((id) => { const s = JSON.parse(localStorage.getItem('habitlab.v1')); const d = new Date(Date.now() - 2 * 864e5); const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; return !!s.habits.log[k]?.[id]; }, hid);
+  if (!ticked) errors.push('a habit ticked for two days ago should be saved on that day');
+  await page.keyboard.press('Escape');
   // A strength session in the calendar opens its preview with Start, Move day and Set time
   await page.goto(base + '#/calendar');
   await page.click('button[data-action=calView][data-v=month]');

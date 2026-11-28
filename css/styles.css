@@ -1710,3 +1710,15 @@ body:has(.toast.show) .cal-fab { transform: translateY(-72px); }
 .cg-ev.cgx small { opacity: 1; color: var(--ink-2); }
 .cg-ev.cgx.done { opacity: 1; background: var(--surface-2); color: var(--ink-2); }
 .cg-ev.cgx.done small { color: var(--ink-3); }
+.ql-days { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.ql-days::-webkit-scrollbar { display: none; }
+.ql-days button { flex: none; border: 0; border-radius: 999px; padding: 8px 14px; background: var(--surface-2); font: inherit; font-size: var(--text-sm); font-weight: 600; color: var(--ink-2); cursor: pointer; }
+.ql-days button.on { background: var(--ink); color: var(--surface); }
+.act-sug { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.qh-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.qh-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px; border: 0; border-radius: 16px; background: var(--surface-2); font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
+.qh-row.on { background: var(--accent-tint); }
+.qh-row .check { flex: none; width: 30px; height: 30px; }
+.qh-row strong { display: block; font-weight: 600; }
+.qh-row small { display: block; color: var(--ink-3); font-size: var(--text-xs); }
+.int-opt:has(input:checked) small { color: var(--ink-2); }

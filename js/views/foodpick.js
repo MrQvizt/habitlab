@@ -3,7 +3,7 @@
 // save a combination as one of your meals. Used by "Something else" on a planned meal and by
 // "Add something you ate".
 import { esc, icon, fmtNum } from '../ui/dom.js';
-import { SIDES, SHOWN_SIDES, FOOD_CATS, FOOD_COUNT, searchFoods, totalOf, describe, foodById, foodOf, nutritionOf, gramsOf, ownFoods, newFoodId } from '../data/fooddb.js';
+import { FOOD_CATS, FOOD_COUNT, searchFoods, totalOf, describe, foodById, foodOf, nutritionOf, gramsOf, ownFoods, newFoodId } from '../data/fooddb.js';
 import { TEMPLATES, templateById, matchTemplates, stepsOf, buildFood } from '../data/builder.js';
 import { updateSheet } from '../ui/sheet.js';
 
@@ -159,15 +159,11 @@ export function pickerHtml(show, state) {
   if (mode === 'build') return `<div class="food-picker">${builderHtml(show)}</div>`;
   if (mode === 'create') return `<div class="food-picker">${createHtml()}</div>`;
   const t = totalOf(items);
-  // Everyday sides as chips; anything else you picked through search stays visible too.
-  const chipSides = [...SHOWN_SIDES, ...SIDES.filter((x) => !SHOWN_SIDES.includes(x) && items.some((i) => i.id === x.id))];
-  const sides = chipSides.map((x) => `<button type="button" class="side-chip ${items.some((i) => i.id === x.id) ? 'on' : ''}" data-action="foodAdd" data-id="${x.id}">${esc(x.name)}${show && x.kcal ? ` <small>${fmtNum(x.kcal)}</small>` : ''}</button>`).join('');
   return `<div class="food-picker">
-      <label class="field" style="margin:0"><span class="sr-only">Search foods</span><input type="search" data-food-search data-show="${show ? 1 : 0}" value="${esc(query)}" placeholder="Search ${fmtNum(Math.floor(FOOD_COUNT / 100) * 100)}+ foods — kiwi, kefir, burrito…" autocomplete="off" enterkeyhint="search" aria-label="Search foods"></label>
+      <label class="field" style="margin:0"><span class="sr-only">Search foods</span><input type="search" data-food-search data-show="${show ? 1 : 0}" value="${esc(query)}" placeholder="${items.length ? 'Add more — potatoes, salad, a sauce…' : `Search ${fmtNum(Math.floor(FOOD_COUNT / 100) * 100)}+ foods — chicken, kiwi, burrito…`}" autocomplete="off" enterkeyhint="search" aria-label="Search foods"></label>
       <ul class="food-results">${resultsHtml(query, show)}</ul>
-      ${items.length ? `<div class="food-picked"><div class="over">Your meal</div><ul>${items.map((it, i) => itemHtml(it, i, show)).join('')}</ul>${show ? `<div class="food-total">${totalHtml(t)}</div>` : ''}
+      ${items.length ? `<div class="food-picked"><div class="over">Your meal · add each part with the search above</div><ul>${items.map((it, i) => itemHtml(it, i, show)).join('')}</ul>${show ? `<div class="food-total">${totalHtml(t)}</div>` : ''}
         <button type="button" class="link-btn" data-action="mealSave">${icon('star')}Add to my meals</button></div>` : quickHtml(state)}
-      <details class="food-sides" ${items.length ? 'open' : ''}><summary><strong>Add sides</strong> <span class="muted">salad, veggies, rice, sauce…</span></summary><div class="side-chips">${sides}</div></details>
       <p class="muted" style="font-size:var(--text-xs);margin:8px 0 0">Not there? <button type="button" class="link-btn" data-action="foodMode" data-m="create">Create a food</button> · Values are typical portions; most foods from USDA FoodData (public domain).</p>
     </div>`;
 }
@@ -187,6 +183,8 @@ export const foodActions = {
     else items.push({ id, n: 1, u: 0 });
     query = '';
     rerender?.();
+    // Ready for the next part of the meal: chicken, then potatoes, then salad…
+    setTimeout(() => document.querySelector('.sheet [data-food-search]')?.focus({ preventScroll: true }), 30);
   },
   foodRemove(el) {
     items.splice(Number(el.dataset.i), 1);
