@@ -400,7 +400,18 @@ export const sheetActions = {
     updateSheet(mealSheetHtml(ctx.state, date, slot));
     ctx.toast(`Swapped for ${byId(recipe).name}${days.length > 1 ? ` on ${days.length} days` : ''}`, { action: { label: 'Undo', run: () => (ctx.set(prev, { quiet: true }), closeSheet()) } });
   },
-  openWeigh(el, ev, ctx) {
+  /** A habit in your schedule: tick it today, fill in a past day, or just see it ahead. */
+  calHabit(el, ev, ctx) {
+    const d = el.dataset.date;
+    const today = store.today();
+    if (d === today) return sheetActions.openHabit(el, ev, ctx);
+    if (d < today && d >= addDays(today, -7)) return ctx.go(`#/today/${d}`);
+    ctx.toast(d > today ? 'You’ll tick this off on the day. Drag it to change its time.' : 'That day is too long ago to change.');
+  },
+  calWeigh(el, ev, ctx) {
+    if (el.dataset.date > store.today()) return ctx.toast('Weigh in on the morning itself.');
+    sheetActions.openWeigh({ dataset: { pickDate: el.dataset.date === store.today() ? '' : '1' } }, ev, ctx);
+  },  openWeigh(el, ev, ctx) {
     openSheet(weighSheetHtml(ctx.state, el.dataset.pickDate === '1'), { label: 'Weigh-in' });
   },
   openWaist(el, ev, ctx) {

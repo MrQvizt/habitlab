@@ -1122,3 +1122,21 @@ test('plan tomorrow: ratings and if-then plans are kept; junk and unknown situat
   assert.deepEqual(s.reflect, { '2026-11-28': { rate: 4, note: 'prepped lunch' }, '2026-11-27': { rate: 5 } });
   assert.deepEqual(s.ritual['2026-11-29'], { situations: ['out'], plans: [{ sit: 'out', text: 'If I eat out, I’ll pick fish' }], kept: [0] });
 });
+
+test('a habit you moved in your schedule sits at that time every day; others follow their cue', async () => {
+  const { planDay } = await import('../js/engine/dayplan.js');
+  const profile = { schedule: { wake: '07:00', bed: '23:00' } };
+  const meals = [{ slot: 'lunch', time: 12 * 60 + 30 }];
+  const { timed } = planDay(profile, { meals, habits: [{ id: 'walk_after_meal', cue: 'After I finish lunch', time: '18:15' }, { id: 'veg_half', cue: 'After I finish lunch' }] });
+  const moved = timed.find((t) => t.id === 'walk_after_meal');
+  const cue = timed.find((t) => t.id === 'veg_half');
+  assert.equal(moved.time, 18 * 60 + 15);
+  assert.equal(cue.time, 13 * 60);
+  const { sanitize, emptyState } = await import('../js/store.js');
+  const s = sanitize({ ...emptyState(), habits: { ...emptyState().habits, active: [{ id: 'walk_after_meal', cue: 'x', time: '18:15' }, { id: 'veg_half', cue: 'y', time: '99:00' }] } });
+  assert.equal(s.habits.active[0].time, '18:15');
+  assert.equal(s.habits.active[1].time, undefined);
+  // Everyday event types survive saving
+  const e = sanitize({ ...emptyState(), events: [{ id: 'ev_a', title: 'Dentist', date: '2026-11-30', time: '09:00', kind: 'appointment' }, { id: 'ev_b', title: 'Work', date: '2026-11-30', kind: 'work' }] });
+  assert.deepEqual(e.events.map((x) => x.kind), ['appointment', 'work']);
+});
