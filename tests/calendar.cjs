@@ -33,7 +33,43 @@ const base = process.argv[2] || 'http://localhost:8771/';
   await page.addLocatorHandler(page.locator('.modal-wrap'), async () => page.click('.modal-wrap button >> nth=-1'));
   await page.goto(base + '#/move');
   await page.click('.plan-tabs a[href="#/calendar"]');
-  // Opens in the 3-day time grid; switch to Schedule (list) for the steps below
+  // Opens on your whole day: meals by name, habits, the weigh-in and what's done, on one timeline
+  await page.waitForSelector('.cal-v-day .cg');
+  if ((await page.locator('.cg-col').count()) !== 1) errors.push('Schedule should open on the Day view');
+  if ((await page.locator('.cal-v-day .cgx.k-meal').count()) < 3) errors.push('the day should show every planned meal as a block');
+  if (!(await page.locator('.cal-v-day .cgx.k-meal >> text=Lunch').count())) errors.push('meal blocks should say which meal and what it is');
+  if (!(await page.locator('.cal-v-day .cgx.k-habitx, .cal-v-day .cal-chip.k-habitx').count())) errors.push('the day should show your habits');
+  if (!/of \d+ done|things planned/.test(await page.textContent('.cg-sum'))) errors.push('the day should say how much is done');
+  // Hold and drag lunch to 14:00: it moves for this day only
+  const dragToTime = async (sel, hhmm) => {
+    const el = page.locator(sel).first();
+    const box = await el.boundingBox();
+    const col = await page.locator('.cal-v-day .cg-col').boundingBox();
+    const h0 = await page.evaluate(() => { const t = document.querySelector('.cg-hours span'); return Number(t.textContent.slice(0, 2)); });
+    const [h, m] = hhmm.split(':').map(Number);
+    await page.mouse.move(box.x + 30, box.y + 6);
+    await page.mouse.down();
+    await page.waitForTimeout(550);
+    const y = col.y + ((h * 60 + m - h0 * 60) / 60) * 64 + 2;
+    await page.mouse.move(box.x + 30, (box.y + y) / 2, { steps: 4 });
+    await page.mouse.move(box.x + 30, y, { steps: 4 });
+    await page.mouse.up();
+  };
+  await page.evaluate(() => document.querySelector('.cg-scroll').scrollTo(0, 5 * 64));
+  await page.waitForFunction(() => !document.documentElement.matches(':active-view-transition')).catch(() => {});
+  await page.waitForTimeout(400);
+  await dragToTime('.cal-v-day .cgx.k-meal:has-text("Lunch")', '14:00');
+  await page.waitForSelector('.toast.show >> text=Lunch at 14:00');
+  const mt = await page.evaluate(() => JSON.parse(localStorage.getItem('habitlab.v1')).mealTimes);
+  if (!Object.values(mt || {}).some((x) => x.lunch === '14:00')) errors.push('dragging lunch should move it for this day: ' + JSON.stringify(mt));
+  if (!(await page.locator('.cal-v-day .cgx.k-meal:has-text("Lunch") >> text=14:00').count())) errors.push('lunch should now show at 14:00');
+  // Your everyday things can go in too (the tap that ends a drag is ignored for a moment)
+  await page.waitForTimeout(450);
+  await page.click('.cal-fab');
+  await page.waitForSelector('.sheet [data-action=calQuick]');
+  if (!(await page.locator('.sheet [data-action=calQuick][data-kind=work]').count()) || !(await page.locator('.sheet [data-action=calQuick][data-kind=appointment]').count())) errors.push('quick add should offer work and appointments');
+  await page.keyboard.press('Escape');
+  await page.click('.cal-views [data-v="3day"]');
   await page.waitForSelector('.cg');
   if ((await page.locator('.cg-col').count()) !== 3) errors.push('3-day view should show 3 columns');
   // Your meals and sleep are in the calendar too: tap a meal to open it; both can be hidden

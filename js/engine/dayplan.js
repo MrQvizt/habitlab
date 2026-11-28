@@ -49,7 +49,8 @@ export function planDay(profile, { meals = [], habits = [], weigh = false }) {
   if (weigh) timed.push({ kind: 'weigh', time: d.wake + 5, label: 'Morning', order: 0 });
   meals.forEach((m, i) => timed.push({ kind: 'meal', time: m.time, slot: m.slot, order: 2 + i }));
   habits.forEach((h, i) => {
-    const at = cueTime(h.cue, profile, mt);
+    // A time you set for the habit (dragged in your schedule) beats the one read from its cue.
+    const at = h.time && /^\d{2}:\d{2}$/.test(h.time) ? { time: Number(h.time.slice(0, 2)) * 60 + Number(h.time.slice(3)), label: h.time } : cueTime(h.cue, profile, mt);
     if (at) timed.push({ kind: 'habit', id: h.id, time: at.time, label: at.label, order: 1 + i / 100 });
     else anytime.push({ kind: 'habit', id: h.id });
   });
