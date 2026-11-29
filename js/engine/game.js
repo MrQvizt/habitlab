@@ -9,7 +9,7 @@
 // - A small, unpredictable "lucky bonus" (variable reward) makes ticking things off more fun.
 //   It is deterministic per item, so it can't be re-rolled.
 import { addDays, daysBetween, weekStart, hashString, planDayFor } from './util.js';
-import { stepGoal, creditedMinutes } from './workouts.js';
+import { creditedMinutes } from './workouts.js';
 import { habitLevels, levelIndex } from './habits.js';
 import { bodyCollection } from './body.js';
 
@@ -22,7 +22,6 @@ export const XP = {
   strength: 40,
   cardioBase: 10, // + 1 XP per 3 minutes, capped
   cardioMax: 40,
-  steps: 15, // daily step goal reached
   checkin: 50,
   perfectDay: 25, // all daily quests done
   lucky: 10,
@@ -90,9 +89,6 @@ export function dayAwards(state, date, { habitsOnly = false } = {}) {
     else if (w.kind === 'activity') add(`activity:${date}:${i}`, 'cardio', `${w.name || 'Activity'} (${w.minutes} min)`, Math.min(XP.cardioMax, XP.cardioBase + Math.floor((w.minutes || 0) / 3)), true);
     else if (w.kind === 'cardio') add(`cardio:${date}:${i}`, 'cardio', `${w.minutes} min ${w.mode || 'cardio'}`, Math.min(XP.cardioMax, XP.cardioBase + Math.floor((w.minutes || 0) / 3)), true);
   });
-  const p = state.profile || {};
-  const goal = stepGoal(p.baselineSteps, p.stepLevel || 0, p.age);
-  if ((state.steps?.[date] || 0) >= goal) add(`steps:${date}`, 'steps', 'Step goal reached', XP.steps);
   if (state.checkins?.some((c) => c.date === date)) add(`checkin:${date}`, 'checkin', 'Weekly check-in', XP.checkin);
   for (const [ws, seen] of Object.entries(state.wraps || {})) if (seen === date) add(`wrap:${ws}`, 'wrap', 'Body Wrap opened', XP.wrap);
   if (state.wakes?.[date]) add(`wake:${date}`, 'wake', 'Morning intention', XP.wake);
@@ -114,10 +110,9 @@ export function quests(state, date, { habitsOnly = false } = {}) {
     const doneH = active.filter((a) => state.habits.log?.[date]?.[a.id]).length;
     out.push({ id: 'habits', label: active.length === 1 ? 'Do your habit' : `Do your ${active.length} habits`, progress: doneH, total: active.length, done: doneH === active.length, href: '#/habits' });
   }
-  const p = state.profile || {};
-  const goal = stepGoal(p.baselineSteps, p.stepLevel || 0, p.age);
-  const moved = (state.workouts?.log?.[date] || []).length > 0 || (state.steps?.[date] || 0) >= goal;
-  out.push({ id: 'move', label: 'Move today', hint: 'A session, an activity, a walk or your step goal', progress: moved ? 1 : 0, total: 1, done: moved, href: '#/move' });
+  // Movement you go out of your way for — a walk, the gym, a class, squash. Everyday steps don't count.
+  const moved = (state.workouts?.log?.[date] || []).length > 0;
+  out.push({ id: 'move', label: 'Move today', hint: 'A session, a walk or an activity you set out to do', progress: moved ? 1 : 0, total: 1, done: moved, href: '#/move' });
   if (!habitsOnly) {
     const w = state.weights?.some((x) => x.date === date);
     out.push({ id: 'weigh', label: 'Weigh in', progress: w ? 1 : 0, total: 1, done: !!w, href: '#/today' });
@@ -174,7 +169,7 @@ export const BADGES = [
   { id: 'level_up_move', name: 'Level Up', icon: 'progress', how: 'Move up to a harder exercise', check: (s) => s.exerciseLevelUps >= 1 },
   { id: 'cardio_150', name: 'Guideline Hit', icon: 'move', how: 'Log 150+ active minutes in one week', check: (s) => s.bestWeekMinutes >= 150 },
   { id: 'cardio_250', name: 'Maintainer Pace', icon: 'move', how: 'Log 250+ active minutes in one week', check: (s) => s.bestWeekMinutes >= 250 },
-  { id: 'steps_5', name: 'Step Up', icon: 'move', how: 'Reach your step goal on 5 days', check: (s) => s.stepDays >= 5 },
+  { id: 'steps_5', name: 'Extra Mile', icon: 'move', how: 'Go for a walk or an activity on purpose 5 times', check: (s) => (s.moveDays || 0) >= 5 },
   { id: 'small_wins_5', name: 'Small Steps', icon: 'habits', how: 'Log 5 small wins — every step counts', check: (s) => s.smallWins >= 5 },
   { id: 'habit_7', name: 'Habit Hatchling', icon: 'habits', how: 'Tick a habit 7 times', check: (s) => s.habitTicksMax >= 7 },
   { id: 'habit_graduate', name: 'Graduate', icon: 'habits', how: 'Graduate a habit once it’s automatic', check: (s) => s.graduated >= 1 },
@@ -205,7 +200,7 @@ export function clearDayCache() {
 function dayFingerprint(state, date, idx) {
   const plan = mealsFor(state, date).map((m) => m.slot + ':' + m.recipeId).join(',');
   return JSON.stringify([
-    state.mealLog?.[date], plan, state.habits?.log?.[date], state.workouts?.log?.[date], state.steps?.[date] || 0,
+    state.mealLog?.[date], plan, state.habits?.log?.[date], state.workouts?.log?.[date],
     idx.weighed.has(date), idx.checked.has(date), idx.wraps.get(date) || null, state.wakes?.[date] || null,
   ]);
 }
@@ -234,12 +229,12 @@ export function summary(state, today, { habitsOnly = false, trendKg = null } = {
   const activeDays = new Set();
   const byDay = {};
   let xp = 0;
-  const stats = { smallWins: 0, mealsLogged: 0, fullDays: 0, perfectDays: 0, strength: 0, stepDays: 0, weighIns: 0, checkins: (state.checkins || []).length, graduated: (state.habits?.retired || []).length };
+  const stats = { smallWins: 0, mealsLogged: 0, fullDays: 0, perfectDays: 0, strength: 0, weighIns: 0, checkins: (state.checkins || []).length, graduated: (state.habits?.retired || []).length };
   const recipes = new Set();
   const habitTicks = {};
   // Settings that change any day's awards (quests use the active habit list and step goal).
   const idx = dayIndexes(state);
-  const ctxKey = JSON.stringify([habitsOnly, p.baselineSteps, p.stepLevel, p.age, (state.habits?.active || []).map((a) => a.id)]);
+  const ctxKey = JSON.stringify([habitsOnly, p.age, (state.habits?.active || []).map((a) => a.id)]);
   for (let i = span; i >= 0; i--) {
     const date = addDays(today, -i);
     const awards = cachedDayAwards(state, date, habitsOnly, ctxKey, idx);
@@ -253,7 +248,7 @@ export function summary(state, today, { habitsOnly = false, trendKg = null } = {
       else if (a.kind === 'fullDay') stats.fullDays++;
       else if (a.kind === 'perfect') stats.perfectDays++;
       else if (a.kind === 'strength') stats.strength++;
-      else if (a.kind === 'steps') stats.stepDays++;
+      else if (a.kind === 'cardio') stats.moveDays = (stats.moveDays || 0) + 1;
       else if (a.kind === 'weigh') stats.weighIns++;
       else if (a.kind === 'habitSmall') stats.smallWins = (stats.smallWins || 0) + 1;
     }

@@ -2,7 +2,7 @@
 import { html, esc, icon, progressBar, fmtNum } from '../ui/dom.js';
 import * as store from '../store.js';
 import { logDate, validLogDate } from '../viewdate.js';
-import { progressChain, stepOf, stepGoal, REP_RANGE, INTENSITY, creditedMinutes } from '../engine/workouts.js';
+import { progressChain, stepOf, REP_RANGE, INTENSITY, creditedMinutes } from '../engine/workouts.js';
 import { chips } from '../ui/dom.js';
 import { HOBBIES, HOBBY_CATEGORIES, intensityFromMet, hobbyByName, hobbySearchText, searchHobbies } from '../data/hobbies.js';
 import { CARDIO, WARMUP, COOLDOWN, CHAINS } from '../data/exercises.js';

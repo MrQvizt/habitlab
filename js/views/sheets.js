@@ -1,5 +1,5 @@
 // Bottom-sheet flows shared by Today and Meals: a meal's detail + logging, weigh-in stepper,
-// steps, extra food and habit detail. Every reversible change offers Undo instead of asking first.
+// extra food and habit detail. Every reversible change offers Undo instead of asking first.
 import { esc, icon, fmtNum, toKg, weightNum } from '../ui/dom.js';
 import { openSheet, closeSheet, updateSheet } from '../ui/sheet.js';
 import * as store from '../store.js';
@@ -10,7 +10,6 @@ import { totalOf } from '../data/fooddb.js';
 import { mealsFor, setMealStatus, markChosen, dayIndex, computeIntake } from './shared.js';
 import { byId, scaledNutrition, swapTo, swapOptions, ingredientText, SLOT_LABEL } from '../engine/meals.js';
 import { habitById, streak, habitLevels, levelIndex, levelValue } from '../engine/habits.js';
-import { stepGoal } from '../engine/workouts.js';
 import { round, weekStart, isoDate, addDays } from '../engine/util.js';
 import { toHHMM } from '../engine/schedule.js';
 
@@ -196,21 +195,6 @@ function weighSheetHtml(state, withDate = false) {
         <button type="button" data-action="sheetStep" data-d="${step}" aria-label="Increase">+</button>
       </div>
       <button class="btn primary large block" style="margin-top:14px">Save weigh-in</button>
-    </form>`;
-}
-
-// ---------- Steps ----------
-function stepsSheetHtml(state) {
-  const date = logDate();
-  const goal = stepGoal(state.profile.baselineSteps, state.profile.stepLevel || 0, state.profile.age);
-  const cur = state.steps[date] || 0;
-  return `<div class="sheet-head"><div><div class="over">Steps · goal ${fmtNum(goal)}</div><h2>Steps today</h2></div><button class="icon-btn" data-action="sheetClose" aria-label="Close">${icon('x')}</button></div>
-    <p class="muted" style="margin:0">Copy the number from your phone or watch.</p>
-    <form data-form="sheetSteps">
-      <div class="stepper"><button type="button" data-action="sheetStep" data-d="-500" aria-label="Minus 500">−</button>
-      <div class="val"><input name="steps" type="number" inputmode="numeric" min="0" max="100000" step="1" value="${cur}" autofocus aria-label="Steps"><span class="unit">steps</span></div>
-      <button type="button" data-action="sheetStep" data-d="500" aria-label="Plus 500">+</button></div>
-      <button class="btn primary large block" style="margin-top:14px">Save steps</button>
     </form>`;
 }
 
@@ -458,21 +442,6 @@ export const sheetActions = {
     ctx.undoable(Math.abs(kg - prevTrend) > 8 ? 'Saved — that’s a big jump; double-check the units.' : 'Weigh-in saved', (st) => {
       st.weights = st.weights.filter((w) => w.date !== date).concat({ date, kg: round(kg, 0.01) }).sort((a, b) => (a.date < b.date ? -1 : 1));
       if (st.habits.active.some((a) => a.id === 'weigh_daily')) st.habits.log[date] = { ...(st.habits.log[date] || {}), weigh_daily: true };
-      return st;
-    });
-  },
-  openSteps(el, ev, ctx) {
-    openSheet(stepsSheetHtml(ctx.state), { label: 'Steps' });
-  },
-  sheetSteps(form, ev, ctx, data) {
-    const n = Math.round(Number(data.steps));
-    if (!(n >= 0)) return;
-    const date = logDate();
-    closeSheet();
-    ctx.undoable('Steps saved', (st) => {
-      st.steps[date] = n;
-      const goal = stepGoal(st.profile.baselineSteps, st.profile.stepLevel || 0, st.profile.age);
-      if (n >= goal && st.habits.active.some((a) => a.id === 'step_goal')) st.habits.log[date] = { ...(st.habits.log[date] || {}), step_goal: true };
       return st;
     });
   },

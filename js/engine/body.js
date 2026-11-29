@@ -3,7 +3,7 @@
 // fact with its source (keys of the source list in data/learn.js). Claims stay at the level of the
 // evidence: "linked to", "lowers risk", never promises about one person.
 import { addDays, daysBetween, weekStart, planDayFor } from './util.js';
-import { creditedMinutes, stepGoal } from './workouts.js';
+import { creditedMinutes } from './workouts.js';
 import { byId, scaledNutrition } from './meals.js';
 import { trendSeries } from './trend.js';
 import { hobbyByName } from '../data/hobbies.js';
@@ -79,18 +79,13 @@ export function weekBody(state, ws, { asOf = addDays(ws, 6), habitsOnly = false,
     const d = addDays(ws, i);
     if (d <= asOf && (!p.startDate || d >= p.startDate)) days.push(d);
   }
-  const goal = stepGoal(p.baselineSteps, p.stepLevel || 0, p.age);
-  const s = { days: days.length, activeMin: 0, strength: 0, activeDays: 0, steps: 0, stepDays: 0, stepLogged: 0, fibre: 0, fibreDays: 0, mealsLogged: 0, fullDays: 0, habit: {}, habitTicks: 0 };
+  const s = { days: days.length, activeMin: 0, strength: 0, activeDays: 0, fibre: 0, fibreDays: 0, mealsLogged: 0, fullDays: 0, habit: {}, habitTicks: 0 };
   for (const d of days) {
     const log = state.workouts?.log?.[d] || [];
     const mins = log.reduce((a, w) => a + creditedMinutes(w), 0);
     s.activeMin += mins;
     s.strength += log.filter((w) => isStrength(state, w)).length;
-    const st = state.steps?.[d] || 0;
-    if (st) s.stepLogged++;
-    s.steps += st;
-    if (st >= goal) s.stepDays++;
-    if (log.length || st >= goal) s.activeDays++;
+    if (log.length) s.activeDays++;
     const ml = state.mealLog?.[d] || {};
     const meals = plannedMeals(state, d);
     let fib = 0;
@@ -132,7 +127,6 @@ export function weekBody(state, ws, { asOf = addDays(ws, 6), habitsOnly = false,
   s.wind = h('sleep_window', 'screens_off', 'stress_reset');
   s.vegDays = h('veg_half', 'protein_first');
   s.alcohol = h('alcohol_limit');
-  s.stepGoal = goal;
   // Weight (hidden in habits-only mode)
   const ser = series || trendSeries(state.weights || []);
   const endTrend = habitsOnly ? null : trendOn(ser, days[days.length - 1] || asOf);
@@ -140,14 +134,12 @@ export function weekBody(state, ws, { asOf = addDays(ws, 6), habitsOnly = false,
   s.lostKg = endTrend != null && startW ? Math.max(0, startW - endTrend) : 0;
   s.lostPct = startW ? (s.lostKg / startW) * 100 : 0;
   s.kneeKgPerStep = s.lostKg * KNEE_FACTOR;
-  s.kneeTonnes = (s.kneeKgPerStep * s.steps) / 1000;
 
-  const stepTarget = goal * Math.max(1, s.days);
   const ring = {
     heart: s.activeMin / 150,
     muscle: s.strength / 2,
     brain: (s.activeDays + s.wind * 0.5) / 5,
-    knees: s.stepLogged ? s.steps / stepTarget : s.activeDays / 5,
+    knees: s.activeDays / 5,
     gut: (s.fibreAvg / FIBRE_TARGET) * (s.fibreDays ? Math.min(1, s.fibreDays / 4) : 0) + s.vegDays * 0.05,
     sugar: (s.activeDays + s.swaps + s.mealWalks) / 7,
     kidneys: (s.activeDays + s.swaps + h('alcohol_limit')) / 7 + (s.lostPct >= 5 ? 0.25 : 0),
@@ -157,16 +149,14 @@ export function weekBody(state, ws, { asOf = addDays(ws, 6), habitsOnly = false,
     heart: [`${fmtN(s.activeMin)} min`, `active minutes · ${Math.round(ring.heart * 100)}% of the weekly target`],
     muscle: [`${s.strength}`, `strength session${s.strength === 1 ? '' : 's'} · target 2`],
     brain: [`${s.activeDays} day${s.activeDays === 1 ? '' : 's'}`, `with movement${s.wind ? ` · ${s.wind} wind-down habit${s.wind === 1 ? '' : 's'}` : ''}`],
-    knees: s.kneeKgPerStep >= 1 && s.steps
-      ? [`${s.kneeTonnes >= 10 ? fmtN(s.kneeTonnes) : s.kneeTonnes.toFixed(1)} t`, `less load on your knees this week: ${fmtN(s.steps)} steps, each ${fmtN(s.kneeKgPerStep)} kg lighter`]
-      : s.kneeKgPerStep >= 1
-        ? [`−${fmtN(s.kneeKgPerStep)} kg`, 'less load on your knees with every step since you started']
-        : s.stepLogged ? [`${fmtN(s.steps)}`, 'steps this week'] : [`${s.activeDays} day${s.activeDays === 1 ? '' : 's'}`, 'of movement for your joints'],
+    knees: s.kneeKgPerStep >= 1
+      ? [`−${fmtN(s.kneeKgPerStep)} kg`, `less load on your knees with every step since you started · ${s.activeDays} day${s.activeDays === 1 ? '' : 's'} of movement`]
+      : [`${s.activeDays} day${s.activeDays === 1 ? '' : 's'}`, 'of movement for your joints'],
     gut: [`${Math.round(s.fibreAvg)} g`, `fibre a day from logged meals${s.vegDays ? ` · ${s.vegDays} veg-first meal${s.vegDays === 1 ? '' : 's'}` : ''}`],
     sugar: [`${s.activeDays + s.swaps + s.mealWalks}`, [s.activeDays && `${s.activeDays} active day${s.activeDays === 1 ? '' : 's'}`, s.swaps && `${s.swaps} sugary drink swap${s.swaps === 1 ? '' : 's'}`, s.mealWalks && `${s.mealWalks} after-meal walk${s.mealWalks === 1 ? '' : 's'}`].filter(Boolean).join(' · ') || 'sugar-steadying moves'],
     kidneys: [`${s.activeDays + s.swaps + h('alcohol_limit')}`, [s.activeDays && `${s.activeDays} active day${s.activeDays === 1 ? '' : 's'}`, s.swaps && `${s.swaps} water swap${s.swaps === 1 ? '' : 's'}`, h('alcohol_limit') && 'alcohol kept to plan'].filter(Boolean).join(' · ') || 'kidney-friendly moves'],
   };
-  const organs = ORGANS.filter((o) => !(habitsOnly && o.id === 'knees' && !s.stepLogged)).map((o) => {
+  const organs = ORGANS.map((o) => {
     const pct = Math.max(0, ring[o.id] || 0);
     const t = tier(pct);
     return { ...o, pct, closed: pct >= 1, earned: t >= 1, tier: t, head: t >= 0 ? o.heads[t] : `${o.name}: waiting for you`, big: stat[o.id][0], sub: stat[o.id][1] };
@@ -205,14 +195,14 @@ export const ORGAN_GUIDE = {
   brain: {
     needs: 'Movement on most days and a calm wind-down before bed. Both lift mood and support memory and focus.',
     rows: (s) => [['Days with movement', s.activeDays, 5, 'days'], ['Wind-down habits', s.wind, 3, '']],
-    tips: ['Any movement counts: a walk, your step goal or a session.', 'Screens off 30 minutes before bed helps sleep.', 'Two minutes of slow breathing when stressed.'],
+    tips: ['Movement you set out to do counts: a walk, a class or a session.', 'Screens off 30 minutes before bed helps sleep.', 'Two minutes of slow breathing when stressed.'],
     actions: [['Set a wind-down reminder', '#/settings/alarms'], ['Add a sleep or stress habit', '#/habits']],
   },
   knees: {
-    needs: 'Regular steps and, over time, a lighter load: every kilo lost takes about 4 kg off your knees with each step.',
-    rows: (s) => (s.stepLogged ? [['Steps', s.steps, s.stepGoal * Math.max(1, s.days), '']] : [['Days with movement', s.activeDays, 5, 'days']]),
-    tips: ['Log your steps each day to fill this ring.', 'Walking is kind to knees; build up gradually.', 'Strong thigh muscles protect the knee joint.'],
-    actions: [['Log today’s steps', '#/today']],
+    needs: 'Regular movement and, over time, a lighter load: every kilo lost takes about 4 kg off your knees with each step.',
+    rows: (s) => [['Days with movement', s.activeDays, 5, 'days']],
+    tips: ['A walk you set out to do, a swim or a bike ride all fill this ring.', 'Walking is kind to knees; build up gradually.', 'Strong thigh muscles protect the knee joint.'],
+    actions: [['Log an activity', '#/move']],
   },
   gut: {
     needs: '25 g of fibre a day from vegetables, fruit, beans, lentils and whole grains. Your gut microbes feed on it.',

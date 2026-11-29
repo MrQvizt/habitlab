@@ -72,7 +72,8 @@ const shots = process.argv[3] || null;
   // Live wrap: rings in the story open the same sheet, above the story
   await page.click('.body-rings .br-foot');
   await page.waitForSelector('.wrap-story');
-  if (!/This week so far/.test(await page.textContent('.w-kicker'))) errors.push('live wrap kicker');
+  // Mid-week it's "so far"; on the last day of the week the wrap is ready
+  if (!/This week so far|Your Body Wrap/.test(await page.textContent('.w-kicker'))) errors.push('live wrap kicker');
   await page.click('.w-mini[data-organ=gut]');
   await page.waitForSelector('.sheet.open .organ-head');
   if (!/What your gut needs/.test(await page.textContent('.sheet.open'))) errors.push('gut sheet from wrap');

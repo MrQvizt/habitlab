@@ -7,7 +7,6 @@
 import { weeklyRate, latestTrend, observedTdee, blendTdee } from './trend.js';
 import { dailyTargets, estimateTdee } from './calc.js';
 import { addDays, daysBetween, clamp } from './util.js';
-import { stepGoal } from './workouts.js';
 
 export const BARRIER_OPTIONS = {
   time: { label: 'Not enough time', fix: 'Pick two batch-cook recipes; use no-cook lunches; split workouts into 10-minute blocks.' },
@@ -188,7 +187,7 @@ export function weeklyReview(state, answers, today, opts = {}) {
   }
 
   let out = recs;
-  const NUMERIC = new Set(['kcal', 'tdee', 'reset', 'break', 'cardio', 'steps']);
+  const NUMERIC = new Set(['kcal', 'tdee', 'reset', 'break', 'cardio']);
   if (habitsOnly) {
     out = out.filter((r) => !NUMERIC.has(r.type) && !r.group && !['plateau_info', 'plateau_adherence', 'on_track', 'data', 'slow_support', 'maintain'].includes(r.id));
   }
@@ -222,10 +221,6 @@ export function applyRecs(state, recs, today) {
       case 'tdee':
         s.tdeeOffset = r.offset;
         applied.push({ type: 'tdee', offset: r.offset });
-        break;
-      case 'steps':
-        s.profile.stepLevel = (s.profile.stepLevel || 0) + 1;
-        applied.push({ type: 'steps' });
         break;
       case 'cardio':
         s.profile.cardioBonus = (s.profile.cardioBonus || 0) + r.delta;

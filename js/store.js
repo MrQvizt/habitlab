@@ -29,7 +29,6 @@ export function emptyState() {
     intake: {},
     mealLog: {},
     extras: {},
-    steps: {},
     daily: {},
     plans: {},
     workouts: { progress: {}, log: {} },
@@ -148,7 +147,9 @@ export function sanitize(s) {
   const base = emptyState();
   for (const k of ['habits', 'workouts', 'prefs', 'reminders']) if (!s[k] || typeof s[k] !== 'object' || Array.isArray(s[k])) s[k] = structuredClone(base[k]);
   const p = s.profile;
-  if (p && typeof p === 'object') {
+  // A profile that isn't an object (a damaged file) is no profile: the app starts onboarding, nothing crashes.
+  if (p != null && (typeof p !== 'object' || Array.isArray(p))) s.profile = null;
+  if (p && typeof p === 'object' && !Array.isArray(p)) {
     s.profile = {
       ...p,
       units: oneOf(p.units, ['metric', 'imperial'], 'metric'),
@@ -170,10 +171,8 @@ export function sanitize(s) {
       daysAvailable: subset((p.daysAvailable || []).map(Number), [0, 1, 2, 3, 4, 5, 6]),
       sessionMinutes: num(p.sessionMinutes, 10, 90, 30),
       baselineCardioMin: num(p.baselineCardioMin, 0, 2000, 0),
-      baselineSteps: num(p.baselineSteps, 0, 50000, null),
       cardioPrefs: subset(p.cardioPrefs, Object.keys(CARDIO)).length ? subset(p.cardioPrefs, Object.keys(CARDIO)) : ['walk'],
       struggles: subset(p.struggles, ['evening', 'emotional', 'portions', 'drinks', 'time', 'sleep', 'motivation']),
-      stepLevel: num(p.stepLevel, 0, 40, 0),
       cardioBonus: num(p.cardioBonus, 0, 300, 0),
       activities: (Array.isArray(p.activities) ? p.activities : []).filter((a) => a && typeof a.name === 'string' && a.name.trim()).slice(0, 12).map((a, i) => ({
         id: typeof a.id === 'string' && /^[a-z0-9_-]{1,24}$/i.test(a.id) ? a.id : `act${i}`,
@@ -210,7 +209,7 @@ export function sanitize(s) {
   s.weights = (Array.isArray(s.weights) ? s.weights : []).filter((w) => w && ISO.test(w.date) && num(w.kg, 30, 400) != null).map((w) => ({ date: w.date, kg: Number(w.kg) }));
   s.waist = (Array.isArray(s.waist) ? s.waist : []).filter((w) => w && ISO.test(w.date) && num(w.cm, 30, 300) != null).map((w) => ({ date: w.date, cm: Number(w.cm) }));
   s.intake = dateMap(s.intake, (v) => num(v, 0, 20000));
-  s.steps = dateMap(s.steps, (v) => num(v, 0, 200000));
+  delete s.steps; // steps aren't tracked: only movement you set out to do counts
   s.wraps = dateMap(s.wraps, (v) => (typeof v === 'string' && ISO.test(v) ? v : null));
   s.wakes = dateMap(s.wakes, (v) => (typeof v === 'string' && /^\d{2}:\d{2}$/.test(v) ? v : null));
   {
