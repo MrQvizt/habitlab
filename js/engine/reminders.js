@@ -9,6 +9,7 @@ import { quests } from './game.js';
 import { byId } from './meals.js';
 import { mealTimes, daySchedule } from './schedule.js';
 import { weekBody } from './body.js';
+import { quietOn, isHeld, mealChimesOn } from './alarms.js';
 
 export const DEFAULT_REMINDERS = {
   enabled: false,
@@ -85,13 +86,17 @@ export function buildReminders(state, now, ctx = {}) {
   const days = ctx.days ?? 7;
   const today = isoDate(now);
   const out = [];
+  let quiet = null; // the stretch of this morning before you're up (wake-up alarm, or a lie-in): nothing rings in it
   const push = (date, slot, time, title, body, route) => {
-    const when = typeof time === 'number' ? atMin(date, time) : at(date, time);
+    let when = typeof time === 'number' ? atMin(date, time) : at(date, time);
+    const min = typeof time === 'number' ? time : when.getHours() * 60 + when.getMinutes();
+    if (isHeld(quiet, min)) when = atMin(date, quiet.until + 10); // wait until you're up
     if (when > now) out.push({ id: reminderId(date, slot), at: when, title, body, route });
   };
   for (let i = 0; i < days; i++) {
     const date = addDays(today, i);
     const isToday = i === 0;
+    quiet = quietOn(state, date, now);
     const q = isToday ? quests(state, date, { habitsOnly }) : null;
     const qDone = (id) => !!q?.find((x) => x.id === id)?.done;
     const meals = mealsFor(state, date);
@@ -111,9 +116,11 @@ export function buildReminders(state, now, ctx = {}) {
     // Meal logging nudges: 45 minutes after each main meal on the person's own timeline
     if (r.meals) {
       const times = mealTimes(state.profile, meals.map((m) => m.slot));
+      // A meal that would come before you're up moves with its chime (or is skipped that day).
+      for (const r of quiet ? mealChimesOn(state, date, now) : []) if (r.time !== r.base && times[r.slot] != null && isHeld(quiet, times[r.slot])) times[r.slot] = r.time;
       for (const slot of ['breakfast', 'lunch', 'dinner']) {
         const m = meals.find((x) => x.slot === slot);
-        if (!m || (isToday && log[slot])) continue;
+        if (!m || (isToday && log[slot]) || times[slot] === null) continue;
         const name = byId(m.recipeId)?.name || slot;
         const label = slot[0].toUpperCase() + slot.slice(1);
         const body = slot === 'dinner'

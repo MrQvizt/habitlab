@@ -206,7 +206,7 @@ export default {
       ctx.update((st) => {
         const before = daySchedule(st.profile);
         st.profile.schedule = { ...(st.profile.schedule || {}), ...readDay(data) };
-        store.setWake(st, toHHMM(daySchedule(st.profile).wake), { before: before.wake }); // the wake-up alarm follows
+        store.setWake(st, toHHMM(daySchedule(st.profile).wake), { before: before.wake }); // the morning reminder follows
         const d = daySchedule(st.profile);
         // Move untouched default reminder times along with the new rhythm.
         const r = { ...DEFAULT_REMINDERS, ...(st.reminders || {}) };

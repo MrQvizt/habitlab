@@ -8,7 +8,9 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /** Alarms and morning messages, persisted so they survive reboots and app updates. */
 public final class AlarmStore {
@@ -26,6 +28,10 @@ public final class AlarmStore {
         public boolean[] days = new boolean[7]; // Monday = 0
         public String style; // ring | gentle
         public String route;
+        /** Bound to one date (YYYY-MM-DD): rings then and never again. Null for a repeating alarm. */
+        public String only;
+        /** Dates (YYYY-MM-DD) this alarm stays silent on. */
+        public Set<String> skip = new HashSet<>();
         /** The full spec from JS (sound, uri, melody …). */
         public JSONObject raw = new JSONObject();
 
@@ -40,6 +46,10 @@ public final class AlarmStore {
             a.minute = Math.max(0, Math.min(59, o.optInt("minute", 0)));
             a.style = o.optString("style", "ring");
             a.route = o.optString("route", "#/today");
+            String only = o.optString("only", "");
+            a.only = only.matches("\\d{4}-\\d{2}-\\d{2}") ? only : null;
+            JSONArray sk = o.optJSONArray("skip");
+            if (sk != null) for (int i = 0; i < sk.length(); i++) a.skip.add(sk.optString(i, ""));
             JSONArray d = o.optJSONArray("days");
             boolean any = false;
             if (d != null) {
@@ -64,9 +74,9 @@ public final class AlarmStore {
             return o;
         }
 
-        /** Stable request code for PendingIntents. */
+        /** Stable request code for PendingIntents. (A wide range: dated alarms add many ids over time.) */
         public int code() {
-            return 7000 + (id.hashCode() & 0x3fff);
+            return 7000 + (id.hashCode() & 0xfffff);
         }
     }
 

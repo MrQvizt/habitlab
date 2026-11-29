@@ -920,6 +920,23 @@ body.wrap-open .bottomnav, body.wrap-open .topbar { visibility: hidden; }
 .al-day.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .al-meals { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 1.35rem; font-weight: 300; font-variant-numeric: tabular-nums; margin-top: 2px; }
 .al-note { font-size: var(--text-sm); color: var(--ink-3); margin: 10px 0 0; }
+.al-wake { margin-bottom: 10px; }
+.alarm-card.al-wake input[type=time].al-time { font-size: 2.5rem; }
+.al-rep { font-size: var(--text-sm); font-weight: 650; color: var(--ink-2); margin-top: 2px; }
+.alarm-card:not(.on) .al-rep { color: var(--ink-3); }
+.al-acts { display: flex; align-items: center; gap: 6px; margin-top: 8px; min-height: 36px; }
+.al-acts .btn.ghost { margin-left: -12px; color: var(--accent); }
+.al-skipping { font-size: var(--text-sm); font-weight: 650; color: var(--warm); margin-right: 14px; }
+.al-del { color: var(--ink-3); margin-right: -8px; }
+.al-add { width: 100%; }
+.al-title { display: block; font-size: var(--text-base, 1rem); margin-top: 2px; }
+.al-mornings { list-style: none; margin: 12px 0 0; padding: 0; border-top: 1px solid var(--line); }
+.al-mornings li { display: grid; grid-template-columns: 6.2em 5.4em 1fr; gap: 8px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: var(--text-sm); }
+.al-mornings li:last-child { border-bottom: 0; padding-bottom: 0; }
+.al-m-day { font-weight: 650; }
+.al-m-wake { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.al-mornings li.free .al-m-wake { color: var(--ink-3); }
+.al-m-note { color: var(--ink-3); font-size: var(--text-xs); }
 .segmented.small button { padding: 6px 12px; font-size: var(--text-sm); min-height: 32px; }
 .morning-card { background: linear-gradient(135deg, #ffb57a22, #ff8a5b18 50%, #bf5af214); }
 .morning-preview { font-size: 1.25rem; line-height: 1.4; font-weight: 650; margin: 6px 0 10px; }
@@ -5327,7 +5344,413 @@ function scheduleAdvice(profile) {
 
 Object.assign(__m, { BED_GAP_MIN, BED_GAP_FLOOR, toMin, toHHMM, daySchedule, mealTimes, orderMeals, scheduleAdvice });
 },
-/* js/engine/reminders.js */ 16: function (__m, __req) {
+/* js/data/melodies.js */ 16: function (__m, __req) {
+// Alarm sounds. Each melody is data: the same spec is played by the in-app preview (Web Audio) and by
+// the native alarm (AlarmService.java synthesises it on the alarm stream), so what you hear when you
+// choose is exactly what wakes you.
+// Melodic sounds were linked to less morning grogginess than unmelodic ones (McFarlane et al. 2020),
+// so most choices are melodic; a classic beep is offered for people who want it.
+//
+// Spec: { notes: [[freq Hz, beats, glideTo Hz?], …] (freq 0 = silence), beat: seconds per beat,
+//         decay: amplitude decay per second, attack: seconds, partials: [[multiple, amplitude], …],
+//         rest: seconds of silence after the pattern }
+
+const N = { A3: 220, C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392, A4: 440, B4: 493.88, C5: 523.25, D5: 587.33, E5: 659.25, Fs5: 739.99, G5: 783.99, A5: 880, B5: 987.77, C6: 1046.5, Fs4: 369.99 };
+
+const MELODIES = {
+  sunrise: {
+    name: 'Sunrise', hint: 'A bright rising-and-falling melody', moods: ['wake'],
+    beat: 0.34, decay: 6.5, attack: 0.012, partials: [[1, 1], [2, 0.35], [3, 0.12]], rest: 0.9,
+    notes: [[N.C5, 1], [N.E5, 1], [N.G5, 1], [N.A5, 1], [N.C6, 1], [N.A5, 1], [N.G5, 1], [N.E5, 1]],
+  },
+  bells: {
+    name: 'Morning bells', hint: 'Slow, ringing church-style bells', moods: ['wake', 'bed'],
+    beat: 0.8, decay: 1.8, attack: 0.005, partials: [[1, 1], [2.76, 0.4], [5.4, 0.18]], rest: 1.2,
+    notes: [[N.G5, 1], [N.E5, 1], [N.C5, 1], [N.G4, 1.5]],
+  },
+  marimba: {
+    name: 'Marimba', hint: 'Light, bouncy wooden notes', moods: ['wake', 'meal'],
+    beat: 0.2, decay: 11, attack: 0.004, partials: [[1, 1], [4, 0.28], [10, 0.05]], rest: 0.7,
+    notes: [[N.D5, 1], [N.Fs5, 1], [N.A5, 1], [N.B5, 1], [N.A5, 1], [N.Fs5, 1], [N.D5, 1], [N.A4, 2]],
+  },
+  birdsong: {
+    name: 'Birdsong', hint: 'Bright chirps, like a garden at dawn', moods: ['wake'],
+    beat: 0.09, decay: 14, attack: 0.008, partials: [[1, 1], [2, 0.15]], rest: 1.1,
+    notes: [[2400, 1, 3300], [0, 0.6], [2600, 1, 3500], [0, 0.6], [2800, 1, 3900], [0, 3], [3200, 1.5, 2400], [0, 0.8], [3000, 1.5, 2200]],
+  },
+  ocean: {
+    name: 'Calm', hint: 'Low, warm and unhurried', moods: ['wind', 'bed', 'wake'],
+    beat: 0.6, decay: 2.6, attack: 0.06, partials: [[1, 1], [2, 0.2]], rest: 1.6,
+    notes: [[N.C4, 1], [N.G4, 1], [N.E4, 1], [N.G4, 1], [N.A3, 1], [N.E4, 1], [N.D4, 2]],
+  },
+  lullaby: {
+    name: 'Lullaby', hint: 'Soft and slow — made for winding down', moods: ['wind', 'bed'],
+    beat: 0.5, decay: 3.2, attack: 0.04, partials: [[1, 1], [3, 0.08]], rest: 1.8,
+    notes: [[N.A4, 1], [N.Fs4, 1], [N.D4, 2], [N.A4, 1], [N.B4, 1], [N.A4, 2]],
+  },
+  chime: {
+    name: 'Kitchen chime', hint: 'Two friendly notes — dinner’s ready', moods: ['meal'],
+    beat: 0.45, decay: 3.5, attack: 0.006, partials: [[1, 1], [2.4, 0.25]], rest: 1.2,
+    notes: [[N.E5, 1], [N.C5, 2]],
+  },
+  beep: {
+    name: 'Classic beep', hint: 'Not melodic — wakes fast, can feel harsher', moods: ['wake'],
+    beat: 0.13, decay: 0.5, attack: 0.002, partials: [[1, 1], [3, 0.33], [5, 0.2]], rest: 0.6,
+    notes: [[1000, 1], [0, 0.8], [1000, 1], [0, 0.8], [1000, 1], [0, 0.8], [1000, 1]],
+  },
+};
+
+/** Defaults: a melodic wake-up, calm sounds at night, a chime for meals. */
+const DEFAULT_SOUND = { wake: 'sunrise', wind: 'ocean', bed: 'lullaby', meals: 'chime' };
+
+/** Which melodies to list first for an alarm kind. */
+function melodiesFor(kind) {
+  const mood = kind === 'meals' ? 'meal' : kind;
+  return Object.entries(MELODIES).sort(([, a], [, b]) => Number(b.moods.includes(mood)) - Number(a.moods.includes(mood)));
+}
+
+/** Label for a saved sound value: a melody id, 'device', or 'uri:<content uri>|<title>'. */
+function soundLabel(sound) {
+  if (!sound) return MELODIES.sunrise.name;
+  if (MELODIES[sound]) return MELODIES[sound].name;
+  if (sound === 'device') return 'Phone’s alarm sound';
+  if (sound.startsWith('uri:')) return sound.split('|')[1] || 'Sound from phone';
+  return MELODIES.sunrise.name;
+}
+
+/** What the native alarm needs: either a melody spec or a ringtone. */
+function nativeSound(sound) {
+  if (sound === 'device') return { sound: 'device' };
+  if (sound?.startsWith('uri:')) return { sound: 'uri', uri: sound.slice(4).split('|')[0] };
+  const m = MELODIES[sound] || MELODIES.sunrise;
+  return { sound: 'melody', melody: { beat: m.beat, decay: m.decay, attack: m.attack, partials: m.partials, rest: m.rest, notes: m.notes } };
+}
+
+// ---------- In-app preview (Web Audio), mirroring the native synthesiser ----------
+let ctx = null;
+let playing = null;
+
+function stopPreview() {
+  if (playing) {
+    try {
+      playing.gain.gain.cancelScheduledValues(0);
+      playing.gain.gain.setValueAtTime(0, ctx.currentTime);
+      playing.nodes.forEach((n) => n.stop());
+    } catch (e) {
+      /* already stopped */
+    }
+    playing = null;
+  }
+}
+
+/** Play a melody twice (about 5–8 seconds). Returns false if audio isn't available. */
+function previewMelody(id, { passes = 2 } = {}) {
+  const m = MELODIES[id];
+  if (!m) return false;
+  try {
+    ctx ||= new (window.AudioContext || window.webkitAudioContext)();
+    if (ctx.state === 'suspended') ctx.resume();
+  } catch (e) {
+    return false;
+  }
+  stopPreview();
+  const out = ctx.createGain();
+  out.gain.value = 0.22;
+  out.connect(ctx.destination);
+  const nodes = [];
+  let t = ctx.currentTime + 0.05;
+  for (let p = 0; p < passes; p++) {
+    for (const [f, beats, to] of m.notes) {
+      const len = m.beat * beats;
+      if (f > 0) {
+        for (const [mult, amp] of m.partials) {
+          const o = ctx.createOscillator();
+          const g = ctx.createGain();
+          o.type = 'sine';
+          o.frequency.setValueAtTime(f * mult, t);
+          if (to) o.frequency.linearRampToValueAtTime(to * mult, t + len);
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.linearRampToValueAtTime(amp, t + m.attack);
+          g.gain.exponentialRampToValueAtTime(Math.max(0.0001, amp * Math.exp(-m.decay * len)), t + len);
+          g.gain.linearRampToValueAtTime(0.0001, t + len + 0.01);
+          o.connect(g).connect(out);
+          o.start(t);
+          o.stop(t + len + 0.02);
+          nodes.push(o);
+        }
+      }
+      t += len;
+    }
+    t += m.rest;
+  }
+  playing = { gain: out, nodes };
+  return true;
+}
+
+Object.assign(__m, { MELODIES, DEFAULT_SOUND, melodiesFor, soundLabel, nativeSound, stopPreview, previewMelody });
+},
+/* js/engine/alarms.js */ 17: function (__m, __req) {
+// Alarm clock settings → the specs the native alarm scheduler uses (js/alarm-native.js).
+// You can have several wake-up alarms, each with its own days, like a clock app; nothing else rings
+// before the first one of the day (see "Quiet until you're up" below).
+// Defaults follow sleep research:
+// - A regular wake time helps: irregular sleep/wake timing is linked to a later body clock and worse
+//   daytime functioning (Phillips 2017). The app says so, and leaves the choice to you.
+// - A wind-down reminder 45 minutes before bed to put screens away: reading on a light-emitting
+//   device before bed delayed sleep, suppressed melatonin and reduced next-morning alertness
+//   compared with a printed book (Chang 2015).
+// - Meals at regular times from your day schedule.
+const { daySchedule, mealTimes, toHHMM, toMin } = __req(15);
+const { planDayFor, isoDate, addDays, weekdayOf } = __req(0);
+const { DEFAULT_SOUND, nativeSound } = __req(16);
+
+const DEFAULT_ALARMS = {
+  // list: your wake-up alarms, as in a clock app — [{id, time, days, on, date?, skip?}]. No days = rings once (on `date`).
+  wake: { list: [], style: 'ring' },
+  wind: { on: false, before: 45, style: 'gentle' },
+  bed: { on: false, style: 'gentle' },
+  meals: { on: false, style: 'gentle', snacks: false },
+  // Quiet until you're up: meal chimes and reminders wait for that day's wake-up alarm.
+  // free: on a day with no alarm, minutes after your usual wake time that they stay quiet.
+  quiet: { on: true, free: 120 },
+  snooze: 5,
+};
+
+const MAX_WAKE_ALARMS = 12;
+const FREE_CHOICES = [0, 60, 120, 180, 240];
+const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+
+const STYLES = {
+  ring: { label: 'Alarm', hint: 'Rings with a gentle melody until you tap “I’m up”. Not answered? It snoozes itself every 5 min for up to an hour.' },
+  gentle: { label: 'Chime', hint: 'One chime and a notification' },
+};
+
+const SLOT_LABEL = { breakfast: 'Breakfast', snack: 'Snack', lunch: 'Lunch', snack2: 'Afternoon snack', dinner: 'Dinner', snack3: 'Evening snack' };
+const slotName = (s) => SLOT_LABEL[s] || 'Meal';
+
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The date a one-time alarm set now for `time` rings: today if that's still ahead, else tomorrow. */
+function onceDate(time, now = new Date()) {
+  const today = isoDate(now);
+  return toMin(time) > now.getHours() * 60 + now.getMinutes() ? today : addDays(today, 1);
+}
+
+/** The next date a repeating alarm rings (ignoring a skip), or null. */
+function nextDate(alarm, now = new Date()) {
+  if (!alarm.days.length) return alarm.date || null;
+  const today = isoDate(now);
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  for (let i = 0; i < 8; i++) {
+    const date = addDays(today, i);
+    if (alarm.days.includes(weekdayOf(date)) && (i > 0 || toMin(alarm.time) > nowMin)) return date;
+  }
+  return null;
+}
+
+/**
+ * Your wake-up alarms, cleaned up. Older saves had a single alarm ({on, time, days}): it becomes the first one.
+ * `live`: switched on and still to ring (a one-time alarm that has rung is over).
+ */
+function wakeList(a, profile, now) {
+  const w = a.wake || {};
+  const usual = toHHMM(daySchedule(profile || {}).wake);
+  const raw = Array.isArray(w.list) ? w.list : w.on || w.time ? [{ id: 'w1', time: w.time, days: w.days?.length ? w.days : ALL_DAYS, on: !!w.on }] : [];
+  const today = isoDate(now);
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  return raw.filter((x) => x && typeof x === 'object').slice(0, MAX_WAKE_ALARMS).map((x, i) => {
+    const time = HHMM.test(x.time) ? x.time : usual;
+    const days = Array.isArray(x.days) ? [...new Set(x.days.map(Number).filter((d) => d >= 0 && d <= 6))].sort() : ALL_DAYS;
+    const once = !days.length;
+    const date = once && ISO.test(x.date) ? x.date : null;
+    const skip = !once && ISO.test(x.skip) && x.skip >= today ? x.skip : null;
+    const live = !!x.on && (!once || (!!date && (date > today || (date === today && toMin(time) > nowMin))));
+    return { id: typeof x.id === 'string' && x.id ? x.id : `w${i + 1}`, time, days, on: !!x.on, once, date, skip, live };
+  });
+}
+
+function alarmsOf(state, now = new Date()) {
+  const a = state.alarms || {};
+  const list = wakeList(a, state.profile, now);
+  const { on: _on, time: _time, days: _days, list: _list, ...wakeRest } = a.wake || {};
+  return {
+    wake: { ...DEFAULT_ALARMS.wake, ...wakeRest, list, on: list.some((x) => x.live) },
+    wind: { ...DEFAULT_ALARMS.wind, ...(a.wind || {}) },
+    bed: { ...DEFAULT_ALARMS.bed, ...(a.bed || {}) },
+    meals: { ...DEFAULT_ALARMS.meals, ...(a.meals || {}) },
+    quiet: { ...DEFAULT_ALARMS.quiet, ...(a.quiet || {}) },
+    snooze: a.snooze || DEFAULT_ALARMS.snooze,
+  };
+}
+
+/** Does this wake-up alarm ring on that date? */
+function ringsOn(alarm, date) {
+  if (!alarm.on) return false;
+  if (alarm.once) return alarm.date === date;
+  return alarm.days.includes(weekdayOf(date)) && alarm.skip !== date;
+}
+
+/** The first wake-up alarm that rings on a date (minutes), or null if none does. */
+function wakeAlarmOn(state, date, now = new Date()) {
+  const times = alarmsOf(state, now).wake.list.filter((x) => ringsOn(x, date)).map((x) => toMin(x.time));
+  return times.length ? Math.min(...times) : null;
+}
+
+const hm = (min) => {
+  const t = toHHMM(min);
+  return { hour: Number(t.slice(0, 2)), minute: Number(t.slice(3)) };
+};
+
+/** Wake, wind-down and bed times for this person: the next wake-up alarm if one is on, else your usual wake time. */
+function alarmTimes(state, now = new Date()) {
+  const a = alarmsOf(state, now);
+  const d = daySchedule(state.profile || {});
+  const next = nextWake(state, now);
+  return { wake: next ? next.time : d.wake, wind: d.bed - a.wind.before, bed: d.bed };
+}
+
+/** The next wake-up alarm to ring: {date, time (minutes), id} or null. */
+function nextWake(state, now = new Date()) {
+  const today = isoDate(now);
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const list = alarmsOf(state, now).wake.list;
+  for (let i = 0; i < 15; i++) {
+    const date = addDays(today, i);
+    const hit = list.filter((x) => ringsOn(x, date) && (i > 0 || toMin(x.time) > nowMin)).sort((x, y) => toMin(x.time) - toMin(y.time))[0];
+    if (hit) return { date, time: toMin(hit.time), id: hit.id };
+  }
+  return null;
+}
+
+/** All the meal slots in your plan (today's), in the order the plan uses — the same list Today shows. */
+function planSlots(state) {
+  const day = planDayFor(state, isoDate());
+  if (day.length) return day.map((m) => m.slot);
+  const n = state.prefs?.mealsPerDay || 4; // no plan yet: the usual shape for that many meals
+  return n >= 6 ? ['breakfast', 'snack', 'lunch', 'snack2', 'dinner', 'snack3'] : n >= 5 ? ['breakfast', 'snack', 'lunch', 'snack2', 'dinner'] : n >= 4 ? ['breakfast', 'lunch', 'snack', 'dinner'] : ['breakfast', 'lunch', 'dinner'];
+}
+
+/** The meal slots to remind about (main meals, plus snacks if chosen), from your meal plan. */
+function mealSlots(state, withSnacks) {
+  return planSlots(state).filter((s) => withSnacks || !s.startsWith('snack'));
+}
+
+/** Meal times as Today shows them: spaced using every slot in the plan, snacks included. */
+function planMealTimes(state) {
+  return mealTimes(state.profile || {}, planSlots(state));
+}
+
+// ---------- Quiet until you're up ----------
+// Your sleep window in "Your day" is an average. What says when a particular day starts is that day's
+// wake-up alarm, so nothing else may ring before it: not a meal chime, not a reminder. A day with no
+// alarm is a lie-in, and stays quiet for a while after your usual wake time.
+
+/**
+ * The quiet stretch of a morning: {from, until, alarm} in minutes of that date, or null when nothing is held.
+ * `alarm` is that day's first wake-up alarm (null on a day without one). `wakeOf` can stand in for the
+ * alarms (used to work out the weekly pattern without one-time alarms and skips).
+ */
+function quietOn(state, date, now = new Date(), wakeOf = null) {
+  const a = alarmsOf(state, now);
+  if (!a.quiet.on || !a.wake.list.length) return null; // not using the alarm clock: nothing changes
+  const d = daySchedule(state.profile || {});
+  const alarm = wakeOf ? wakeOf(date) : wakeAlarmOn(state, date, now);
+  const free = Math.max(0, Math.min(480, Number(a.quiet.free) || 0));
+  const until = alarm ?? Math.min(d.wake + free, 1439);
+  // Asleep from midnight, or from bedtime if that's after midnight.
+  const from = d.bed > 1440 ? d.bed - 1440 : 0;
+  return until > from ? { from, until, alarm } : null;
+}
+
+/** Would something at `min` on that morning ring while you're still asleep? */
+const isHeld = (q, min) => !!q && min >= q.from && min < q.until;
+
+/**
+ * The meal chimes of one day, after the quiet rule: [{slot, base, time}] — `time` is null when the chime
+ * is dropped. Of the meals that fall before you're up, the last one (a main meal if there is one) moves
+ * to shortly after you get up, keeping your usual gap between waking and eating; the others are dropped.
+ */
+function mealChimesOn(state, date, now = new Date(), wakeOf = null) {
+  const a = alarmsOf(state, now);
+  const d = daySchedule(state.profile || {});
+  const times = planMealTimes(state);
+  const rows = mealSlots(state, a.meals.snacks).filter((s) => times[s] != null).map((slot) => ({ slot, base: ((times[slot] % 1440) + 1440) % 1440, time: 0 }));
+  for (const r of rows) r.time = r.base;
+  const q = quietOn(state, date, now, wakeOf);
+  const held = rows.filter((r) => isHeld(q, r.base));
+  if (!held.length) return rows;
+  const keep = [...held].reverse().find((r) => !r.slot.startsWith('snack')) || held[held.length - 1];
+  const gap = Math.max(15, Math.min(60, d.first - d.wake));
+  const moved = q.until + gap;
+  const nextUp = Math.min(...rows.filter((r) => !held.includes(r)).map((r) => r.base), Infinity);
+  for (const r of held) r.time = r === keep && moved < 1440 && moved <= nextUp - 30 ? moved : null;
+  return rows;
+}
+
+/** One morning, for the preview on the alarms page: {date, alarm, until, meals: [{slot, base, time}]}. */
+function morningOn(state, date, now = new Date()) {
+  const a = alarmsOf(state, now);
+  const q = quietOn(state, date, now);
+  return { date, alarm: wakeAlarmOn(state, date, now), until: q ? q.until : null, meals: a.meals.on ? mealChimesOn(state, date, now) : [] };
+}
+
+/**
+ * Everything the native scheduler needs. Each alarm repeats on its days at hour:minute.
+ * Days are Monday = 0 … Sunday = 6. Two optional fields bind an alarm to dates:
+ * `only: 'YYYY-MM-DD'` (rings on that date and never again) and `skip: [dates]` (not on those dates).
+ */
+function alarmSpecs(state, now = new Date()) {
+  const a = alarmsOf(state, now);
+  const d = daySchedule(state.profile || {});
+  const out = [];
+  const bed = toHHMM(d.bed);
+  const snd = (key) => nativeSound(a[key].sound || DEFAULT_SOUND[key]);
+  for (const w of a.wake.list) {
+    if (!w.live) continue;
+    out.push({ id: `wake_${w.id}`, kind: 'wake', label: 'Good morning', body: '', ...hm(toMin(w.time)), days: w.once ? ALL_DAYS : w.days, ...(w.once ? { only: w.date } : w.skip ? { skip: [w.skip] } : {}), style: a.wake.style, route: '#/wake', ...snd('wake') });
+  }
+  if (a.wind.on) out.push({ id: 'wind', kind: 'wind', label: 'Time to wind down', body: `Take two minutes to plan tomorrow, then dim the lights and put screens away. Bed at ${bed}.`, ...hm(d.bed - a.wind.before), days: ALL_DAYS, style: a.wind.style, route: '#/plan', ...snd('wind') });
+  if (a.bed.on) out.push({ id: 'bed', kind: 'bed', label: 'Bedtime', body: 'Lights out. A good night’s sleep makes tomorrow’s choices easier — people who slept longer ate less the next day.', ...hm(d.bed), days: ALL_DAYS, style: a.bed.style, route: '#/today', ...snd('bed') });
+  if (a.meals.on) {
+    const meal = (id, slot, time, extra) => ({ id, kind: 'meal', label: `${slotName(slot)} time`, body: 'Your meal is ready in today’s plan. Sit down, eat slowly, and tick it off.', ...hm(time), ...extra, style: a.meals.style, route: '#/today', ...snd('meals') });
+    // The weekly pattern: for each weekday, the chimes after that weekday's repeating wake-up alarm.
+    const repeating = a.wake.list.filter((w) => w.on && !w.once);
+    const weekly = (date) => {
+      const t = repeating.filter((w) => w.days.includes(weekdayOf(date))).map((w) => toMin(w.time));
+      return t.length ? Math.min(...t) : null;
+    };
+    const today = isoDate(now);
+    const key = (rows) => rows.map((r) => `${r.slot}@${r.time}`).join();
+    const groups = new Map(); // "slot@time" → weekdays
+    const odd = []; // dates in the coming week where a one-time alarm or a skip changes the chimes
+    for (let i = 0; i < 8; i++) {
+      const date = addDays(today, i);
+      const usual = mealChimesOn(state, date, now, weekly);
+      if (i < 7) for (const r of usual) if (r.time != null) groups.set(`${r.slot}@${r.time}`, [...(groups.get(`${r.slot}@${r.time}`) || []), weekdayOf(date)]);
+      const real = mealChimesOn(state, date, now);
+      if (key(real) !== key(usual)) odd.push([date, real]);
+    }
+    const skip = odd.length ? { skip: odd.map(([date]) => date) } : {};
+    const times = planMealTimes(state);
+    for (const [k, days] of groups) {
+      const [slot, time] = k.split('@');
+      const base = Number(time) === ((times[slot] % 1440) + 1440) % 1440;
+      out.push(meal(base ? `meal_${slot}` : `meal_${slot}_${toHHMM(Number(time)).replace(':', '')}`, slot, Number(time), { days: days.sort(), ...skip }));
+    }
+    for (const [date, rows] of odd) for (const r of rows) if (r.time != null) out.push(meal(`meal_${r.slot}@${date}`, r.slot, r.time, { days: ALL_DAYS, only: date }));
+  }
+  return out;
+}
+
+/** "07:00", for display. */
+function fmtTime(min) {
+  return toHHMM(min);
+}
+
+Object.assign(__m, { DEFAULT_ALARMS, MAX_WAKE_ALARMS, FREE_CHOICES, STYLES, slotName, onceDate, nextDate, alarmsOf, ringsOn, wakeAlarmOn, alarmTimes, nextWake, mealSlots, planMealTimes, quietOn, isHeld, mealChimesOn, morningOn, alarmSpecs, fmtTime });
+},
+/* js/engine/reminders.js */ 18: function (__m, __req) {
 // Reminder schedule: turns the plan and today's progress into specific, friendly notifications
 // for the next few days. Pure — the platform layer (js/notify.js) delivers them.
 //
@@ -5339,6 +5762,7 @@ const { quests } = __req(14);
 const { byId } = __req(5);
 const { mealTimes, daySchedule } = __req(15);
 const { weekBody } = __req(13);
+const { quietOn, isHeld, mealChimesOn } = __req(17);
 
 const DEFAULT_REMINDERS = {
   enabled: false,
@@ -5415,13 +5839,17 @@ function buildReminders(state, now, ctx = {}) {
   const days = ctx.days ?? 7;
   const today = isoDate(now);
   const out = [];
+  let quiet = null; // the stretch of this morning before you're up (wake-up alarm, or a lie-in): nothing rings in it
   const push = (date, slot, time, title, body, route) => {
-    const when = typeof time === 'number' ? atMin(date, time) : at(date, time);
+    let when = typeof time === 'number' ? atMin(date, time) : at(date, time);
+    const min = typeof time === 'number' ? time : when.getHours() * 60 + when.getMinutes();
+    if (isHeld(quiet, min)) when = atMin(date, quiet.until + 10); // wait until you're up
     if (when > now) out.push({ id: reminderId(date, slot), at: when, title, body, route });
   };
   for (let i = 0; i < days; i++) {
     const date = addDays(today, i);
     const isToday = i === 0;
+    quiet = quietOn(state, date, now);
     const q = isToday ? quests(state, date, { habitsOnly }) : null;
     const qDone = (id) => !!q?.find((x) => x.id === id)?.done;
     const meals = mealsFor(state, date);
@@ -5441,9 +5869,11 @@ function buildReminders(state, now, ctx = {}) {
     // Meal logging nudges: 45 minutes after each main meal on the person's own timeline
     if (r.meals) {
       const times = mealTimes(state.profile, meals.map((m) => m.slot));
+      // A meal that would come before you're up moves with its chime (or is skipped that day).
+      for (const r of quiet ? mealChimesOn(state, date, now) : []) if (r.time !== r.base && times[r.slot] != null && isHeld(quiet, times[r.slot])) times[r.slot] = r.time;
       for (const slot of ['breakfast', 'lunch', 'dinner']) {
         const m = meals.find((x) => x.slot === slot);
-        if (!m || (isToday && log[slot])) continue;
+        if (!m || (isToday && log[slot]) || times[slot] === null) continue;
         const name = byId(m.recipeId)?.name || slot;
         const label = slot[0].toUpperCase() + slot.slice(1);
         const body = slot === 'dinner'
@@ -5511,7 +5941,7 @@ function buildReminders(state, now, ctx = {}) {
 
 Object.assign(__m, { DEFAULT_REMINDERS, ENCOURAGEMENTS, reminderId, buildReminders });
 },
-/* js/store.js */ 17: function (__m, __req) {
+/* js/store.js */ 19: function (__m, __req) {
 // App state: one JSON object in localStorage. Everything stays on this device.
 const { isoDate, weekStart, daysBetween, hashString, weekdayOf, dateInWeek, planDayFor, setWeekStart } = __req(0);
 const { dailyTargets, estimateTdee } = __req(1);
@@ -5520,8 +5950,9 @@ const { planWeek } = __req(5);
 const { initialProgress, weekSchedule, applyMoves } = __req(7);
 const { screen } = __req(8);
 const { summary: gameSummaryRaw } = __req(14);
-const { DEFAULT_REMINDERS } = __req(16);
+const { DEFAULT_REMINDERS } = __req(18);
 const { daySchedule, toHHMM } = __req(15);
+const { MAX_WAKE_ALARMS } = __req(17);
 const { HABITS, HABIT_CATEGORIES } = __req(9);
 const { setOwnHabits } = __req(10);
 const { RECIPES } = __req(4);
@@ -5727,12 +6158,27 @@ function sanitize(s) {
     const style = (v) => (v === 'ring' || v === 'gentle' ? v : undefined);
     // A melody id, the phone's alarm sound, or a sound picked on the phone ('uri:<content uri>|<title>').
     const sound = (v) => (typeof v === 'string' && (/^[a-z]{2,20}$/.test(v) || /^uri:content:\/\/[^\s]{1,300}(\|.{0,80})?$/.test(v)) ? { sound: v } : {});
-    const days = Array.isArray(a.wake?.days) ? [...new Set(a.wake.days.map(Number).filter((d) => d >= 0 && d <= 6))].sort() : undefined;
+    const dayList = (v) => [...new Set(v.map(Number).filter((d) => d >= 0 && d <= 6))].sort();
+    const days = Array.isArray(a.wake?.days) ? dayList(a.wake.days) : undefined;
+    // Wake-up alarms: a list, like a clock app. A save from before that (one alarm: on, time, days) becomes the first.
+    const usual = time(s.profile?.schedule?.wake) || '07:00';
+    const rawList = Array.isArray(a.wake?.list) ? a.wake.list : a.wake?.on || time(a.wake?.time) ? [{ id: 'w1', time: a.wake.time, days: days?.length ? days : [0, 1, 2, 3, 4, 5, 6], on: a.wake.on }] : [];
+    const ids = new Set();
+    const list = rawList.filter((x) => x && typeof x === 'object').slice(0, MAX_WAKE_ALARMS).map((x) => {
+      let id = typeof x.id === 'string' && /^[a-z0-9]{1,10}$/.test(x.id) ? x.id : 'w1';
+      for (let n = 2; ids.has(id); n++) id = `w${n}`;
+      ids.add(id);
+      const d = Array.isArray(x.days) ? dayList(x.days) : [0, 1, 2, 3, 4, 5, 6];
+      return { id, time: time(x.time) || usual, days: d, on: !!x.on, ...(!d.length && ISO.test(x.date) ? { date: x.date } : {}), ...(d.length && ISO.test(x.skip) ? { skip: x.skip } : {}) };
+    });
+    const first = list[0];
     s.alarms = {
-      wake: { on: !!a.wake?.on, time: time(a.wake?.time), ...(days ? { days } : {}), ...(style(a.wake?.style) ? { style: a.wake.style } : {}), ...sound(a.wake?.sound) },
+      // on / time / days mirror the first alarm, for app versions from before the list.
+      wake: { on: list.length ? list.some((x) => x.on) : !!a.wake?.on, time: first ? first.time : time(a.wake?.time), ...(first ? { days: first.days } : days ? { days } : {}), list, ...(style(a.wake?.style) ? { style: a.wake.style } : {}), ...sound(a.wake?.sound) },
       wind: { on: !!a.wind?.on, before: num(a.wind?.before, 15, 120, 45), ...(style(a.wind?.style) ? { style: a.wind.style } : {}), ...sound(a.wind?.sound) },
       bed: { on: !!a.bed?.on, ...(style(a.bed?.style) ? { style: a.bed.style } : {}), ...sound(a.bed?.sound) },
       meals: { on: !!a.meals?.on, snacks: !!a.meals?.snacks, ...(style(a.meals?.style) ? { style: a.meals.style } : {}), ...sound(a.meals?.sound) },
+      quiet: { on: a.quiet?.on !== false, free: num(a.quiet?.free, 0, 480, 120) },
       // Snooze now starts at 5 min; the old default (9) moves to 5 once, a chosen value stays.
       snooze: s.flags?.snooze5 ? num(a.snooze, 1, 30, 5) : a.snooze == null || Number(a.snooze) === 9 ? 5 : num(a.snooze, 1, 30, 5),
     };
@@ -5860,14 +6306,13 @@ function targets(state, date = today()) {
 }
 
 /**
- * Your wake-up time, in one place: "Your day", the wake-up alarm and the morning reminder all use it.
- * Changing it from either screen updates the others (a reminder you set yourself is left alone).
+ * Your usual wake-up time ("Your day"): the meal plan and the morning reminder follow it (a reminder you
+ * set yourself is left alone). Wake-up alarms are separate — each has its own time and days.
  */
 function setWake(st, hhmm, { before = null } = {}) {
   if (!/^\d{2}:\d{2}$/.test(hhmm) || !st.profile) return st;
   const old = before ?? daySchedule(st.profile).wake;
   st.profile.schedule = { ...(st.profile.schedule || {}), wake: hhmm };
-  if (st.alarms?.wake?.time) st.alarms = { ...st.alarms, wake: { ...st.alarms.wake, time: hhmm } };
   const r = { ...DEFAULT_REMINDERS, ...(st.reminders || {}) };
   if (r.morning === DEFAULT_REMINDERS.morning || r.morning === toHHMM(old + 15)) st.reminders = { ...r, morning: toHHMM(daySchedule(st.profile).wake + 15) };
   return st;
@@ -5983,7 +6428,7 @@ function game(state, date = today()) {
 
 Object.assign(__m, { VERSION, emptyState, load, save, nativeRestoreCandidate, clearAll, migrate, sanitize, today, trendWeight, safety, habitsOnly, visibleHabits, calcWeight, targets, setWake, weekKey, weeksSinceStart, ensurePlan, ensureProgress, schedule, dayItems, exportJson, MAX_IMPORT_BYTES, importJson, game, estimateTdee });
 },
-/* js/ui/dom.js */ 18: function (__m, __req) {
+/* js/ui/dom.js */ 20: function (__m, __req) {
 // Rendering helpers. Views return HTML strings; every user-provided value goes through esc().
 const { kgToLb, cmToIn, lbToKg, inToCm, round } = __req(0);
 
@@ -6113,11 +6558,11 @@ function formData(form) {
 
 Object.assign(__m, { esc, html, units, fmtWeight, fmtKg, weightNum, toKg, fmtDelta, fmtHeight, heightFromFtIn, fmtNum, fmtDate, icon, chips, progressBar, formData });
 },
-/* js/views/shared.js */ 19: function (__m, __req) {
+/* js/views/shared.js */ 21: function (__m, __req) {
 // Pieces shared by several views.
-const { esc, icon } = __req(18);
+const { esc, icon } = __req(20);
 const { byId, scaledNutrition, SLOT_LABEL, ingredientText } = __req(5);
-const store = __req(17);
+const store = __req(19);
 const { orderMeals } = __req(15);
 const { fibreFromLabel } = __req(12);
 const { daysBetween, weekdayOf, planDayFor } = __req(0);
@@ -6234,12 +6679,12 @@ function markChosen(meals, previous, slot) {
 
 Object.assign(__m, { dayIndex, mealsFor, eatenSoFar, dayComplete, computeIntake, proteinEaten, fibreEaten, recipeDetails, slotLabel, safetyNotices, checkinDue, setMealStatus, markChosen });
 },
-/* js/demo.js */ 20: function (__m, __req) {
+/* js/demo.js */ 22: function (__m, __req) {
 // Demo profile with ~10 weeks of realistic history, so the app can be explored before real use.
-const { emptyState, ensurePlan, ensureProgress } = __req(17);
+const { emptyState, ensurePlan, ensureProgress } = __req(19);
 const { addDays, isoDate, round, rng, weekStart } = __req(0);
 const { HABITS } = __req(9);
-const { computeIntake } = __req(19);
+const { computeIntake } = __req(21);
 
 function demoState() {
   const today = isoDate();
@@ -6298,9 +6743,9 @@ function demoState() {
 
 Object.assign(__m, { demoState });
 },
-/* js/views/day.js */ 21: function (__m, __req) {
+/* js/views/day.js */ 23: function (__m, __req) {
 // "Your day": wake, bed and eating-window inputs, shared by onboarding and Settings.
-const { esc, icon } = __req(18);
+const { esc, icon } = __req(20);
 const { daySchedule, scheduleAdvice, toHHMM, mealTimes } = __req(15);
 
 function dayFields(profile) {
@@ -6343,7 +6788,7 @@ function readDay(data) {
 
 Object.assign(__m, { dayFields, daySummary, readDay });
 },
-/* js/engine/journey.js */ 22: function (__m, __req) {
+/* js/engine/journey.js */ 24: function (__m, __req) {
 // The long journey: a suggested healthy goal, a realistic timeline (even when it's years), and
 // stops along the way, so the whole thing breaks into steps you can see yourself reaching.
 //   - Goal: the top of the healthy BMI range (WHO: 18.5–24.9), the nearest healthy weight.
@@ -6491,12 +6936,12 @@ function recentTimeStop(j, today, days = 6) {
 
 Object.assign(__m, { HEALTHY_BMI, SLACK, healthyRange, suggestedGoalKg, fmtDuration, timeline, journey, nextStops, recentTimeStop });
 },
-/* js/views/journey.js */ 23: function (__m, __req) {
+/* js/views/journey.js */ 25: function (__m, __req) {
 // Journey: the suggested healthy goal, a realistic timeline and the stops along the way.
-const { html, esc, icon, fmtKg, fmtDate } = __req(18);
-const store = __req(17);
+const { html, esc, icon, fmtKg, fmtDate } = __req(20);
+const store = __req(19);
 const { PACES } = __req(1);
-const { journey, healthyRange, timeline, fmtDuration } = __req(22);
+const { journey, healthyRange, timeline, fmtDuration } = __req(24);
 const { daysBetween } = __req(0);
 
 const monthYear = (iso) => fmtDate(iso, { month: 'short', year: 'numeric' });
@@ -6594,21 +7039,21 @@ function paceCompare(state, j) {
 
 Object.assign(__m, { whenLabel, stopRow, goalCard });
 },
-/* js/views/onboarding.js */ 24: function (__m, __req) {
+/* js/views/onboarding.js */ 26: function (__m, __req) {
 // Onboarding wizard: about you → health check → food → movement → habits → your plan.
-const { html, esc, chips, icon, toKg, weightNum, heightFromFtIn, fmtWeight, fmtKg } = __req(18);
+const { html, esc, chips, icon, toKg, weightNum, heightFromFtIn, fmtWeight, fmtKg } = __req(20);
 const { ACTIVITY_LEVELS, PACES, dailyTargets, weightAtBmi } = __req(1);
 const { DIETS, ALLERGENS, FOODS } = __req(3);
 const { CARDIO } = __req(6);
 const { HABITS } = __req(9);
 const { suggestNext } = __req(10);
 const { screen } = __req(8);
-const { emptyState, importJson } = __req(17);
+const { emptyState, importJson } = __req(19);
 const { isoDate, round, cmToIn, dayChoices } = __req(0);
-const { demoState } = __req(20);
-const { dayFields, daySummary, readDay } = __req(21);
-const { journey, suggestedGoalKg, healthyRange, timeline } = __req(22);
-const { stopRow } = __req(23);
+const { demoState } = __req(22);
+const { dayFields, daySummary, readDay } = __req(23);
+const { journey, suggestedGoalKg, healthyRange, timeline } = __req(24);
+const { stopRow } = __req(25);
 
 let draft = { step: 0, units: 'metric' };
 
@@ -7008,9 +7453,9 @@ __m.default = {
 
 Object.assign(__m, { goalHint });
 },
-/* js/viewdate.js */ 25: function (__m, __req) {
+/* js/viewdate.js */ 27: function (__m, __req) {
 // The day you're logging on Today. Normally today; step back up to 7 days to fill in what you forgot.
-const store = __req(17);
+const store = __req(19);
 const { addDays } = __req(0);
 
 const MAX_BACK = 7;
@@ -7037,7 +7482,7 @@ function isPast() {
 
 Object.assign(__m, { MAX_BACK, validLogDate, setViewDate, logDate, isPast });
 },
-/* js/ui/sheet.js */ 26: function (__m, __req) {
+/* js/ui/sheet.js */ 28: function (__m, __req) {
 // Bottom sheet (dialog on wide screens): swipe-down / scrim / Escape to close, focus trapped,
 // focus returned to the opener. Content is HTML; buttons inside use the normal data-action routing.
 let current = null;
@@ -7154,16 +7599,16 @@ function updateSheet(html) {
 
 Object.assign(__m, { openSheet, closeSheet, updateSheet });
 },
-/* js/views/planmove.js */ 27: function (__m, __req) {
+/* js/views/planmove.js */ 29: function (__m, __req) {
 // Re-planning the week (move a session to another day) and logging a regular activity with
 // how long it really took and how hard it felt.
-const { esc, icon } = __req(18);
-const store = __req(17);
-const { logDate } = __req(25);
+const { esc, icon } = __req(20);
+const store = __req(19);
+const { logDate } = __req(27);
 const { INTENSITY, itemKey } = __req(7);
 const { CARDIO } = __req(6);
 const { weekStart, weekOrder, dateInWeek } = __req(0);
-const { openSheet, closeSheet, updateSheet } = __req(26);
+const { openSheet, closeSheet, updateSheet } = __req(28);
 
 const DAY = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -7282,11 +7727,11 @@ const planActions = {
 
 Object.assign(__m, { planEmoji, planKind, itemName, askActivity, planActions, updateSheet });
 },
-/* js/ui/celebrate.js */ 28: function (__m, __req) {
+/* js/ui/celebrate.js */ 30: function (__m, __req) {
 // Celebration effects: floating XP, confetti, chimes, haptics and the level-up / badge dialogs.
 // Everything degrades gracefully: reduced motion skips animation, sound is optional and only plays
 // after the user has interacted with the page.
-const { esc, icon } = __req(18);
+const { esc, icon } = __req(20);
 
 let lastPoint = null;
 document.addEventListener('pointerdown', (e) => (lastPoint = { x: e.clientX, y: e.clientY }), true);
@@ -7425,22 +7870,22 @@ function showCelebration({ kicker, title, body, iconName = 'star', ok = 'Nice!' 
 
 Object.assign(__m, { floatXp, ringBanner, confetti, chime, buzz, showCelebration });
 },
-/* js/views/move.js */ 29: function (__m, __req) {
+/* js/views/move.js */ 31: function (__m, __req) {
 // Movement: the week's schedule, strength session player with feedback, cardio logging.
-const { html, esc, icon, progressBar, fmtNum } = __req(18);
-const store = __req(17);
-const { logDate, validLogDate } = __req(25);
+const { html, esc, icon, progressBar, fmtNum } = __req(20);
+const store = __req(19);
+const { logDate, validLogDate } = __req(27);
 const { progressChain, stepOf, stepGoal, REP_RANGE, INTENSITY, creditedMinutes } = __req(7);
-const { chips } = __req(18);
+const { chips } = __req(20);
 const { HOBBIES, HOBBY_CATEGORIES, intensityFromMet, hobbyByName, hobbySearchText, searchHobbies } = __req(11);
 const { CARDIO, WARMUP, COOLDOWN, CHAINS } = __req(6);
 const { STOP_SIGNS } = __req(8);
 const { addDays, weekStart, weekOrder, dateInWeek, dayChoices, DAY_SHORT } = __req(0);
-const { dayIndex } = __req(19);
-const { askActivity, itemName, planEmoji } = __req(27);
+const { dayIndex } = __req(21);
+const { askActivity, itemName, planEmoji } = __req(29);
 const { itemKey } = __req(7);
-const { chime, buzz } = __req(28);
-const { openSheet, closeSheet } = __req(26);
+const { chime, buzz } = __req(30);
+const { openSheet, closeSheet } = __req(28);
 
 let ratings = {}; // chainKey -> rating, for the session in progress
 
@@ -8075,12 +8520,12 @@ function logPlannedActivity(ctx, id) {
 
 Object.assign(__m, { readDraft, itemDone, logPlannedActivity });
 },
-/* js/views/foodpick.js */ 30: function (__m, __req) {
+/* js/views/foodpick.js */ 32: function (__m, __req) {
 // Food picker: search common foods, add sides ("sausage + side salad"), adjust portions.
 // Used by "Something else" on a planned meal and by "Add something else you ate".
-const { esc, icon, fmtNum } = __req(18);
+const { esc, icon, fmtNum } = __req(20);
 const { FOOD_DB, SIDES, SHOWN_SIDES, FOOD_CATS, searchFoods, totalOf, describe, foodById } = __req(12);
-const { updateSheet } = __req(26);
+const { updateSheet } = __req(28);
 
 let items = [];
 let rerender = null;
@@ -8161,17 +8606,17 @@ function pickResult(data) {
 
 Object.assign(__m, { startPick, picked, pickerHtml, foodActions, pickResult, FOOD_CATS, updateSheet });
 },
-/* js/views/sheets.js */ 31: function (__m, __req) {
+/* js/views/sheets.js */ 33: function (__m, __req) {
 // Bottom-sheet flows shared by Today and Meals: a meal's detail + logging, weigh-in stepper,
 // steps, extra food and habit detail. Every reversible change offers Undo instead of asking first.
-const { esc, icon, fmtNum, toKg, weightNum } = __req(18);
-const { openSheet, closeSheet, updateSheet } = __req(26);
-const store = __req(17);
-const { logDate, validLogDate } = __req(25);
-const { pickerHtml, startPick, pickResult, picked, foodActions } = __req(30);
-const { planActions } = __req(27);
+const { esc, icon, fmtNum, toKg, weightNum } = __req(20);
+const { openSheet, closeSheet, updateSheet } = __req(28);
+const store = __req(19);
+const { logDate, validLogDate } = __req(27);
+const { pickerHtml, startPick, pickResult, picked, foodActions } = __req(32);
+const { planActions } = __req(29);
 const { totalOf } = __req(12);
-const { mealsFor, setMealStatus, markChosen, dayIndex, computeIntake } = __req(19);
+const { mealsFor, setMealStatus, markChosen, dayIndex, computeIntake } = __req(21);
 const { byId, scaledNutrition, swapMeal, ingredientText, SLOT_LABEL } = __req(5);
 const { habitById, streak, habitLevels, levelIndex, levelValue } = __req(10);
 const { stepGoal } = __req(7);
@@ -8589,7 +9034,7 @@ function setHabitLevel(ctx, id, index) {
 
 Object.assign(__m, { slotIcon, mealRows, mealRowList, openMeal, habitLevelsHtml, sheetActions, toggleHabit, setHabitLevel, isoDate });
 },
-/* js/engine/dayplan.js */ 32: function (__m, __req) {
+/* js/engine/dayplan.js */ 34: function (__m, __req) {
 // "Your day": put meals, habits and the weigh-in on one clock so Today reads top to bottom
 // like the day itself. Habits are placed by their cue ("After I finish lunch" → after lunch),
 // which is the implementation intention the person wrote — the cue is the time.
@@ -8651,13 +9096,13 @@ function planDay(profile, { meals = [], habits = [], weigh = false }) {
 
 Object.assign(__m, { cueTime, PARTS, partOf, planDay });
 },
-/* js/views/dayrings.js */ 33: function (__m, __req) {
+/* js/views/dayrings.js */ 35: function (__m, __req) {
 // Today's three rings: Eat (meals logged), Move (planned sessions and activities), Habits (today's habits).
 // Closing a ring is the small, visible daily win; closing all three is a perfect day.
-const store = __req(17);
-const { mealsFor } = __req(19);
+const store = __req(19);
+const { mealsFor } = __req(21);
 const { habitLevels, levelIndex } = __req(10);
-const { itemDone } = __req(29);
+const { itemDone } = __req(31);
 
 const RING_META = {
   eat: { label: 'Eat', color: 'var(--ring-eat)' },
@@ -8727,7 +9172,7 @@ function allClosed(state) {
 
 Object.assign(__m, { RING_META, dayRings, ringsSvg, newlyClosed, allClosed });
 },
-/* js/engine/recur.js */ 34: function (__m, __req) {
+/* js/engine/recur.js */ 36: function (__m, __req) {
 // Repeating calendar events: an event with `repeat` happens on more days than its own `date`.
 // repeat = { freq: 'daily' | 'weekly' | 'biweekly' | 'monthly', days?: [0..6] (Monday = 0), until?: ISO }
 // `skip` lists dates where one occurrence was moved or deleted.
@@ -8786,15 +9231,15 @@ function repeatLabel(r) {
 
 Object.assign(__m, { FREQS, occursOn, expand, repeatLabel });
 },
-/* js/share.js */ 35: function (__m, __req) {
+/* js/share.js */ 37: function (__m, __req) {
 // Sharing your calendar: the activities you open to friends are published to a small Supabase
 // database (project "habitlab"); friends open your link and tap "I'll join". Only what, when and
 // where is shared, plus the names people type when they join. Nothing else leaves the device.
 // Server side: four functions (hl_publish / hl_calendar / hl_join / hl_signups) over locked tables.
-const { esc, icon } = __req(18);
-const store = __req(17);
+const { esc, icon } = __req(20);
+const store = __req(19);
 const { addDays } = __req(0);
-const { expand } = __req(34);
+const { expand } = __req(36);
 
 const SUPABASE_URL = 'https://jwjabhcebwnzhfphsuwg.supabase.co';
 // Publishable key: safe to ship in an app (it only reaches the four functions above).
@@ -9022,273 +9467,26 @@ const shareActions = {
 
 Object.assign(__m, { SUPABASE_URL, PUBLISHABLE_KEY, SHARE_BASE, rpc, shareLink, signupsFor, cheersList, newCheers, inboxItems, unreadCount, cheerCardHtml, publicEvents, sync, watch, refresh, shareCardHtml, markInboxRead, shareActions });
 },
-/* js/data/melodies.js */ 36: function (__m, __req) {
-// Alarm sounds. Each melody is data: the same spec is played by the in-app preview (Web Audio) and by
-// the native alarm (AlarmService.java synthesises it on the alarm stream), so what you hear when you
-// choose is exactly what wakes you.
-// Melodic sounds were linked to less morning grogginess than unmelodic ones (McFarlane et al. 2020),
-// so most choices are melodic; a classic beep is offered for people who want it.
-//
-// Spec: { notes: [[freq Hz, beats, glideTo Hz?], …] (freq 0 = silence), beat: seconds per beat,
-//         decay: amplitude decay per second, attack: seconds, partials: [[multiple, amplitude], …],
-//         rest: seconds of silence after the pattern }
-
-const N = { A3: 220, C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392, A4: 440, B4: 493.88, C5: 523.25, D5: 587.33, E5: 659.25, Fs5: 739.99, G5: 783.99, A5: 880, B5: 987.77, C6: 1046.5, Fs4: 369.99 };
-
-const MELODIES = {
-  sunrise: {
-    name: 'Sunrise', hint: 'A bright rising-and-falling melody', moods: ['wake'],
-    beat: 0.34, decay: 6.5, attack: 0.012, partials: [[1, 1], [2, 0.35], [3, 0.12]], rest: 0.9,
-    notes: [[N.C5, 1], [N.E5, 1], [N.G5, 1], [N.A5, 1], [N.C6, 1], [N.A5, 1], [N.G5, 1], [N.E5, 1]],
-  },
-  bells: {
-    name: 'Morning bells', hint: 'Slow, ringing church-style bells', moods: ['wake', 'bed'],
-    beat: 0.8, decay: 1.8, attack: 0.005, partials: [[1, 1], [2.76, 0.4], [5.4, 0.18]], rest: 1.2,
-    notes: [[N.G5, 1], [N.E5, 1], [N.C5, 1], [N.G4, 1.5]],
-  },
-  marimba: {
-    name: 'Marimba', hint: 'Light, bouncy wooden notes', moods: ['wake', 'meal'],
-    beat: 0.2, decay: 11, attack: 0.004, partials: [[1, 1], [4, 0.28], [10, 0.05]], rest: 0.7,
-    notes: [[N.D5, 1], [N.Fs5, 1], [N.A5, 1], [N.B5, 1], [N.A5, 1], [N.Fs5, 1], [N.D5, 1], [N.A4, 2]],
-  },
-  birdsong: {
-    name: 'Birdsong', hint: 'Bright chirps, like a garden at dawn', moods: ['wake'],
-    beat: 0.09, decay: 14, attack: 0.008, partials: [[1, 1], [2, 0.15]], rest: 1.1,
-    notes: [[2400, 1, 3300], [0, 0.6], [2600, 1, 3500], [0, 0.6], [2800, 1, 3900], [0, 3], [3200, 1.5, 2400], [0, 0.8], [3000, 1.5, 2200]],
-  },
-  ocean: {
-    name: 'Calm', hint: 'Low, warm and unhurried', moods: ['wind', 'bed', 'wake'],
-    beat: 0.6, decay: 2.6, attack: 0.06, partials: [[1, 1], [2, 0.2]], rest: 1.6,
-    notes: [[N.C4, 1], [N.G4, 1], [N.E4, 1], [N.G4, 1], [N.A3, 1], [N.E4, 1], [N.D4, 2]],
-  },
-  lullaby: {
-    name: 'Lullaby', hint: 'Soft and slow — made for winding down', moods: ['wind', 'bed'],
-    beat: 0.5, decay: 3.2, attack: 0.04, partials: [[1, 1], [3, 0.08]], rest: 1.8,
-    notes: [[N.A4, 1], [N.Fs4, 1], [N.D4, 2], [N.A4, 1], [N.B4, 1], [N.A4, 2]],
-  },
-  chime: {
-    name: 'Kitchen chime', hint: 'Two friendly notes — dinner’s ready', moods: ['meal'],
-    beat: 0.45, decay: 3.5, attack: 0.006, partials: [[1, 1], [2.4, 0.25]], rest: 1.2,
-    notes: [[N.E5, 1], [N.C5, 2]],
-  },
-  beep: {
-    name: 'Classic beep', hint: 'Not melodic — wakes fast, can feel harsher', moods: ['wake'],
-    beat: 0.13, decay: 0.5, attack: 0.002, partials: [[1, 1], [3, 0.33], [5, 0.2]], rest: 0.6,
-    notes: [[1000, 1], [0, 0.8], [1000, 1], [0, 0.8], [1000, 1], [0, 0.8], [1000, 1]],
-  },
-};
-
-/** Defaults: a melodic wake-up, calm sounds at night, a chime for meals. */
-const DEFAULT_SOUND = { wake: 'sunrise', wind: 'ocean', bed: 'lullaby', meals: 'chime' };
-
-/** Which melodies to list first for an alarm kind. */
-function melodiesFor(kind) {
-  const mood = kind === 'meals' ? 'meal' : kind;
-  return Object.entries(MELODIES).sort(([, a], [, b]) => Number(b.moods.includes(mood)) - Number(a.moods.includes(mood)));
-}
-
-/** Label for a saved sound value: a melody id, 'device', or 'uri:<content uri>|<title>'. */
-function soundLabel(sound) {
-  if (!sound) return MELODIES.sunrise.name;
-  if (MELODIES[sound]) return MELODIES[sound].name;
-  if (sound === 'device') return 'Phone’s alarm sound';
-  if (sound.startsWith('uri:')) return sound.split('|')[1] || 'Sound from phone';
-  return MELODIES.sunrise.name;
-}
-
-/** What the native alarm needs: either a melody spec or a ringtone. */
-function nativeSound(sound) {
-  if (sound === 'device') return { sound: 'device' };
-  if (sound?.startsWith('uri:')) return { sound: 'uri', uri: sound.slice(4).split('|')[0] };
-  const m = MELODIES[sound] || MELODIES.sunrise;
-  return { sound: 'melody', melody: { beat: m.beat, decay: m.decay, attack: m.attack, partials: m.partials, rest: m.rest, notes: m.notes } };
-}
-
-// ---------- In-app preview (Web Audio), mirroring the native synthesiser ----------
-let ctx = null;
-let playing = null;
-
-function stopPreview() {
-  if (playing) {
-    try {
-      playing.gain.gain.cancelScheduledValues(0);
-      playing.gain.gain.setValueAtTime(0, ctx.currentTime);
-      playing.nodes.forEach((n) => n.stop());
-    } catch (e) {
-      /* already stopped */
-    }
-    playing = null;
-  }
-}
-
-/** Play a melody twice (about 5–8 seconds). Returns false if audio isn't available. */
-function previewMelody(id, { passes = 2 } = {}) {
-  const m = MELODIES[id];
-  if (!m) return false;
-  try {
-    ctx ||= new (window.AudioContext || window.webkitAudioContext)();
-    if (ctx.state === 'suspended') ctx.resume();
-  } catch (e) {
-    return false;
-  }
-  stopPreview();
-  const out = ctx.createGain();
-  out.gain.value = 0.22;
-  out.connect(ctx.destination);
-  const nodes = [];
-  let t = ctx.currentTime + 0.05;
-  for (let p = 0; p < passes; p++) {
-    for (const [f, beats, to] of m.notes) {
-      const len = m.beat * beats;
-      if (f > 0) {
-        for (const [mult, amp] of m.partials) {
-          const o = ctx.createOscillator();
-          const g = ctx.createGain();
-          o.type = 'sine';
-          o.frequency.setValueAtTime(f * mult, t);
-          if (to) o.frequency.linearRampToValueAtTime(to * mult, t + len);
-          g.gain.setValueAtTime(0.0001, t);
-          g.gain.linearRampToValueAtTime(amp, t + m.attack);
-          g.gain.exponentialRampToValueAtTime(Math.max(0.0001, amp * Math.exp(-m.decay * len)), t + len);
-          g.gain.linearRampToValueAtTime(0.0001, t + len + 0.01);
-          o.connect(g).connect(out);
-          o.start(t);
-          o.stop(t + len + 0.02);
-          nodes.push(o);
-        }
-      }
-      t += len;
-    }
-    t += m.rest;
-  }
-  playing = { gain: out, nodes };
-  return true;
-}
-
-Object.assign(__m, { MELODIES, DEFAULT_SOUND, melodiesFor, soundLabel, nativeSound, stopPreview, previewMelody });
-},
-/* js/engine/alarms.js */ 37: function (__m, __req) {
-// Alarm clock settings → the specs the native alarm scheduler uses (js/alarm-native.js).
-// Defaults follow sleep research:
-// - The same wake time every day, weekends included: irregular sleep/wake timing is linked to a
-//   later body clock and worse daytime functioning (Phillips 2017).
-// - A wind-down reminder 45 minutes before bed to put screens away: reading on a light-emitting
-//   device before bed delayed sleep, suppressed melatonin and reduced next-morning alertness
-//   compared with a printed book (Chang 2015).
-// - Meals at regular times from your day schedule.
-const { daySchedule, mealTimes, toHHMM, toMin } = __req(15);
-const { planDayFor, isoDate } = __req(0);
-const { DEFAULT_SOUND, nativeSound } = __req(36);
-
-const DEFAULT_ALARMS = {
-  wake: { on: false, time: null, days: [0, 1, 2, 3, 4, 5, 6], style: 'ring' },
-  wind: { on: false, before: 45, style: 'gentle' },
-  bed: { on: false, style: 'gentle' },
-  meals: { on: false, style: 'gentle', snacks: false },
-  snooze: 5,
-};
-
-const STYLES = {
-  ring: { label: 'Alarm', hint: 'Rings with a gentle melody until you tap “I’m up”. Not answered? It snoozes itself every 5 min for up to an hour.' },
-  gentle: { label: 'Chime', hint: 'One chime and a notification' },
-};
-
-const SLOT_LABEL = { breakfast: 'Breakfast', snack: 'Snack', lunch: 'Lunch', snack2: 'Afternoon snack', dinner: 'Dinner', snack3: 'Evening snack' };
-
-function alarmsOf(state) {
-  const a = state.alarms || {};
-  return {
-    wake: { ...DEFAULT_ALARMS.wake, ...(a.wake || {}) },
-    wind: { ...DEFAULT_ALARMS.wind, ...(a.wind || {}) },
-    bed: { ...DEFAULT_ALARMS.bed, ...(a.bed || {}) },
-    meals: { ...DEFAULT_ALARMS.meals, ...(a.meals || {}) },
-    snooze: a.snooze || DEFAULT_ALARMS.snooze,
-  };
-}
-
-const hm = (min) => {
-  const t = toHHMM(min);
-  return { hour: Number(t.slice(0, 2)), minute: Number(t.slice(3)) };
-};
-
-/** Wake, wind-down and bed times for this person (wake alarm time can differ from the day schedule). */
-function alarmTimes(state) {
-  const a = alarmsOf(state);
-  const d = daySchedule(state.profile || {});
-  const wake = a.wake.time ? toMin(a.wake.time) : d.wake;
-  return { wake, wind: d.bed - a.wind.before, bed: d.bed };
-}
-
-/** All the meal slots in your plan (today's), in the order the plan uses — the same list Today shows. */
-function planSlots(state) {
-  const day = planDayFor(state, isoDate());
-  if (day.length) return day.map((m) => m.slot);
-  const n = state.prefs?.mealsPerDay || 4; // no plan yet: the usual shape for that many meals
-  return n >= 6 ? ['breakfast', 'snack', 'lunch', 'snack2', 'dinner', 'snack3'] : n >= 5 ? ['breakfast', 'snack', 'lunch', 'snack2', 'dinner'] : n >= 4 ? ['breakfast', 'lunch', 'snack', 'dinner'] : ['breakfast', 'lunch', 'dinner'];
-}
-
-/** The meal slots to remind about (main meals, plus snacks if chosen), from your meal plan. */
-function mealSlots(state, withSnacks) {
-  return planSlots(state).filter((s) => withSnacks || !s.startsWith('snack'));
-}
-
-/** Meal times as Today shows them: spaced using every slot in the plan, snacks included. */
-function planMealTimes(state) {
-  return mealTimes(state.profile || {}, planSlots(state));
-}
-
-/**
- * Everything the native scheduler needs. Each alarm repeats on its days at hour:minute.
- * Days are Monday = 0 … Sunday = 6.
- */
-function alarmSpecs(state) {
-  const a = alarmsOf(state);
-  const t = alarmTimes(state);
-  const d = daySchedule(state.profile || {});
-  const out = [];
-  const bed = toHHMM(d.bed);
-  const snd = (key) => nativeSound(a[key].sound || DEFAULT_SOUND[key]);
-  if (a.wake.on) out.push({ id: 'wake', kind: 'wake', label: 'Good morning', body: '', ...hm(t.wake), days: a.wake.days?.length ? a.wake.days : [0, 1, 2, 3, 4, 5, 6], style: a.wake.style, route: '#/wake', ...snd('wake') });
-  if (a.wind.on) out.push({ id: 'wind', kind: 'wind', label: 'Time to wind down', body: `Take two minutes to plan tomorrow, then dim the lights and put screens away. Bed at ${bed}.`, ...hm(t.wind), days: [0, 1, 2, 3, 4, 5, 6], style: a.wind.style, route: '#/plan', ...snd('wind') });
-  if (a.bed.on) out.push({ id: 'bed', kind: 'bed', label: 'Bedtime', body: 'Lights out. A good night’s sleep makes tomorrow’s choices easier — people who slept longer ate less the next day.', ...hm(t.bed), days: [0, 1, 2, 3, 4, 5, 6], style: a.bed.style, route: '#/today', ...snd('bed') });
-  if (a.meals.on) {
-    const slots = mealSlots(state, a.meals.snacks);
-    const times = planMealTimes(state);
-    for (const s of slots) {
-      if (times[s] == null) continue;
-      out.push({ id: `meal_${s}`, kind: 'meal', label: `${SLOT_LABEL[s]} time`, body: 'Your meal is ready in today’s plan. Sit down, eat slowly, and tick it off.', ...hm(times[s]), days: [0, 1, 2, 3, 4, 5, 6], style: a.meals.style, route: '#/today', ...snd('meals') });
-    }
-  }
-  return out;
-}
-
-/** "07:00", for display. */
-function fmtTime(min) {
-  return toHHMM(min);
-}
-
-Object.assign(__m, { DEFAULT_ALARMS, STYLES, alarmsOf, alarmTimes, mealSlots, planMealTimes, alarmSpecs, fmtTime });
-},
 /* js/views/calendar.js */ 38: function (__m, __req) {
 // Activity calendar, Google/Outlook style: Day, 3 days, Week, Month and Schedule views of your
 // planned sessions and your own events (walks, batch cooking, a gym class…). Events can repeat,
 // can be opened to friends (js/share.js), and can be moved by long-pressing and dragging them to
 // another day (and, in the time-grid views, another time). Your planned meals and sleep (wake,
 // wind-down, bed) are drawn in too, so the whole day is in one place; they can be hidden.
-const { esc, icon, fmtDate } = __req(18);
-const store = __req(17);
+const { esc, icon, fmtDate } = __req(20);
+const store = __req(19);
 const { addDays, weekStart, weekOrder, weekdayOf } = __req(0);
-const { openSheet, closeSheet } = __req(26);
-const { itemName, planEmoji, planKind } = __req(27);
+const { openSheet, closeSheet } = __req(28);
+const { itemName, planEmoji, planKind } = __req(29);
 const { itemKey } = __req(7);
-const { expand, FREQS, repeatLabel } = __req(34);
+const { expand, FREQS, repeatLabel } = __req(36);
 const { CARDIO } = __req(6);
-const { buzz } = __req(28);
-const share = __req(35);
-const { mealsFor, slotLabel } = __req(19);
+const { buzz } = __req(30);
+const share = __req(37);
+const { mealsFor, slotLabel } = __req(21);
 const { byId } = __req(5);
 const { daySchedule, toHHMM, toMin } = __req(15);
-const { alarmsOf, alarmTimes } = __req(37);
+const { alarmsOf, wakeAlarmOn } = __req(17);
 
 const EVENT_KINDS = {
   walk: { label: 'Walk', emoji: '🚶', move: true },
@@ -9362,9 +9560,8 @@ function sleepOn(state, date) {
   if (!layers.sleep) return null;
   const d = daySchedule(state.profile || {});
   const a = alarmsOf(state);
-  const t = alarmTimes(state);
-  const alarmDay = a.wake.on && (a.wake.days?.length ? a.wake.days : [0, 1, 2, 3, 4, 5, 6]).includes(weekdayOf(date));
-  return { wake: alarmDay ? t.wake : d.wake, bed: d.bed, wind: a.wind.on ? t.wind : null, alarm: alarmDay };
+  const alarm = wakeAlarmOn(state, date);
+  return { wake: alarm ?? d.wake, bed: d.bed, wind: a.wind.on ? d.bed - a.wind.before : null, alarm: alarm != null };
 }
 
 const mealBtn = (m, date, cls = 'cal-meal') => `<button class="${cls}${m.done ? ' done' : ''}" data-action="openMeal" data-slot="${esc(m.slot)}" data-date="${date}" aria-label="${esc(`${slotLabel(m.slot)} at ${toHHMM(m.time)}: ${m.name}${m.done ? ' (logged)' : ''}`)}">${m.done ? '✓' : '🍽'} <b>${toHHMM(m.time)}</b> ${esc(m.name)}</button>`;
@@ -9911,18 +10108,18 @@ Object.assign(__m, { EVENT_KINDS, occId, eventsOn, dropOn, calendarActions });
 // and your habits. Deciding "when, where, how" in advance — implementation intentions — made people
 // markedly more likely to follow through (meta-analysis of 94 studies, d ≈ 0.65: Gollwitzer &
 // Sheeran 2006). Opened by the wind-down alarm, an evening reminder, or the card on Today.
-const { esc, icon, fmtDate } = __req(18);
-const store = __req(17);
+const { esc, icon, fmtDate } = __req(20);
+const store = __req(19);
 const { addDays, weekdayOf } = __req(0);
 const { itemKey } = __req(7);
 const { byId } = __req(5);
 const { habitById } = __req(10);
-const { itemName, planEmoji, planKind } = __req(27);
+const { itemName, planEmoji, planKind } = __req(29);
 const { eventsOn, EVENT_KINDS } = __req(38);
-const { mealsFor, slotLabel } = __req(19);
+const { mealsFor, slotLabel } = __req(21);
 const { toHHMM } = __req(15);
-const { confetti } = __req(28);
-const share = __req(35);
+const { confetti } = __req(30);
+const share = __req(37);
 
 
 function tomorrow() {
@@ -10346,14 +10543,14 @@ Object.assign(__m, { S, LEARN_SECTIONS, LEARN });
 // Body Wrap: a short, story-style weekly recap. Each card is one body part thanking you for
 // what you did, with one research fact. Tap right/left (or use the arrow keys) to move through it.
 // Opening last week's wrap to the end earns XP once (derived from state.wraps in game.js).
-const { esc, icon, fmtDate } = __req(18);
-const store = __req(17);
+const { esc, icon, fmtDate } = __req(20);
+const store = __req(19);
 const { weekBody, lastWeekStart } = __req(13);
 const { S: SOURCES } = __req(40);
 const { weekStart, addDays, getWeekStart } = __req(0);
 
 const DAY_FULL = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-const { confetti, chime, buzz, floatXp } = __req(28);
+const { confetti, chime, buzz, floatXp } = __req(30);
 const { XP } = __req(14);
 
 let idx = 0;
@@ -10515,25 +10712,25 @@ Object.assign(__m, { ring, wrapReadyCard, bodyRingsCard });
 /* js/views/today.js */ 42: function (__m, __req) {
 // Today: progress hero, one "next up" action, then food, habits and movement as tappable rows.
 // Details and logging choices live in bottom sheets (js/views/sheets.js); quick ticks offer Undo.
-const { esc, icon, fmtKg, fmtWeight, fmtDelta, fmtNum, fmtDate } = __req(18);
-const store = __req(17);
-const { setViewDate, logDate, MAX_BACK } = __req(25);
-const { mealsFor, eatenSoFar, proteinEaten, fibreEaten, dayComplete, safetyNotices, checkinDue, slotLabel, computeIntake } = __req(19);
+const { esc, icon, fmtKg, fmtWeight, fmtDelta, fmtNum, fmtDate } = __req(20);
+const store = __req(19);
+const { setViewDate, logDate, MAX_BACK } = __req(27);
+const { mealsFor, eatenSoFar, proteinEaten, fibreEaten, dayComplete, safetyNotices, checkinDue, slotLabel, computeIntake } = __req(21);
 const { byId } = __req(5);
 const { habitById, streak, habitLevels, levelIndex } = __req(10);
 const { CARDIO } = __req(6);
 const { daysBetween, addDays, weekdayOf } = __req(0);
 const { toHHMM, toMin } = __req(15);
-const { itemDone, logPlannedActivity } = __req(29);
-const { toggleHabit, mealRowList } = __req(31);
-const { planDay, partOf, PARTS } = __req(32);
-const { dayRings, ringsSvg, RING_META } = __req(33);
+const { itemDone, logPlannedActivity } = __req(31);
+const { toggleHabit, mealRowList } = __req(33);
+const { planDay, partOf, PARTS } = __req(34);
+const { dayRings, ringsSvg, RING_META } = __req(35);
 const { eventsOn, EVENT_KINDS, occId } = __req(38);
 const { itemKey, INTENSITY } = __req(7);
 const { isPlanned } = __req(39);
-const share = __req(35);
-const { journey, nextStops, recentTimeStop } = __req(22);
-const { whenLabel } = __req(23);
+const share = __req(37);
+const { journey, nextStops, recentTimeStop } = __req(24);
+const { whenLabel } = __req(25);
 const { wrapReadyCard, bodyRingsCard } = __req(41);
 
 // ---------- Journey: the next stop on the long road (or a time stop just reached) ----------
@@ -10799,7 +10996,7 @@ function banners(state, date) {
   const overdue = daysBetween(last, date) >= 9;
   const checkinDay = weekdayOf(date) === Number(state.reminders?.checkinDay ?? 6);
   if (checkinDue(state, date) && (overdue || checkinDay) && !nextUp(state, date).includes('Weekly check-in')) out.push(`<a class="notice ok" href="#/checkin" style="text-decoration:none;align-items:center">${icon('calendar')}<div class="grow"><strong>Weekly check-in</strong> · two minutes, +50 XP</div>${icon('chevron')}</a>`);
-  if (!state.alarms?.wake?.on && !state.flags?.alarmTip && !state.profile.demo && state.profile.schedule?.wake) out.push(`<div class="notice ok" style="align-items:center"><span style="font-size:1.3rem">⏰</span><a class="grow" href="#/settings/alarms" style="text-decoration:none;color:inherit"><strong>Wake up to something kind</strong> · a gentle alarm with a message just for you</a><button class="btn small ghost" data-action="dismissAlarmTip" aria-label="Dismiss">${icon('x')}</button></div>`);
+  if (!state.alarms?.wake?.list?.length && !state.alarms?.wake?.on && !state.flags?.alarmTip && !state.profile.demo && state.profile.schedule?.wake) out.push(`<div class="notice ok" style="align-items:center"><span style="font-size:1.3rem">⏰</span><a class="grow" href="#/settings/alarms" style="text-decoration:none;color:inherit"><strong>Wake up to something kind</strong> · a gentle alarm with a message just for you</a><button class="btn small ghost" data-action="dismissAlarmTip" aria-label="Dismiss">${icon('x')}</button></div>`);
   if (!state.profile.schedule?.wake && !state.flags?.dayAsked && !state.profile.demo) out.push(`<a class="notice info" href="#/settings/day" style="text-decoration:none;align-items:center">${icon('clock')}<div class="grow"><strong>Set your day</strong> · wake, bed and meal times so snacks and reminders fit you</div>${icon('chevron')}</a>`);
   if (state.dietBreakUntil && date <= state.dietBreakUntil) out.push(`<div class="notice info">${icon('info')}<div>Planned maintenance phase until ${fmtDate(state.dietBreakUntil)}: calories are at your estimated needs.</div></div>`);
   const calc = state.calcWeightKg ?? state.profile.weightKg;
@@ -10885,11 +11082,11 @@ Object.assign(__m, { habitRow, lastActive });
 },
 /* js/views/meals.js */ 43: function (__m, __req) {
 // Weekly meal plan: browse days, swap meals, star favourites, regenerate.
-const { html, esc, icon, chips, fmtDate, fmtNum } = __req(18);
-const { mealRows } = __req(31);
-const store = __req(17);
-const { recipeDetails, dayIndex, setMealStatus, eatenSoFar, dayComplete } = __req(19);
-const { markChosen } = __req(19);
+const { html, esc, icon, chips, fmtDate, fmtNum } = __req(20);
+const { mealRows } = __req(33);
+const store = __req(19);
+const { recipeDetails, dayIndex, setMealStatus, eatenSoFar, dayComplete } = __req(21);
+const { markChosen } = __req(21);
 const { swapMeal, candidates, recipeNutrition, planDay, SLOT_LABEL, dayTotals } = __req(5);
 const { RECIPES } = __req(4);
 const { rng } = __req(0);
@@ -11074,7 +11271,7 @@ Object.assign(__m, {  });
 },
 /* js/ui/charts.js */ 44: function (__m, __req) {
 // Small dependency-free SVG charts. Colours come from CSS variables so they follow the theme.
-const { esc } = __req(18);
+const { esc } = __req(20);
 const { daysBetween, addDays } = __req(0);
 
 /**
@@ -11186,14 +11383,14 @@ Object.assign(__m, { weightChart, barChart, habitGrid, ring, daysBetween });
 },
 /* js/views/habits.js */ 45: function (__m, __req) {
 // Habits: compact active list (tap to manage in a sheet), 4-week history, and the habit library.
-const { esc, icon } = __req(18);
+const { esc, icon } = __req(20);
 const { habitGrid } = __req(44);
-const store = __req(17);
+const store = __req(19);
 const { HABITS, HABIT_CATEGORIES, AUTOMATICITY_ITEMS } = __req(9);
 const { habitById, streak, completionRate, isEstablished, suggestNext, MAX_ACTIVE, ownHabits, setOwnHabits, newOwnId } = __req(10);
 const { daysBetween } = __req(0);
-const { openSheet, closeSheet, updateSheet } = __req(26);
-const { toggleHabit, habitLevelsHtml } = __req(31);
+const { openSheet, closeSheet, updateSheet } = __req(28);
+const { toggleHabit, habitLevelsHtml } = __req(33);
 const { habitLevels, levelIndex } = __req(10);
 
 let filter = 'all';
@@ -11443,15 +11640,15 @@ Object.assign(__m, { cueText });
 /* js/views/progress.js */ 46: function (__m, __req) {
 // Progress: the home for everything long-term. A hub (journey, body levels, rewards, weekly
 // check-in), past Body Wraps, then the weight trend, activity, weigh-ins, waist and check-in history.
-const { html, esc, icon, fmtWeight, fmtDelta, weightNum, toKg, fmtDate } = __req(18);
+const { html, esc, icon, fmtWeight, fmtDelta, weightNum, toKg, fmtDate } = __req(20);
 const { weightChart, barChart } = __req(44);
-const store = __req(17);
+const store = __req(19);
 const { trendSeries, weeklyRate } = __req(2);
 const { milestones, bmi, bmiCategory } = __req(1);
 const { addDays, weekStart, round, cmToIn, inToCm } = __req(0);
-const { journey, nextStops } = __req(22);
+const { journey, nextStops } = __req(24);
 const { weekBody } = __req(13);
-const { checkinDue } = __req(19);
+const { checkinDue } = __req(21);
 const { ring } = __req(41);
 
 /** The long-term hub at the top of Progress. */
@@ -11898,8 +12095,8 @@ Object.assign(__m, { BARRIER_OPTIONS, weeklyReview, applyRecs });
 },
 /* js/views/checkin.js */ 48: function (__m, __req) {
 // Weekly check-in: a few questions → specific, optional adjustments → apply.
-const { html, esc, icon, chips, fmtWeight, toKg, fmtDelta } = __req(18);
-const store = __req(17);
+const { html, esc, icon, chips, fmtWeight, toKg, fmtDelta } = __req(20);
+const store = __req(19);
 const { weeklyReview, applyRecs, BARRIER_OPTIONS } = __req(47);
 const { habitById, MAX_ACTIVE } = __req(10);
 const { daysBetween, round } = __req(0);
@@ -12047,7 +12244,7 @@ Object.assign(__m, {  });
 },
 /* js/views/learn.js */ 49: function (__m, __req) {
 // Learn: the evidence behind each feature, with sources.
-const { html, esc, icon } = __req(18);
+const { html, esc, icon } = __req(20);
 const { LEARN, LEARN_SECTIONS } = __req(40);
 
 let section = 'all';
@@ -12159,9 +12356,9 @@ Object.assign(__m, { hasProgress, isDemo, mergeStates });
 // new phone. Uses Supabase Auth (same project as the shared calendar) over plain fetch. Your data is
 // stored as one private copy that only you can read (functions hl_my_data / hl_save_my_data, which
 // check who is logged in). The login itself is kept on this device, outside your app data.
-const { SUPABASE_URL, PUBLISHABLE_KEY, SHARE_BASE } = __req(35);
+const { SUPABASE_URL, PUBLISHABLE_KEY, SHARE_BASE } = __req(37);
 const { mergeStates, isDemo } = __req(50);
-const store = __req(17);
+const store = __req(19);
 
 const KEY = 'habitlab.account';
 const PUSH_DELAY = 4000;
@@ -13274,7 +13471,7 @@ Object.assign(__m, { VALUES, MESSAGE_SETS, MAX_VALUES, MAX_OWN, VALUE_LEN, value
 /* js/alarm-native.js */ 54: function (__m, __req) {
 // Bridge to the native alarm clock (android/app/src/main/java/com/mrqvizt/habitlab/alarm).
 // In a browser there is no alarm clock: the settings still save, and the page explains why.
-const { alarmSpecs, alarmsOf } = __req(37);
+const { alarmSpecs, alarmsOf } = __req(17);
 const { morningMessages, valueInfo } = __req(53);
 
 let lastMessage = null;
@@ -13395,11 +13592,10 @@ Object.assign(__m, { available, sync, status, openSettings, pickSound, previewPh
 },
 /* js/views/alarms.js */ 55: function (__m, __req) {
 // Settings → Alarms & wake-up: a clock-app style page. Changes apply immediately.
-const { esc, icon } = __req(18);
-const { alarmsOf, alarmTimes, mealSlots, planMealTimes, STYLES, fmtTime } = __req(37);
-const { daySchedule } = __req(15);
-const store = __req(17);
-const { weekOrder } = __req(0);
+const { esc, icon } = __req(20);
+const { alarmsOf, mealSlots, planMealTimes, STYLES, fmtTime, nextWake, nextDate, onceDate, morningOn, slotName, MAX_WAKE_ALARMS, FREE_CHOICES } = __req(17);
+const { daySchedule, toMin } = __req(15);
+const { weekOrder, isoDate, addDays, parseDate, DAY_SHORT } = __req(0);
 const { VALUES, MESSAGE_SETS, DEFAULT_SETS, MAX_VALUES, MAX_OWN, VALUE_LEN, valueInfo, morningMessages, messageForDay, addReason, removeReason } = __req(53);
 const { REASONS, REASON_CATS } = __req(52);
 
@@ -13414,8 +13610,8 @@ document.addEventListener('toggle', (ev) => {
   if (ev.target.classList?.contains('reason-lib')) libOpen = ev.target.open;
 }, true);
 const alarmNative = __req(54);
-const { MELODIES, DEFAULT_SOUND, melodiesFor, soundLabel, nativeSound, previewMelody, stopPreview } = __req(36);
-const { openSheet, updateSheet } = __req(26);
+const { MELODIES, DEFAULT_SOUND, melodiesFor, soundLabel, nativeSound, previewMelody, stopPreview } = __req(16);
+const { openSheet, updateSheet } = __req(28);
 
 const KIND_NAME = { wake: 'Wake-up', wind: 'Wind-down', bed: 'Bedtime', meals: 'Meal' };
 const soundOf = (a, key) => a[key].sound || DEFAULT_SOUND[key];
@@ -13480,18 +13676,77 @@ const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satu
 const sw = (path, on, label) => `<label class="switch"><input type="checkbox" data-change="alarmSet" data-path="${path}" ${on ? 'checked' : ''} aria-label="${esc(label)}"><span></span></label>`;
 const styleSeg = (path, cur) => `<div class="segmented small">${Object.entries(STYLES).map(([k, s]) => `<button type="button" class="${cur === k ? 'on' : ''}" data-action="alarmStyle" data-path="${path}" data-value="${k}" title="${esc(s.hint)}">${s.label}</button>`).join('')}</div>`;
 
+const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+
+/** "Today", "Tomorrow" or "Tue 1 Dec". */
+function dayWord(date, now = new Date()) {
+  const today = isoDate(now);
+  if (date === today) return 'Today';
+  if (date === addDays(today, 1)) return 'Tomorrow';
+  return parseDate(date).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+/** The same inside a sentence: "today", "tomorrow", "Tue 1 Dec". */
+const dayIn = (date) => dayWord(date).replace(/^To/, 'to');
+
+/** "Weekdays", "Sat, Sun", "Once · tomorrow" … */
+function repeatLabel(w) {
+  if (w.once) return w.live ? `Once · ${dayIn(w.date)}` : 'Once';
+  const k = w.days.join('');
+  if (k === '0123456') return 'Every day';
+  if (k === '01234') return 'Weekdays';
+  if (k === '56') return 'Weekends';
+  return weekOrder().filter((d) => w.days.includes(d)).map((d) => DAY_SHORT[d]).join(', ');
+}
+
+/** The wake-up alarms to show: yours, or one ready-made (off, at your usual wake time) to switch on. */
+function wakeRows(state) {
+  const list = alarmsOf(state).wake.list;
+  if (list.length) return list;
+  return [{ id: 'w1', time: fmtTime(daySchedule(state.profile).wake), days: ALL_DAYS, on: false, once: false, date: null, skip: null, live: false }];
+}
+
 function alarmsSummary(state) {
   const a = alarmsOf(state);
-  const t = alarmTimes(state);
-  const on = [a.wake.on && `wake ${fmtTime(t.wake)}`, a.wind.on && 'wind-down', a.bed.on && 'bedtime', a.meals.on && 'meals'].filter(Boolean);
+  const live = a.wake.list.filter((w) => w.live);
+  const next = nextWake(state);
+  const on = [live.length > 1 ? `${live.length} wake-ups` : next && `wake ${fmtTime(next.time)}`, a.wind.on && 'wind-down', a.bed.on && 'bedtime', a.meals.on && 'meals'].filter(Boolean);
   return on.length ? on.join(' · ') : 'Off';
+}
+
+/** One wake-up alarm: time, on/off, days, skip the next one, delete. */
+function wakeCard(w, canDelete) {
+  const next = w.live && !w.once ? nextDate(w) : null;
+  const acts = [
+    w.skip ? `<span class="al-skipping">Skipping ${esc(dayWord(w.skip))}</span><button type="button" class="btn small ghost" data-action="wakeSkip" data-id="${esc(w.id)}" data-undo="1">Undo</button>` : next ? `<button type="button" class="btn small ghost" data-action="wakeSkip" data-id="${esc(w.id)}">Skip ${esc(dayIn(next))}</button>` : '',
+    canDelete ? `<button type="button" class="icon-btn al-del" data-action="wakeDelete" data-id="${esc(w.id)}" aria-label="Delete the ${esc(w.time)} alarm">${icon('trash')}</button>` : '',
+  ];
+  return `<div class="card alarm-card al-wake ${w.live ? 'on' : ''}" data-wake="${esc(w.id)}">
+      <div class="row between nowrap"><div class="grow"><input class="al-time" type="time" value="${esc(w.time)}" data-change="wakeTime" data-id="${esc(w.id)}" aria-label="Wake-up time"><div class="al-rep">${esc(repeatLabel(w))}</div></div>
+        <label class="switch"><input type="checkbox" data-change="wakeOn" data-id="${esc(w.id)}" ${w.live ? 'checked' : ''} aria-label="${esc(`${w.time} wake-up alarm, ${repeatLabel(w)}`)}"><span></span></label></div>
+      <div class="al-days" role="group" aria-label="Repeat on">${weekOrder().map((i) => `<button type="button" class="al-day ${w.days.includes(i) ? 'on' : ''}" data-action="wakeDay" data-id="${esc(w.id)}" data-day="${i}" aria-pressed="${w.days.includes(i)}" aria-label="${DAY_NAMES[i]}">${DAYS[i]}</button>`).join('')}</div>
+      ${acts.some(Boolean) ? `<div class="al-acts">${acts[0]}<span class="grow"></span>${acts[1]}</div>` : ''}
+    </div>`;
+}
+
+/** The coming mornings: when you're woken, and which chimes wait for that. */
+function morningsList(state) {
+  const now = new Date();
+  const start = now.getHours() < 12 ? 0 : 1;
+  const rows = [];
+  for (let i = start; i < start + 7; i++) {
+    const m = morningOn(state, addDays(isoDate(now), i), now);
+    const notes = m.meals.filter((r) => r.time !== r.base).map((r) => (r.time == null ? `no ${slotName(r.slot).toLowerCase()} chime (${fmtTime(r.base)})` : `${slotName(r.slot).toLowerCase()} chime ${fmtTime(r.base)} → ${fmtTime(r.time)}`));
+    rows.push(`<li class="${m.alarm == null ? 'free' : ''}"><span class="al-m-day">${esc(dayWord(m.date, now))}</span><span class="al-m-wake">${m.alarm != null ? `⏰ ${fmtTime(m.alarm)}` : 'No alarm'}</span><span class="al-m-note">${esc([m.alarm == null && m.until != null ? `quiet until ${fmtTime(m.until)}` : '', ...notes].filter(Boolean).join(' · '))}</span></li>`);
+  }
+  return `<ul class="al-mornings" aria-label="Your next mornings">${rows.join('')}</ul>`;
 }
 
 function alarmsPage(state, params = []) {
   if (params[1] === 'reasons') libOpen = true;
   const a = alarmsOf(state);
-  const t = alarmTimes(state);
   const d = daySchedule(state.profile);
+  const t = { wind: d.bed - a.wind.before };
   const native = alarmNative.available();
   const affirm = state.affirm || {};
   const sets = affirm.sets || DEFAULT_SETS;
@@ -13500,14 +13755,24 @@ function alarmsPage(state, params = []) {
   const slots = mealSlots(state, a.meals.snacks);
   const mt = planMealTimes(state);
   const card = (inner, cls = '') => `<div class="card alarm-card ${cls}">${inner}</div>`;
+  const wakes = wakeRows(state);
+  const testable = a.wake.list.find((w) => w.live);
+  const next = nextWake(state);
+  const usual = fmtTime(d.wake);
   return `
     ${native ? '<div id="alarm-status"></div>' : `<div class="notice info">${icon('info')}<div>Alarms ring in the <strong>Android app</strong>, even when it’s closed or the phone is on silent. In a browser you can set them up here, and they’ll start once you open the app on your phone.</div></div>`}
-    ${card(`<div class="row between nowrap"><div class="grow"><div class="al-kicker">Wake up</div>
-        <input class="al-time" type="time" value="${fmtTime(t.wake)}" data-change="alarmTime" aria-label="Wake-up time"></div>${sw('wake.on', a.wake.on, 'Wake-up alarm')}</div>
-      <div class="al-days" role="group" aria-label="Days">${weekOrder().map((i) => [DAYS[i], i]).map(([l, i]) => `<button type="button" class="al-day ${a.wake.days.includes(i) ? 'on' : ''}" data-action="alarmDay" data-day="${i}" aria-pressed="${a.wake.days.includes(i)}" aria-label="${DAY_NAMES[i]}">${l}</button>`).join('')}</div>
-      <div class="row between" style="margin-top:12px">${styleSeg('wake.style', a.wake.style)}${native && a.wake.on ? `<button class="btn small tonal" data-action="alarmTest" data-id="wake">Test in 5 s</button>` : ''}</div>
+    <div class="section-head"><h2>Wake-up alarms</h2><span class="muted" style="font-size:var(--text-sm)">${next ? `Next: ${esc(dayIn(next.date))} ${fmtTime(next.time)}` : 'None set'}</span></div>
+    ${wakes.map((w) => wakeCard(w, a.wake.list.length > 0)).join('')}
+    ${wakes.length < MAX_WAKE_ALARMS ? `<button type="button" class="btn tonal al-add" data-action="wakeAdd">${icon('plus')} Add alarm</button>` : ''}
+    <p class="al-note" style="margin:8px 0 12px">Each alarm has its own time and days — say 08:00 on weekdays, 09:00 on Saturday, 10:00 on Sunday. Tap a day to add or remove it; with no days picked the alarm rings once. Only alarms that are switched on wake you: your usual wake time (${usual}, in <a href="#/settings/day">Your day</a>) just plans your meals.</p>
+    ${card(`<div class="row between"><div class="al-kicker">How they ring</div>${native && testable ? `<button class="btn small tonal" data-action="alarmTest" data-id="wake_${esc(testable.id)}">Test in 5 s</button>` : ''}</div>
+      <div class="row between" style="margin-top:8px">${styleSeg('wake.style', a.wake.style)}</div>
       ${soundRow(a, 'wake')}
-      <p class="al-note">A soft melody that grows louder over a minute, a sunrise screen that slowly brightens, and a kind message to start the day. ${a.wake.days.length === 7 ? 'Same time every day — a regular wake time helps your body clock.' : 'Tip: the same time every day, weekends too, keeps your body clock steady.'}</p>`, a.wake.on ? 'on' : '')}
+      <p class="al-note">A soft melody that grows louder over a minute, a sunrise screen that slowly brightens, and a kind message to start the day. A regular wake time helps your body clock, when your week allows it.</p>`)}
+    ${a.wake.list.length ? card(`<div class="row between nowrap"><div class="grow"><div class="al-kicker">Quiet until you’re up</div><strong class="al-title">Nothing rings before your alarm</strong></div>${sw('quiet.on', a.quiet.on, 'Quiet until you’re up')}</div>
+      <p class="al-note">Meal chimes and reminders wait for that morning’s wake-up alarm. Alarm at 10:00 and breakfast planned for 09:30? The breakfast chime moves to after you’re up.</p>
+      ${a.quiet.on ? `<label class="row between nowrap" style="gap:8px;font-size:var(--text-sm);margin-top:10px"><span>On a day with no alarm, stay quiet until</span><select data-change="alarmFree" aria-label="On a day with no alarm, stay quiet until">${[...new Set([...FREE_CHOICES, a.quiet.free])].sort((x, y) => x - y).map((m) => `<option value="${m}" ${a.quiet.free === m ? 'selected' : ''}>${fmtTime(Math.min(d.wake + m, 1439))}${m === 0 ? ' (usual)' : ''}</option>`).join('')}</select></label>
+      ${morningsList(state)}` : ''}`, a.quiet.on ? 'on' : '') : ''}
     ${card(`<div class="row between nowrap"><div class="grow"><div class="al-kicker">Wind down</div><div class="al-time small">${fmtTime(t.wind)}</div></div>${sw('wind.on', a.wind.on, 'Wind-down reminder')}</div>
       <div class="row between" style="margin-top:8px"><label class="row nowrap" style="gap:8px;font-size:var(--text-sm)"><select data-change="alarmBefore" aria-label="Minutes before bed">${[30, 45, 60, 90].map((m) => `<option value="${m}" ${a.wind.before === m ? 'selected' : ''}>${m} min</option>`).join('')}</select> before bed</label>${styleSeg('wind.style', a.wind.style)}</div>
       ${soundRow(a, 'wind')}
@@ -13515,11 +13780,11 @@ function alarmsPage(state, params = []) {
     ${card(`<div class="row between nowrap"><div class="grow"><div class="al-kicker">Bedtime</div><div class="al-time small">${fmtTime(d.bed)}</div></div>${sw('bed.on', a.bed.on, 'Bedtime alarm')}</div>
       <div class="row between" style="margin-top:8px"><a href="#/settings/day" style="font-size:var(--text-sm)">Change your sleep window</a>${styleSeg('bed.style', a.bed.style)}</div>
       ${soundRow(a, 'bed')}
-      <p class="al-note">About ${(d.sleepMinutes / 60).toFixed(1)} hours until your alarm. People who slept longer ate less the next day.</p>`, a.bed.on ? 'on' : '')}
+      <p class="al-note">About ${(d.sleepMinutes / 60).toFixed(1)} hours before your usual wake time. People who slept longer ate less the next day.</p>`, a.bed.on ? 'on' : '')}
     ${card(`<div class="row between nowrap"><div class="grow"><div class="al-kicker">Meals</div><div class="al-meals">${slots.filter((s) => mt[s] != null).map((s) => `<span>${fmtTime(mt[s])}</span>`).join('')}</div></div>${sw('meals.on', a.meals.on, 'Meal alarms')}</div>
       <div class="row between" style="margin-top:8px"><label class="row nowrap" style="gap:8px;font-size:var(--text-sm)"><input type="checkbox" data-change="alarmSet" data-path="meals.snacks" ${a.meals.snacks ? 'checked' : ''}> Snacks too</label>${styleSeg('meals.style', a.meals.style)}</div>
       ${soundRow(a, 'meals')}
-      <p class="al-note">From your day schedule, so meals come at regular times.</p>`, a.meals.on ? 'on' : '')}
+      <p class="al-note">From your day schedule, so meals come at regular times.${a.quiet.on && a.wake.list.length ? ' On a morning when you’re up later, the first chime waits for you.' : ''}</p>`, a.meals.on ? 'on' : '')}
     <p class="muted" style="font-size:var(--text-sm)">Times come from <a href="#/settings/day">Your day</a>. Quiet nudges to log meals and keep your streak are in <a href="#/settings/reminders">Reminders</a>.</p>
     <div class="card"><label class="row between nowrap" style="font-size:var(--text-sm)"><span>Snooze length <span class="hint" style="display:block">Change it with − and + on the alarm screen too</span></span><select data-change="alarmSnooze">${[...new Set([1, 3, 5, 10, 15, 20, a.snooze])].sort((x, y) => x - y).map((m) => `<option value="${m}" ${a.snooze === m ? 'selected' : ''}>${m} minutes</option>`).join('')}</select></label></div>
 
@@ -13569,6 +13834,30 @@ const setPath = (st, path, value) => {
   st.alarms[k] = { ...(st.alarms[k] || {}), [f]: value };
 };
 
+/** Your wake-up alarms as they are saved: [{id, time, days, on, date?, skip?}]. */
+const wakeDraft = (st) => alarmsOf(st).wake.list.map((w) => ({ id: w.id, time: w.time, days: [...w.days], on: w.on, ...(w.date ? { date: w.date } : {}), ...(w.skip ? { skip: w.skip } : {}) }));
+const putWakes = (st, list) => {
+  st.alarms = { ...(st.alarms || {}) };
+  st.alarms.wake = { ...(st.alarms.wake || {}), list };
+};
+/** Change one wake-up alarm. The ready-made first alarm is saved the first time you touch it. */
+const editWake = (st, id, fn) => {
+  const list = wakeDraft(st);
+  if (!list.length && id === 'w1') list.push({ id: 'w1', time: fmtTime(daySchedule(st.profile).wake), days: [...ALL_DAYS], on: false });
+  const w = list.find((x) => x.id === id);
+  if (!w) return;
+  fn(w);
+  if (w.skip === undefined) delete w.skip;
+  putWakes(st, list);
+};
+/** "Alarm on — rings tomorrow 08:00". */
+const wakeToast = (state, id) => {
+  const w = alarmsOf(state).wake.list.find((x) => x.id === id);
+  const date = w && (w.once ? w.date : nextDate(w));
+  const when = date ? `rings ${dayIn(date)} ${w.time}` : 'on';
+  return alarmNative.available() ? `Alarm ${when}` : `Saved — ${when} in the Android app`;
+};
+
 const save = (ctx, fn) => ctx.update((st) => {
   fn(st);
   return st;
@@ -13607,31 +13896,78 @@ const alarmActions = {
   alarmSet(el, ev, ctx) {
     const path = el.dataset.path;
     const on = el.checked;
-    save(ctx, (st) => {
-      setPath(st, path, on);
-      // Turning the wake alarm on for the first time takes the time from "Your day".
-      if (path === 'wake.on' && on && !st.alarms.wake.time) st.alarms.wake.time = fmtTime(daySchedule(st.profile).wake);
-    });
-    if (on && path.endsWith('.on')) ctx.toast(alarmNative.available() ? 'Alarm on' : 'Saved — it will ring in the Android app');
+    save(ctx, (st) => setPath(st, path, on));
+    if (on && path.endsWith('.on') && path !== 'quiet.on') ctx.toast(alarmNative.available() ? 'Alarm on' : 'Saved — it will ring in the Android app');
   },
-  alarmTime(el, ev, ctx) {
+  alarmFree(el, ev, ctx) {
+    save(ctx, (st) => setPath(st, 'quiet.free', Number(el.value)));
+  },
+  wakeOn(el, ev, ctx) {
+    const on = el.checked;
+    const id = el.dataset.id;
+    save(ctx, (st) => editWake(st, id, (w) => {
+      w.on = on;
+      delete w.skip; // switching it off or on again starts fresh
+      if (on && !w.days.length) w.date = onceDate(w.time);
+    }));
+    if (on) ctx.toast(wakeToast(ctx.state, id));
+  },
+  wakeTime(el, ev, ctx) {
     if (!/^\d{2}:\d{2}$/.test(el.value)) return;
-    save(ctx, (st) => {
-      setPath(st, 'wake.time', el.value);
-      setPath(st, 'wake.on', true);
-      store.setWake(st, el.value); // one wake time: Your day and the morning reminder follow
-    });
-    ctx.toast(`Wake-up ${el.value} — Your day and your plan use it too`);
+    const id = el.dataset.id;
+    save(ctx, (st) => editWake(st, id, (w) => {
+      w.time = el.value;
+      w.on = true;
+      delete w.skip;
+      if (!w.days.length) w.date = onceDate(w.time);
+    }));
+    ctx.toast(wakeToast(ctx.state, id));
   },
-  alarmDay(el, ev, ctx) {
+  wakeDay(el, ev, ctx) {
     const day = Number(el.dataset.day);
-    save(ctx, (st) => {
-      const cur = new Set(alarmsOf(st).wake.days);
+    save(ctx, (st) => editWake(st, el.dataset.id, (w) => {
+      const cur = new Set(w.days);
       if (cur.has(day)) cur.delete(day);
       else cur.add(day);
-      if (!cur.size) return;
-      setPath(st, 'wake.days', [...cur].sort());
+      w.days = [...cur].sort();
+      delete w.skip;
+      delete w.date;
+      if (!w.days.length) w.date = onceDate(w.time); // no days: it rings once
+    }));
+  },
+  wakeSkip(el, ev, ctx) {
+    const id = el.dataset.id;
+    const undo = !!el.dataset.undo;
+    save(ctx, (st) => editWake(st, id, (w) => {
+      if (undo) delete w.skip;
+      else w.skip = nextDate(w) || undefined;
+    }));
+    const w = alarmsOf(ctx.state).wake.list.find((x) => x.id === id);
+    if (!undo && w?.skip) ctx.toast(`No ${w.time} alarm ${dayIn(w.skip)} — back as usual after that`);
+  },
+  wakeAdd(el, ev, ctx) {
+    let added = null;
+    save(ctx, (st) => {
+      const list = wakeDraft(st);
+      if (list.length >= MAX_WAKE_ALARMS) return;
+      // The days no repeating alarm covers yet (weekdays set → the new one gets the weekend); else it rings once.
+      const taken = new Set(list.filter((w) => w.days.length).flatMap((w) => w.days));
+      const days = list.length && taken.size < 7 ? ALL_DAYS.filter((x) => !taken.has(x)) : list.length ? [] : ALL_DAYS;
+      const last = list[list.length - 1];
+      const time = last ? fmtTime(Math.min(toMin(last.time) + 60, 23 * 60 + 59)) : fmtTime(daySchedule(st.profile).wake);
+      let n = list.length + 1;
+      while (list.some((w) => w.id === `w${n}`)) n++;
+      added = { id: `w${n}`, time, days, on: true, ...(days.length ? {} : { date: onceDate(time) }) };
+      putWakes(st, [...list, added]);
     });
+    if (!added) return;
+    ctx.toast(wakeToast(ctx.state, added.id));
+    setTimeout(() => document.querySelector(`[data-wake="${added.id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 0);
+  },
+  wakeDelete(el, ev, ctx) {
+    const id = el.dataset.id;
+    save(ctx, (st) => putWakes(st, wakeDraft(st).filter((w) => w.id !== id)));
+    ctx.toast('Alarm deleted');
   },
   alarmStyle(el, ev, ctx) {
     save(ctx, (st) => setPath(st, el.dataset.path, el.dataset.value));
@@ -13733,7 +14069,7 @@ Object.assign(__m, { ownValues, alarmsSummary, alarmsPage, alarmsAfter, alarmAct
 // - Android app (Capacitor): native scheduled local notifications, delivered even when the app is closed.
 // - Browser: best effort — notifications fire only while the page is open (browsers can't schedule
 //   reliably without a server), so the Settings screen explains that the app is better for reminders.
-const { buildReminders } = __req(16);
+const { buildReminders } = __req(18);
 
 const MAX_WEB_DELAY = 24 * 3600 * 1000;
 let webTimers = [];
@@ -13867,20 +14203,20 @@ Object.assign(__m, { platform, permissionState, requestPermission, listen, sync,
 },
 /* js/views/settings.js */ 57: function (__m, __req) {
 // Settings: profile, food, movement, units/theme, data export/import/reset.
-const { goalHint } = __req(24);
+const { goalHint } = __req(26);
 const account = __req(51);
 const { alarmsPage, alarmsAfter, alarmActions, alarmsSummary } = __req(55);
-const { esc, icon, chips, fmtWeight, weightNum, toKg, heightFromFtIn, fmtHeight } = __req(18);
-const store = __req(17);
-const share = __req(35);
+const { esc, icon, chips, fmtWeight, weightNum, toKg, heightFromFtIn, fmtHeight } = __req(20);
+const store = __req(19);
+const share = __req(37);
 const { ACTIVITY_LEVELS, PACES, weightAtBmi } = __req(1);
 const { DIETS, ALLERGENS, FOODS } = __req(3);
 const { CARDIO } = __req(6);
 const { initialProgress, availableSteps } = __req(7);
 const { round, cmToIn, weekOrder, dayChoices } = __req(0);
 const notify = __req(56);
-const { DEFAULT_REMINDERS } = __req(16);
-const { dayFields, daySummary, readDay } = __req(21);
+const { DEFAULT_REMINDERS } = __req(18);
+const { dayFields, daySummary, readDay } = __req(23);
 const { daySchedule, toHHMM } = __req(15);
 
 let showBackup = false;
@@ -14074,7 +14410,7 @@ __m.default = {
       ctx.update((st) => {
         const before = daySchedule(st.profile);
         st.profile.schedule = { ...(st.profile.schedule || {}), ...readDay(data) };
-        store.setWake(st, toHHMM(daySchedule(st.profile).wake), { before: before.wake }); // the wake-up alarm follows
+        store.setWake(st, toHHMM(daySchedule(st.profile).wake), { before: before.wake }); // the morning reminder follows
         const d = daySchedule(st.profile);
         // Move untouched default reminder times along with the new rhythm.
         const r = { ...DEFAULT_REMINDERS, ...(st.reminders || {}) };
@@ -14278,11 +14614,11 @@ Object.assign(__m, {  });
 },
 /* js/views/shopping.js */ 58: function (__m, __req) {
 // Shopping list for the rest of this week (or the whole week), grouped by aisle.
-const { html, esc, icon } = __req(18);
-const store = __req(17);
+const { html, esc, icon } = __req(20);
+const store = __req(19);
 const { shoppingList, formatQty } = __req(5);
 const { weekStart, weekOrder } = __req(0);
-const { dayIndex } = __req(19);
+const { dayIndex } = __req(21);
 
 const AISLE_ORDER = ['Produce', 'Frozen', 'Meat & fish', 'Dairy & eggs', 'Bakery', 'Canned & dry'];
 
@@ -14326,9 +14662,9 @@ Object.assign(__m, {  });
 },
 /* js/views/rewards.js */ 59: function (__m, __req) {
 // Rewards: level, XP, streak, badges and recent XP — plus sound/haptic settings.
-const { html, esc, icon, fmtDate, progressBar } = __req(18);
+const { html, esc, icon, fmtDate, progressBar } = __req(20);
 const { ring, barChart } = __req(44);
-const store = __req(17);
+const store = __req(19);
 const { BADGES, XP, levelTitle } = __req(14);
 const { addDays, weekStart } = __req(0);
 const { ORGANS, lastWeekStart } = __req(13);
@@ -14459,13 +14795,13 @@ Object.assign(__m, { questsHtml });
 // Good morning: the screen after "I'm up". The alarm's message, then a ten-second values
 // reflection ("Today I'm doing this for…") — the kind of self-affirmation shown to engage the brain's
 // self and reward systems and to make health messages land (Falk 2015, Cascio 2016).
-const { esc, icon, fmtDate } = __req(18);
-const store = __req(17);
+const { esc, icon, fmtDate } = __req(20);
+const store = __req(19);
 const { valueInfo, morningMessages, messageForDay, reasonLine, addReason } = __req(53);
 const { REASONS } = __req(52);
 const { takeMessage } = __req(54);
 const { XP } = __req(14);
-const { confetti, chime, buzz, floatXp } = __req(28);
+const { confetti, chime, buzz, floatXp } = __req(30);
 
 let message = null;
 let msgDate = null;
@@ -14612,9 +14948,9 @@ Object.assign(__m, {  });
 /* js/views/body.js */ 61: function (__m, __req) {
 // Your body: one card per body part — this week's ring, its long-term level and what it needs.
 // Tap any ring (here, on Today or in the Body Wrap) to open the body-part sheet.
-const { esc, icon, fmtDate } = __req(18);
-const store = __req(17);
-const { openSheet } = __req(26);
+const { esc, icon, fmtDate } = __req(20);
+const store = __req(19);
+const { openSheet } = __req(28);
 const { ORGAN_GUIDE, organById, weekBody, lastWeekStart } = __req(13);
 const { S: SOURCES } = __req(40);
 const { weekStart } = __req(0);
@@ -14702,8 +15038,8 @@ Object.assign(__m, { organSheetHtml, organActions });
 // account: it says who asked for their support, lets them join an activity with just a first name
 // (and add it to their own calendar), or send a short cheer. Nothing is stored on their phone except
 // the name they typed, so it's filled in next time.
-const { esc, icon, fmtDate } = __req(18);
-const { rpc } = __req(35);
+const { esc, icon, fmtDate } = __req(20);
+const { rpc } = __req(37);
 const { EVENT_KINDS } = __req(38);
 
 let data = null; // { id, cal, error }
@@ -14888,10 +15224,10 @@ Object.assign(__m, { icsFor });
 //   though not always the craving itself (Jenkins & Tapper 2014); app-based mindfulness training
 //   reduced craving-related eating (Mason 2018).
 // - Slow breathing and a minute with eyes closed are gentle ways to pause before deciding.
-const { esc, icon } = __req(18);
-const store = __req(17);
+const { esc, icon } = __req(20);
+const store = __req(19);
 const { valueInfo, reasonLine } = __req(53);
-const { chime, confetti, buzz } = __req(28);
+const { chime, confetti, buzz } = __req(30);
 
 const TOOLS = {
   puzzle: { emoji: '🧩', title: 'Tile puzzle', min: 3, why: 'A visual puzzle crowds out the picture in your head that keeps the craving going.' },
@@ -15097,7 +15433,7 @@ Object.assign(__m, { TOOLS, resetSos });
 /* js/views/account.js */ 64: function (__m, __req) {
 // Account: log in so your progress is saved online and comes back on a new phone. Works before
 // onboarding too ("Already have an account?"), so a new phone can pull everything down.
-const { esc, icon } = __req(18);
+const { esc, icon } = __req(20);
 const account = __req(51);
 
 let mode = 'login'; // 'login' | 'signup' | 'forgot'
@@ -15284,8 +15620,8 @@ Object.assign(__m, { afterLogin });
 /* js/views/inbox.js */ 65: function (__m, __req) {
 // Inbox: cheers from friends and people joining your activities, newest first. Opening it marks
 // everything as read; new ones show a dot this visit so you can see what came in.
-const { esc, icon } = __req(18);
-const share = __req(35);
+const { esc, icon } = __req(20);
+const share = __req(37);
 
 let shownUnread = null; // what was unread while you've had the inbox open (kept until you leave)
 let fresh = false;
@@ -15335,14 +15671,14 @@ Object.assign(__m, { resetInbox });
 },
 /* js/app.js */ 66: function (__m, __req) {
 // Habit Lab — app shell: routing, persistence and event delegation.
-const store = __req(17);
-const { icon, formData } = __req(18);
+const store = __req(19);
+const { icon, formData } = __req(20);
 const { setWeekStart } = __req(0);
-const onboarding = __req(24).default;
-const { goalHint } = __req(24);
+const onboarding = __req(26).default;
+const { goalHint } = __req(26);
 const todayView = __req(42).default;
 const meals = __req(43).default;
-const move = __req(29).default;
+const move = __req(31).default;
 const habits = __req(45).default;
 const progress = __req(46).default;
 const checkin = __req(48).default;
@@ -15350,7 +15686,7 @@ const learn = __req(49).default;
 const settings = __req(57).default;
 const shopping = __req(58).default;
 const rewards = __req(59).default;
-const journeyView = __req(23).default;
+const journeyView = __req(25).default;
 const wrapView = __req(41).default;
 const wakeView = __req(60).default;
 const bodyView = __req(61).default;
@@ -15369,16 +15705,16 @@ const { afterLogin } = __req(64);
 const account = __req(51);
 const { organById } = __req(13);
 const alarmNative = __req(54);
-const { floatXp, confetti, chime, buzz, showCelebration, ringBanner } = __req(28);
-const { newlyClosed, allClosed } = __req(33);
-const { setViewDate } = __req(25);
+const { floatXp, confetti, chime, buzz, showCelebration, ringBanner } = __req(30);
+const { newlyClosed, allClosed } = __req(35);
+const { setViewDate } = __req(27);
 const { reasonLine, addReason } = __req(53);
-const share = __req(35);
+const share = __req(37);
 const { BADGES } = __req(14);
 const notify = __req(56);
-const { closeSheet } = __req(26);
-const { sheetActions } = __req(31);
-const { daySummary, readDay } = __req(21);
+const { closeSheet } = __req(28);
+const { sheetActions } = __req(33);
+const { daySummary, readDay } = __req(23);
 
 const VIEWS = { inbox: inboxView, account: accountView, sos: sosView, plan: planView, calendar: calendarView, join: joinView, rewards, journey: journeyView, wrap: wrapView, wake: wakeView, body: bodyView, start: onboarding, today: todayView, meals, move, habits, progress, checkin, learn, settings, shopping };
 // Screens without their own tab light up the tab they belong to.

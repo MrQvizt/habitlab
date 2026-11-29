@@ -72,7 +72,9 @@ const shots = process.argv[3] || null;
   // Live wrap: rings in the story open the same sheet, above the story
   await page.click('.body-rings .br-foot');
   await page.waitForSelector('.wrap-story');
-  if (!/This week so far/.test(await page.textContent('.w-kicker'))) errors.push('live wrap kicker');
+  // On the week's last day (Sunday: the demo week starts on Monday) the week counts as complete, so the wrap is the full one.
+  const lastDay = await page.evaluate(() => new Date().getDay() === 0);
+  if (!(lastDay ? /Your Body Wrap/ : /This week so far/).test(await page.textContent('.w-kicker'))) errors.push('live wrap kicker');
   await page.click('.w-mini[data-organ=gut]');
   await page.waitForSelector('.sheet.open .organ-head');
   if (!/What your gut needs/.test(await page.textContent('.sheet.open'))) errors.push('gut sheet from wrap');

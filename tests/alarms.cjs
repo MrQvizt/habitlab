@@ -61,15 +61,62 @@ const shots = process.argv[3] || null;
   await page.waitForSelector('[data-action=alarmPerm][data-which=fullScreen]');
   await page.click('[data-action=alarmPerm][data-which=fullScreen]');
   // Wake alarm on, weekdays only, then values and why
-  await page.click('label.switch:has(input[data-path="wake.on"])');
-  await page.waitForSelector('.alarm-card.on');
+  await page.click('label.switch:has(input[data-change=wakeOn][data-id=w1])');
+  await page.waitForSelector('.alarm-card.al-wake.on');
   // With an alarm on: offer "Display over other apps" so the wake screen can take over an unlocked phone
   await page.waitForSelector('[data-action=alarmPerm][data-which=overlay]');
   await page.click('[data-action=alarmPerm][data-which=overlay]');
-  await page.click('.al-day[data-day="6"]');
-  await page.click('.al-day[data-day="5"]');
-  await page.fill('input.al-time', '06:45');
-  await page.locator('input.al-time').dispatchEvent('change');
+  await page.click('[data-wake=w1] .al-day[data-day="6"]');
+  await page.click('[data-wake=w1] .al-day[data-day="5"]');
+  await page.fill('[data-wake=w1] input.al-time', '06:45');
+  await page.locator('[data-wake=w1] input.al-time').dispatchEvent('change');
+  if (!/Weekdays/.test(await page.textContent('[data-wake=w1] .al-rep'))) errors.push('repeat label should say Weekdays');
+  // A second alarm, like a clock app: it takes the days the first one leaves free (the weekend)
+  await page.click('[data-action=wakeAdd]');
+  await page.waitForSelector('[data-wake=w2].on');
+  if (!/Weekends/.test(await page.textContent('[data-wake=w2] .al-rep'))) errors.push('second alarm should start on the free days: ' + (await page.textContent('[data-wake=w2] .al-rep')));
+  await page.fill('[data-wake=w2] input.al-time', '10:00');
+  await page.locator('[data-wake=w2] input.al-time').dispatchEvent('change');
+  await page.click('[data-wake=w2] .al-day[data-day="6"]'); // Saturday only; Sunday has no alarm
+  // A third, one-time alarm: no days picked
+  await page.click('[data-action=wakeAdd]');
+  await page.waitForSelector('[data-wake=w3].on');
+  await page.click('[data-wake=w3] .al-day[data-day="6"]');
+  await page.waitForFunction(() => /Once/.test(document.querySelector('[data-wake=w3] .al-rep')?.textContent || ''));
+  // Skip the next weekday alarm, then take that back
+  await page.click('[data-wake=w1] [data-action=wakeSkip]');
+  await page.waitForSelector('[data-wake=w1] .al-skipping');
+  {
+    const w = (await page.evaluate(() => JSON.parse(localStorage.getItem('habitlab.v1')).alarms.wake.list)).find((x) => x.id === 'w1');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(w.skip || '')) errors.push('skip not saved: ' + JSON.stringify(w));
+  }
+  await page.click('[data-wake=w1] [data-action=wakeSkip][data-undo]');
+  await page.waitForFunction(() => !document.querySelector('[data-wake=w1] .al-skipping'));
+  // Quiet until you're up: with meal chimes on, Saturday's breakfast waits for the 10:00 alarm
+  await page.click('label.switch:has(input[data-path="meals.on"])');
+  await page.waitForSelector('.al-mornings li');
+  if ((await page.locator('.al-mornings li').count()) !== 7) errors.push('seven mornings should be listed');
+  if (!(await page.locator('.al-mornings li:has-text("10:00"):has-text("breakfast chime")').count())) errors.push('the 10:00 morning should show the breakfast chime moving: ' + (await page.textContent('.al-mornings')));
+  await page.waitForTimeout(1500); // debounced sync
+  {
+    const s1 = (await page.evaluate(() => window.__alarm)).set.at(-1);
+    const ids = s1.alarms.map((x) => x.id);
+    const w2 = s1.alarms.find((x) => x.id === 'wake_w2');
+    const w3 = s1.alarms.find((x) => x.id === 'wake_w3');
+    if (!w2 || w2.hour !== 10 || w2.days.join() !== '5') errors.push('second wake alarm spec: ' + JSON.stringify(w2));
+    if (!w3 || !/^\d{4}-\d{2}-\d{2}$/.test(w3.only || '')) errors.push('one-time alarm should be bound to a date: ' + JSON.stringify(w3 && { only: w3.only, days: w3.days }));
+    // No meal chime may be earlier than that day's first wake-up alarm
+    const sat = s1.alarms.filter((x) => x.kind === 'meal' && !x.only && x.days.includes(5));
+    if (!sat.length || sat.some((x) => x.hour < 10)) errors.push('a meal chime rings before the Saturday 10:00 alarm: ' + JSON.stringify(sat.map((x) => [x.id, x.hour, x.minute])));
+    if (!ids.includes('meal_breakfast')) errors.push('weekday breakfast chime missing: ' + ids.join());
+  }
+  await snap('a0-wake-alarms', true);
+  // Delete the one-time alarm; switch meal chimes off again
+  await page.click('[data-wake=w3] [data-action=wakeDelete]');
+  await page.waitForFunction(() => !document.querySelector('[data-wake=w3]'));
+  // Sunday now has no alarm at all
+  if (!(await page.locator('.al-mornings li.free:has-text("quiet until")').count())) errors.push('a morning without an alarm should say how long it stays quiet');
+  await page.click('label.switch:has(input[data-path="meals.on"])');
   await page.click('label.switch:has(input[data-path="wind.on"])');
   await page.click('label.chip:has-text("Family")');
   await page.click('label.chip:has-text("Energy")');
@@ -109,7 +156,7 @@ const shots = process.argv[3] || null;
   await page.locator('[data-change=affirmCustom]').dispatchEvent('change');
   await page.waitForTimeout(1500); // debounced sync
   await snap('a1-alarms', true);
-  await page.click('[data-action=alarmTest][data-id=wake]');
+  await page.click('[data-action=alarmTest]');
   await page.waitForTimeout(300);
   // Sounds: the wake alarm gets Birdsong; the bedtime chime gets a sound picked on the phone
   await page.click('[data-action=alarmSoundOpen][data-key=wake]');
@@ -132,7 +179,7 @@ const shots = process.argv[3] || null;
   await page.waitForTimeout(1500);
   {
     const s2 = (await page.evaluate(() => window.__alarm)).set.at(-1);
-    const w = s2.alarms.find((x) => x.id === 'wake');
+    const w = s2.alarms.find((x) => x.id === 'wake_w1');
     const b = s2.alarms.find((x) => x.id === 'bed');
     if (w?.sound !== 'melody' || w?.melody?.notes?.length !== 9) errors.push('wake alarm should carry the Birdsong melody: ' + JSON.stringify(w && { sound: w.sound, n: w.melody?.notes?.length }));
     if (b?.sound !== 'uri' || b?.uri !== 'content://media/internal/audio/media/42') errors.push('bedtime should carry the picked phone sound');
@@ -144,7 +191,7 @@ const shots = process.argv[3] || null;
   const last = a.set.at(-1);
   if (!last) errors.push('alarms never synced to the phone');
   else {
-    const wake = last.alarms.find((x) => x.id === 'wake');
+    const wake = last.alarms.find((x) => x.id === 'wake_w1');
     if (!wake || wake.hour !== 6 || wake.minute !== 45 || wake.days.join() !== '0,1,2,3,4' || wake.style !== 'ring') errors.push('wake spec wrong: ' + JSON.stringify(wake));
     if (!last.alarms.some((x) => x.id === 'wind' && x.style === 'gentle')) errors.push('wind-down not synced');
     if (!last.messages.some((m) => /You care about the people you love/.test(m))) errors.push('values missing from messages');
@@ -158,7 +205,7 @@ const shots = process.argv[3] || null;
   }
   if (!a.opened.includes('fullScreen')) errors.push('permission button did not open settings');
   if (!a.opened.includes('overlay')) errors.push('overlay button did not open settings');
-  if (!a.tests.some((t) => t.id === 'wake')) errors.push('test alarm not requested');
+  if (!a.tests.some((t) => /^wake_w\d$/.test(t.id))) errors.push('test alarm not requested');
   if (!/Next alarm/.test(await page.textContent('#alarm-status'))) errors.push('next alarm not shown');
 
   // Reason library: 600 reasons, search, tap to add (as many as you like), tap again to remove

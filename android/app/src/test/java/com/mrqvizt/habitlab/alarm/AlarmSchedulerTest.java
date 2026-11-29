@@ -77,6 +77,31 @@ public class AlarmSchedulerTest {
     }
 
     @Test
+    public void oneTimeAlarmRingsOnItsDateOnly() {
+        AlarmStore.Alarm a = alarm(9, 15);
+        a.only = "2026-11-26";
+        assertEquals(at(2026, 11, 26, 9, 15), AlarmScheduler.nextTrigger(a, at(2026, 11, 25, 20, 0)));
+        assertEquals(at(2026, 11, 26, 9, 15), AlarmScheduler.nextTrigger(a, at(2026, 11, 26, 9, 14)));
+        // Once it has rung (or the date has passed) it never comes back
+        assertEquals(-1, AlarmScheduler.nextTrigger(a, at(2026, 11, 26, 9, 15)));
+        assertEquals(-1, AlarmScheduler.nextTrigger(a, at(2026, 11, 27, 6, 0)));
+    }
+
+    @Test
+    public void skippedDateIsLeftOut() {
+        // Weekday alarm, Thursday 26 Nov skipped: Wednesday evening → Friday
+        AlarmStore.Alarm a = alarm(8, 0, 0, 1, 2, 3, 4);
+        a.skip.add("2026-11-26");
+        assertEquals(at(2026, 11, 27, 8, 0), AlarmScheduler.nextTrigger(a, at(2026, 11, 25, 20, 0)));
+        // After the skipped day it is back as usual
+        assertEquals(at(2026, 11, 30, 8, 0), AlarmScheduler.nextTrigger(a, at(2026, 11, 27, 8, 0)));
+        // A once-a-week alarm with its next ring skipped: the week after
+        AlarmStore.Alarm sat = alarm(10, 0, 5);
+        sat.skip.add("2026-11-28");
+        assertEquals(at(2026, 12, 5, 10, 0), AlarmScheduler.nextTrigger(sat, at(2026, 11, 25, 20, 0)));
+    }
+
+    @Test
     public void midnightAndLateEvening() {
         assertEquals(at(2026, 11, 26, 0, 0), AlarmScheduler.nextTrigger(alarm(0, 0), at(2026, 11, 25, 22, 0)));
         assertEquals(at(2026, 11, 25, 22, 15), AlarmScheduler.nextTrigger(alarm(22, 15), at(2026, 11, 25, 22, 0)));

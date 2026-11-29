@@ -8,6 +8,7 @@ import { screen } from './engine/safety.js';
 import { summary as gameSummaryRaw } from './engine/game.js';
 import { DEFAULT_REMINDERS } from './engine/reminders.js';
 import { daySchedule, toHHMM } from './engine/schedule.js';
+import { MAX_WAKE_ALARMS } from './engine/alarms.js';
 import { HABITS, HABIT_CATEGORIES } from './data/habits.js';
 import { setOwnHabits } from './engine/habits.js';
 import { RECIPES } from './data/recipes.js';
@@ -213,12 +214,27 @@ export function sanitize(s) {
     const style = (v) => (v === 'ring' || v === 'gentle' ? v : undefined);
     // A melody id, the phone's alarm sound, or a sound picked on the phone ('uri:<content uri>|<title>').
     const sound = (v) => (typeof v === 'string' && (/^[a-z]{2,20}$/.test(v) || /^uri:content:\/\/[^\s]{1,300}(\|.{0,80})?$/.test(v)) ? { sound: v } : {});
-    const days = Array.isArray(a.wake?.days) ? [...new Set(a.wake.days.map(Number).filter((d) => d >= 0 && d <= 6))].sort() : undefined;
+    const dayList = (v) => [...new Set(v.map(Number).filter((d) => d >= 0 && d <= 6))].sort();
+    const days = Array.isArray(a.wake?.days) ? dayList(a.wake.days) : undefined;
+    // Wake-up alarms: a list, like a clock app. A save from before that (one alarm: on, time, days) becomes the first.
+    const usual = time(s.profile?.schedule?.wake) || '07:00';
+    const rawList = Array.isArray(a.wake?.list) ? a.wake.list : a.wake?.on || time(a.wake?.time) ? [{ id: 'w1', time: a.wake.time, days: days?.length ? days : [0, 1, 2, 3, 4, 5, 6], on: a.wake.on }] : [];
+    const ids = new Set();
+    const list = rawList.filter((x) => x && typeof x === 'object').slice(0, MAX_WAKE_ALARMS).map((x) => {
+      let id = typeof x.id === 'string' && /^[a-z0-9]{1,10}$/.test(x.id) ? x.id : 'w1';
+      for (let n = 2; ids.has(id); n++) id = `w${n}`;
+      ids.add(id);
+      const d = Array.isArray(x.days) ? dayList(x.days) : [0, 1, 2, 3, 4, 5, 6];
+      return { id, time: time(x.time) || usual, days: d, on: !!x.on, ...(!d.length && ISO.test(x.date) ? { date: x.date } : {}), ...(d.length && ISO.test(x.skip) ? { skip: x.skip } : {}) };
+    });
+    const first = list[0];
     s.alarms = {
-      wake: { on: !!a.wake?.on, time: time(a.wake?.time), ...(days ? { days } : {}), ...(style(a.wake?.style) ? { style: a.wake.style } : {}), ...sound(a.wake?.sound) },
+      // on / time / days mirror the first alarm, for app versions from before the list.
+      wake: { on: list.length ? list.some((x) => x.on) : !!a.wake?.on, time: first ? first.time : time(a.wake?.time), ...(first ? { days: first.days } : days ? { days } : {}), list, ...(style(a.wake?.style) ? { style: a.wake.style } : {}), ...sound(a.wake?.sound) },
       wind: { on: !!a.wind?.on, before: num(a.wind?.before, 15, 120, 45), ...(style(a.wind?.style) ? { style: a.wind.style } : {}), ...sound(a.wind?.sound) },
       bed: { on: !!a.bed?.on, ...(style(a.bed?.style) ? { style: a.bed.style } : {}), ...sound(a.bed?.sound) },
       meals: { on: !!a.meals?.on, snacks: !!a.meals?.snacks, ...(style(a.meals?.style) ? { style: a.meals.style } : {}), ...sound(a.meals?.sound) },
+      quiet: { on: a.quiet?.on !== false, free: num(a.quiet?.free, 0, 480, 120) },
       // Snooze now starts at 5 min; the old default (9) moves to 5 once, a chosen value stays.
       snooze: s.flags?.snooze5 ? num(a.snooze, 1, 30, 5) : a.snooze == null || Number(a.snooze) === 9 ? 5 : num(a.snooze, 1, 30, 5),
     };
@@ -346,14 +362,13 @@ export function targets(state, date = today()) {
 }
 
 /**
- * Your wake-up time, in one place: "Your day", the wake-up alarm and the morning reminder all use it.
- * Changing it from either screen updates the others (a reminder you set yourself is left alone).
+ * Your usual wake-up time ("Your day"): the meal plan and the morning reminder follow it (a reminder you
+ * set yourself is left alone). Wake-up alarms are separate — each has its own time and days.
  */
 export function setWake(st, hhmm, { before = null } = {}) {
   if (!/^\d{2}:\d{2}$/.test(hhmm) || !st.profile) return st;
   const old = before ?? daySchedule(st.profile).wake;
   st.profile.schedule = { ...(st.profile.schedule || {}), wake: hhmm };
-  if (st.alarms?.wake?.time) st.alarms = { ...st.alarms, wake: { ...st.alarms.wake, time: hhmm } };
   const r = { ...DEFAULT_REMINDERS, ...(st.reminders || {}) };
   if (r.morning === DEFAULT_REMINDERS.morning || r.morning === toHHMM(old + 15)) st.reminders = { ...r, morning: toHHMM(daySchedule(st.profile).wake + 15) };
   return st;
