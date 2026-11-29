@@ -43,11 +43,13 @@ public class AlarmActivity extends Activity {
     private final BroadcastReceiver finisher = new BroadcastReceiver() {
         @Override
         public void onReceive(Context c, Intent i) {
-            if (!morning) finish();
+            if (!morning && !leaving) finish();
         }
     };
     private ValueAnimator dawn;
     private boolean morning = false;
+    /** "Log it" / "Plan tomorrow" was tapped: the alarm has stopped and the app is opening (after the PIN, if locked). */
+    private boolean leaving = false;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -65,6 +67,8 @@ public class AlarmActivity extends Activity {
             return;
         }
         boolean wake = "wake".equals(AlarmService.ringingKind);
+        // A meal alarm's button logs the meal; the wind-down's opens Plan tomorrow. Others only stop the alarm.
+        final String action = wake || AlarmService.ringingAction == null ? "" : AlarmService.ringingAction;
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -114,7 +118,7 @@ public class AlarmActivity extends Activity {
         mid.bottomMargin = dp(12);
         root.addView(scroll, mid);
 
-        Button up = button(wake ? "I'm up" : "Done", true);
+        Button up = button(wake ? "I'm up" : !action.isEmpty() ? action : "bed".equals(AlarmService.ringingKind) ? "Good night" : "Done", true);
         up.setOnClickListener(v -> {
             if (wake) {
                 // Stop the sound and stay on the lock screen with the morning screen; the PIN is only
@@ -123,6 +127,13 @@ public class AlarmActivity extends Activity {
                 morning = true;
                 startService(new Intent(this, AlarmService.class).setAction(AlarmService.ACTION_DISMISS));
                 showMorning(m);
+            } else if (!action.isEmpty()) {
+                // Stop the sound, then open the app where the thing gets done: the meal's log, or Plan tomorrow.
+                String route = AlarmService.ringingRoute;
+                leaving = true;
+                up.setEnabled(false);
+                startService(new Intent(this, AlarmService.class).setAction(AlarmService.ACTION_DISMISS));
+                openRoute(route);
             } else {
                 startService(new Intent(this, AlarmService.class).setAction(AlarmService.ACTION_DISMISS));
                 finish();
@@ -164,6 +175,19 @@ public class AlarmActivity extends Activity {
         LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(56));
         lp2.topMargin = dp(10);
         root.addView(row, lp2);
+        if (!action.isEmpty()) {
+            // The alarm can still be switched off without opening anything.
+            Button later = button("Not now", false);
+            later.setBackground(null);
+            later.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            later.setOnClickListener(v -> {
+                startService(new Intent(this, AlarmService.class).setAction(AlarmService.ACTION_DISMISS));
+                finish();
+            });
+            LinearLayout.LayoutParams lp3 = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44));
+            lp3.topMargin = dp(4);
+            root.addView(later, lp3);
+        }
         setContentView(root);
 
         ContextCompat.registerReceiver(this, finisher, new IntentFilter(ACTION_FINISH), ContextCompat.RECEIVER_NOT_EXPORTED);
@@ -416,6 +440,36 @@ public class AlarmActivity extends Activity {
         later.setOnClickListener(v -> finish());
         root.addView(later, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)));
         setContentView(root);
+    }
+
+    /** "Log it" / "Plan tomorrow": the phone asks for the PIN if it is locked, then Habit Lab opens on that screen. */
+    private void openRoute(String route) {
+        final Intent open = new Intent(this, com.mrqvizt.habitlab.MainActivity.class)
+            .putExtra("habit_route", route == null ? "#/today" : route)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+        if (Build.VERSION.SDK_INT >= 26 && km != null && km.isKeyguardLocked()) {
+            km.requestDismissKeyguard(this, new KeyguardManager.KeyguardDismissCallback() {
+                @Override
+                public void onDismissSucceeded() {
+                    startActivity(open);
+                    finish();
+                }
+
+                @Override
+                public void onDismissCancelled() {
+                    finish(); // changed your mind at the PIN: the alarm is off, nothing opens
+                }
+
+                @Override
+                public void onDismissError() {
+                    finish();
+                }
+            });
+        } else {
+            startActivity(open);
+            finish();
+        }
     }
 
     /** "Start my day": now the phone asks for the PIN, then Habit Lab opens and records the morning. */

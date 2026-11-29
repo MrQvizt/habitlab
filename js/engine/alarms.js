@@ -11,6 +11,7 @@
 import { daySchedule, mealTimes, toHHMM, toMin } from './schedule.js';
 import { planDayFor, isoDate, addDays, weekdayOf } from './util.js';
 import { DEFAULT_SOUND, nativeSound } from '../data/melodies.js';
+import { mealTimesOn, mealNote } from './prep.js';
 
 export const DEFAULT_ALARMS = {
   // list: your wake-up alarms, as in a clock app — [{id, time, days, on, date?, skip?}]. No days = rings once (on `date`).
@@ -35,6 +36,24 @@ export const STYLES = {
 
 const SLOT_LABEL = { breakfast: 'Breakfast', snack: 'Snack', lunch: 'Lunch', snack2: 'Afternoon snack', dinner: 'Dinner', snack3: 'Evening snack' };
 export const slotName = (s) => SLOT_LABEL[s] || 'Meal';
+
+// What a meal alarm says. The app doesn't cook, so it never claims the food is ready: it says what
+// time it is, asks how you feel about eating now, and its button opens the log for that meal.
+const MEAL_ALARM = {
+  breakfast: ['Time for breakfast', 'Ready for breakfast? Sit down, take your time, then log what you had.'],
+  snack: ['Time for a snack', 'Fancy your snack? Have it sitting down, then log it.'],
+  lunch: ['Time for lunch', 'How do you feel about lunch right now? Sit down, eat slowly, then log what you had.'],
+  snack2: ['Time for a snack', 'Peckish? A snack now keeps the evening calm. Log it when you’re done.'],
+  dinner: ['Time for dinner', 'How does dinner sound right now? Sit down, eat slowly, then log what you had.'],
+  snack3: ['Time for a snack', 'Fancy your evening snack? Have it sitting down, then log it.'],
+};
+/** {label, body} of a meal's alarm; `note` is what you planned for it ("You packed a lunchbox for this one."). */
+export function mealAlarmText(slot, note = '') {
+  const [label, body] = MEAL_ALARM[slot] || ['Time to eat', 'How do you feel about eating now? Sit down, eat slowly, then log what you had.'];
+  return { label, body: note ? `${note} ${body.replace(/^[^?]+\? /, '')}` : body };
+}
+/** Where a meal alarm's "Log it" goes: Today, with that meal's log open. */
+export const mealLogRoute = (slot) => `#/today/log/${slot}`;
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
@@ -103,6 +122,55 @@ export function ringsOn(alarm, date) {
 export function wakeAlarmOn(state, date, now = new Date()) {
   const times = alarmsOf(state, now).wake.list.filter((x) => ringsOn(x, date)).map((x) => toMin(x.time));
   return times.length ? Math.min(...times) : null;
+}
+
+// ---------- One morning's wake-up, set while planning the day before ----------
+
+/** Your wake-up alarms as they are saved: [{id, time, days, on, date?, skip?}]. */
+export function wakeDraft(state, now = new Date()) {
+  return alarmsOf(state, now).wake.list.map((w) => ({ id: w.id, time: w.time, days: [...w.days], on: w.on, ...(w.date ? { date: w.date } : {}), ...(w.skip ? { skip: w.skip } : {}) }));
+}
+
+/**
+ * The wake-up of one date: {time, usual, changed}. `time` (minutes) is when you'll be woken, null for
+ * no alarm. `usual` is what your repeating alarms would do that weekday, null if none rings then.
+ * `changed`: that date differs from the usual (a one-time alarm, or the usual one skipped).
+ */
+export function wakePlanOn(state, date, now = new Date()) {
+  const list = alarmsOf(state, now).wake.list;
+  const regular = list.filter((w) => w.on && !w.once && w.days.includes(weekdayOf(date))).map((w) => toMin(w.time));
+  const usual = regular.length ? Math.min(...regular) : null;
+  const time = wakeAlarmOn(state, date, now);
+  return { time, usual, changed: time !== usual };
+}
+
+/**
+ * Your wake-up alarms with one date's wake-up set to `time` ('HH:MM'), to no alarm (null), or back
+ * to what your repeating alarms do ('usual'). Only that date changes: a repeating alarm that would
+ * ring then is skipped once, and a one-time alarm is added for the new time. One-time alarms that
+ * planning added earlier and that have rung are cleared away, so the list doesn't fill up.
+ * @returns the new list, or null when there is no room for another alarm
+ */
+export function wakeListFor(state, date, time, now = new Date()) {
+  const live = Object.fromEntries(alarmsOf(state, now).wake.list.map((w) => [w.id, w.live]));
+  const wd = weekdayOf(date);
+  const list = wakeDraft(state, now).filter((w) => w.days.length || (w.date !== date && !(/^p\d+$/.test(w.id) && !live[w.id])));
+  const rings = (w) => w.days.length > 0 && w.on && w.days.includes(wd);
+  const same = HHMM.test(time || '') ? list.find((w) => rings(w) && w.time === time) : null;
+  for (const w of list) {
+    if (!rings(w)) continue;
+    // Back to usual, or the time one of them already has: they ring. Otherwise they sit this date out.
+    if (time === 'usual' || same) {
+      if (w.skip === date) delete w.skip;
+    } else w.skip = date;
+  }
+  if (HHMM.test(time || '') && !same) {
+    if (list.length >= MAX_WAKE_ALARMS) return null;
+    let n = 1;
+    while (list.some((w) => w.id === `p${n}`)) n++;
+    list.push({ id: `p${n}`, time, days: [], on: true, date });
+  }
+  return list;
 }
 
 const hm = (min) => {
@@ -175,15 +243,20 @@ export function quietOn(state, date, now = new Date(), wakeOf = null) {
 export const isHeld = (q, min) => !!q && min >= q.from && min < q.until;
 
 /**
- * The meal chimes of one day, after the quiet rule: [{slot, base, time}] — `time` is null when the chime
- * is dropped. Of the meals that fall before you're up, the last one (a main meal if there is one) moves
- * to shortly after you get up, keeping your usual gap between waking and eating; the others are dropped.
+ * The meal chimes of one day, after the quiet rule: [{slot, base, time, note?}] — `time` is null when the
+ * chime is dropped. Of the meals that fall before you're up, the last one (a main meal if there is one)
+ * moves to shortly after you get up, keeping your usual gap between waking and eating; the others are dropped.
+ * A real day uses what you planned for it the evening before: its own meal times (`base`) and a `note`
+ * about how you'll eat (lunchbox, eating out …). The weekly pattern (`wakeOf`) uses your usual times.
  */
 export function mealChimesOn(state, date, now = new Date(), wakeOf = null) {
   const a = alarmsOf(state, now);
   const d = daySchedule(state.profile || {});
-  const times = planMealTimes(state);
-  const rows = mealSlots(state, a.meals.snacks).filter((s) => times[s] != null).map((slot) => ({ slot, base: ((times[slot] % 1440) + 1440) % 1440, time: 0 }));
+  const times = wakeOf ? planMealTimes(state) : mealTimesOn(state, date, planSlots(state));
+  const rows = mealSlots(state, a.meals.snacks).filter((s) => times[s] != null).map((slot) => {
+    const note = wakeOf ? '' : mealNote(state, date, slot);
+    return { slot, base: ((times[slot] % 1440) + 1440) % 1440, time: 0, ...(note ? { note } : {}) };
+  });
   for (const r of rows) r.time = r.base;
   const q = quietOn(state, date, now, wakeOf);
   const held = rows.filter((r) => isHeld(q, r.base));
@@ -218,10 +291,11 @@ export function alarmSpecs(state, now = new Date()) {
     if (!w.live) continue;
     out.push({ id: `wake_${w.id}`, kind: 'wake', label: 'Good morning', body: '', ...hm(toMin(w.time)), days: w.once ? ALL_DAYS : w.days, ...(w.once ? { only: w.date } : w.skip ? { skip: [w.skip] } : {}), style: a.wake.style, route: '#/wake', ...snd('wake') });
   }
-  if (a.wind.on) out.push({ id: 'wind', kind: 'wind', label: 'Time to wind down', body: `Take two minutes to plan tomorrow, then dim the lights and put screens away. Bed at ${bed}.`, ...hm(d.bed - a.wind.before), days: ALL_DAYS, style: a.wind.style, route: '#/plan', ...snd('wind') });
+  // `action` is the alarm's main button: it stops the alarm and opens `route` (no action: the button just says Done).
+  if (a.wind.on) out.push({ id: 'wind', kind: 'wind', label: 'Time to wind down', body: `Plan tomorrow in two minutes, then dim the lights and put screens away. Bed at ${bed}.`, action: 'Plan tomorrow', ...hm(d.bed - a.wind.before), days: ALL_DAYS, style: a.wind.style, route: '#/plan', ...snd('wind') });
   if (a.bed.on) out.push({ id: 'bed', kind: 'bed', label: 'Bedtime', body: 'Lights out. A good night’s sleep makes tomorrow’s choices easier — people who slept longer ate less the next day.', ...hm(d.bed), days: ALL_DAYS, style: a.bed.style, route: '#/today', ...snd('bed') });
   if (a.meals.on) {
-    const meal = (id, slot, time, extra) => ({ id, kind: 'meal', label: `${slotName(slot)} time`, body: 'Your meal is ready in today’s plan. Sit down, eat slowly, and tick it off.', ...hm(time), ...extra, style: a.meals.style, route: '#/today', ...snd('meals') });
+    const meal = (id, slot, time, extra, note = '') => ({ id, kind: 'meal', ...mealAlarmText(slot, note), action: 'Log it', ...hm(time), ...extra, style: a.meals.style, route: mealLogRoute(slot), ...snd('meals') });
     // The weekly pattern: for each weekday, the chimes after that weekday's repeating wake-up alarm.
     const repeating = a.wake.list.filter((w) => w.on && !w.once);
     const weekly = (date) => {
@@ -229,9 +303,9 @@ export function alarmSpecs(state, now = new Date()) {
       return t.length ? Math.min(...t) : null;
     };
     const today = isoDate(now);
-    const key = (rows) => rows.map((r) => `${r.slot}@${r.time}`).join();
+    const key = (rows) => rows.map((r) => `${r.slot}@${r.time}${r.note ? `#${r.note}` : ''}`).join();
     const groups = new Map(); // "slot@time" → weekdays
-    const odd = []; // dates in the coming week where a one-time alarm or a skip changes the chimes
+    const odd = []; // dates in the coming week where a one-time alarm, a skip or that day's own plan changes the chimes
     for (let i = 0; i < 8; i++) {
       const date = addDays(today, i);
       const usual = mealChimesOn(state, date, now, weekly);
@@ -246,7 +320,7 @@ export function alarmSpecs(state, now = new Date()) {
       const base = Number(time) === ((times[slot] % 1440) + 1440) % 1440;
       out.push(meal(base ? `meal_${slot}` : `meal_${slot}_${toHHMM(Number(time)).replace(':', '')}`, slot, Number(time), { days: days.sort(), ...skip }));
     }
-    for (const [date, rows] of odd) for (const r of rows) if (r.time != null) out.push(meal(`meal_${r.slot}@${date}`, r.slot, r.time, { days: ALL_DAYS, only: date }));
+    for (const [date, rows] of odd) for (const r of rows) if (r.time != null) out.push(meal(`meal_${r.slot}@${date}`, r.slot, r.time, { days: ALL_DAYS, only: date }, r.note));
   }
   return out;
 }

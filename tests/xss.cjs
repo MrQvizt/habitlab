@@ -41,17 +41,25 @@ const P = (tag) => `"><img src=x data-xss="${tag}" onerror="window.__xss=(window
     s.prefs.diet = payloads.diet;
     s.prefs.dislikes = [payloads.dislike];
     s.checkins.push({ date: iso, answers: { note: payloads.note }, applied: [{ type: payloads.applied }], rate: -0.3 });
+    // The evening plan: what you'll be mindful of when eating out (shown on the plan, Today and the meal's sheet)
+    const t = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+    const tmr = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+    const out = { how: { breakfast: 'out', lunch: 'out', dinner: 'out' }, mindful: { breakfast: payloads.mindful, lunch: payloads.mindful, dinner: payloads.mindful }, prep: { [payloads.prep]: true } };
+    s.dayPlans = { [iso]: out, [tmr]: out };
+    s.events = [...(s.events || []), { id: 'ev_xss', title: payloads.event, date: tmr, time: '18:00', place: payloads.place, kind: 'sport', notes: '', public: false }];
+    s.flags = { ...s.flags, planned: tmr };
     void today;
     // Prototype pollution attempt via import-shaped JSON
     localStorage.setItem('habitlab.v1', JSON.stringify(s).replace('"profile":', '"__proto__":{"polluted":"yes"},"constructor":{"prototype":{"polluted2":"yes"}},"profile":'));
   }, {
     activity: P('activity'), extra: P('extra'), cue: P('cue'), workout: P('workout'), value: P('value'), own: P('own'), why: P('why'), custom: P('custom'), fav: P('fav'),
     sound: P('sound').replace(/\|/g, ''), units: P('units'), pace: P('pace'), diet: P('diet'), dislike: P('dislike'), note: P('note'), applied: P('applied'),
+    mindful: P('mindful'), prep: P('prep'), event: P('event'), place: P('place'),
   });
   await page.reload();
   await page.waitForSelector('.tg-hero');
 
-  const routes = ['today', 'meals', 'move', 'habits', 'progress', 'journey', 'body', 'rewards', 'learn', 'shopping', 'checkin', 'settings', 'settings/profile', 'settings/day', 'settings/food', 'settings/movement', 'settings/alarms', 'settings/reminders', 'settings/appearance', 'settings/data', 'wake'];
+  const routes = ['today', 'meals', 'move', 'habits', 'progress', 'journey', 'body', 'rewards', 'learn', 'shopping', 'checkin', 'settings', 'settings/profile', 'settings/day', 'settings/food', 'settings/movement', 'settings/alarms', 'settings/reminders', 'settings/appearance', 'settings/data', 'wake', 'plan', 'plan/habits', 'plan/meals', 'plan/move', 'plan/wake', 'calendar'];
   for (const r of routes) {
     await page.goto(base + '#/' + r);
     await page.waitForTimeout(250);
@@ -63,6 +71,14 @@ const P = (tag) => `"><img src=x data-xss="${tag}" onerror="window.__xss=(window
     await page.click('.body-rings .br >> nth=0');
     await page.waitForTimeout(300);
     await page.keyboard.press('Escape');
+  }
+  // A meal you planned to eat out: its sheet shows the intention you wrote
+  if (await page.locator('.k-meal [data-action=openMeal]').count()) {
+    await page.click('.k-meal [data-action=openMeal] >> nth=0');
+    await page.waitForSelector('.sheet.open');
+    await page.waitForTimeout(200);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(350);
   }
   await page.goto(base + '#/settings/alarms');
   await page.waitForSelector('.al-time');
@@ -87,6 +103,9 @@ const P = (tag) => `"><img src=x data-xss="${tag}" onerror="window.__xss=(window
   await page.waitForSelector('.al-time');
   const shown = await page.evaluate(() => document.body.innerText.includes('data-xss="own"'));
   if (!shown) errors.push('own value text should be displayed literally (escaped), not dropped');
+  await page.goto(base + '#/today');
+  await page.waitForSelector('.tg-hero');
+  if (!(await page.evaluate(() => document.body.innerText.includes('data-xss="mindful"')))) errors.push('the eating-out note should be displayed literally (escaped), not dropped');
 
   await browser.close();
   if (errors.length) {

@@ -77,7 +77,7 @@ screenshot tour for design review.
   - A logged meal earns the same XP whatever you ate.
   - Nothing rewards eating less or a lower weight.
   - There are daily quests, with a "perfect day" bonus for completing them all.
-  - Levels and 27 badges mark progress.
+  - Levels and 36 badges mark progress.
   - The streak counts days you log anything, and missing a single day doesn't break it.
   - Habits have small-win levels, for example: swapped one sugary drink → swapped about half → no sugary drinks today. Every level earns XP and keeps the streak.
   - Occasional lucky bonuses add variety.
@@ -85,6 +85,25 @@ screenshot tour for design review.
 - **Reminders:** specific nudges such as "Lunch: Greek salad with chicken" or "Strength session A".
   - The schedule: morning weigh-in, meal logging, movement, an afternoon encouragement, an evening streak saver and a weekly check-in.
   - Each reminder is skipped once you've done the thing, and all times are configurable.
+- **Alarms that lead somewhere:** a meal alarm says what time it is ("Time for lunch — how do you feel about lunch
+  right now?") and its button is **Log it**, which opens that meal's log. The wind-down alarm's button is
+  **Plan tomorrow**. Either can still be snoozed or switched off with "Not now".
+
+## Plan tomorrow
+
+Two minutes in the evening, one step at a time (`js/views/plan.js`, `js/engine/prep.js`):
+
+1. **Habits:** are these the ones for tomorrow? Add one, swap one in, or take one off.
+2. **Meals:** the menu and the times, which can be changed for tomorrow only (Today, the calendar, the meal alarms
+   and the reminders all follow). For each meal: at home, meal-prepped, lunchbox or eating out.
+   - Lunchbox: "pack your lunchbox" and "put your bag next to the fridge".
+   - Eating out: you write what you want to be mindful of, and it is waiting at that meal the next day.
+3. **Move:** when and where. A rest day is simply a rest day. Anything else comes with what to get ready
+   ("lay out your workout clothes", "pack your bag for squash").
+4. **Alarm:** when you'll wake up tomorrow. Only that morning changes; regular alarms stay as they are.
+
+Everything to get ready is a reminder you tick off, collected under **Before bed** on the summary, with tomorrow
+at a glance. Planning earns XP once per evening. The next morning Today lists what must leave the house with you.
 
 ## What it does
 
@@ -103,7 +122,7 @@ screenshot tour for design review.
 
 ```
 js/engine/   pure logic (no DOM): calc, trend, meals, workouts, habits, adjust, safety, game (XP),
-             journey, body (Body Wrap rings and levels), alarms, reminders, schedule
+             journey, body (Body Wrap rings and levels), alarms, reminders, schedule, prep (the evening plan)
 js/data/     foods, recipes, exercises, habits, hobbies (836, 2024 Compendium), learn cards,
              affirmations, melodies
 js/views/    one module per screen; render() returns HTML, actions handle events
@@ -116,8 +135,8 @@ tools/       build.mjs (bundler + security headers), serve.mjs, browser-tests.mj
 ## Tests
 
 ```bash
-npm test                      # 56 unit tests: engines, store, fuzzing, performance budgets, build/CSP check
-npm run build && npm run test:browser   # 11 browser suites against the production build + headers
+npm test                      # 78 unit tests: engines, store, fuzzing, performance budgets, build/CSP check
+npm run build && npm run test:browser   # 15 browser suites against the production build + headers
 cd android && ./gradlew testDebugUnitTest   # native alarm scheduling (incl. daylight saving)
 ```
 
@@ -132,6 +151,7 @@ Browser suites need Playwright and axe-core: `npm install --no-save playwright@1
 | `a11y` | axe-core WCAG 2.2 AA on 23 screens + a sheet, light and dark: 0 violations |
 | `robust` | 22 screens × new and long-term user × 320–1440 px: no errors, NaN or sideways scrolling |
 | `native`, `alarms` | The Android notification and alarm bridges, with mocked native plugins |
+| `plan` | Plan tomorrow step by step: habits, meals (lunchbox, eating out, times), movement, the alarm, tonight's checklist; where "Log it" and "Plan tomorrow" lead |
 
 CI (`.github/workflows/android.yml`) runs all three layers on every push and pull request.
 Release, deployment and rollback: see [`RELEASE.md`](RELEASE.md).

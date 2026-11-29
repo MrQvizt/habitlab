@@ -28,6 +28,8 @@ public final class AlarmStore {
         public boolean[] days = new boolean[7]; // Monday = 0
         public String style; // ring | gentle
         public String route;
+        /** The main button's label when it opens `route` ("Log it", "Plan tomorrow"); empty for a plain Done. */
+        public String action = "";
         /** Bound to one date (YYYY-MM-DD): rings then and never again. Null for a repeating alarm. */
         public String only;
         /** Dates (YYYY-MM-DD) this alarm stays silent on. */
@@ -46,6 +48,7 @@ public final class AlarmStore {
             a.minute = Math.max(0, Math.min(59, o.optInt("minute", 0)));
             a.style = o.optString("style", "ring");
             a.route = o.optString("route", "#/today");
+            a.action = o.optString("action", "");
             String only = o.optString("only", "");
             a.only = only.matches("\\d{4}-\\d{2}-\\d{2}") ? only : null;
             JSONArray sk = o.optJSONArray("skip");
@@ -68,6 +71,7 @@ public final class AlarmStore {
         JSONObject toJson() throws JSONException {
             JSONObject o = new JSONObject(raw.toString());
             o.put("id", id).put("kind", kind).put("label", label).put("body", body).put("hour", hour).put("minute", minute).put("style", style).put("route", route);
+            if (action != null && !action.isEmpty()) o.put("action", action);
             JSONArray d = new JSONArray();
             for (int i = 0; i < 7; i++) if (days[i]) d.put(i);
             o.put("days", d);
@@ -78,6 +82,18 @@ public final class AlarmStore {
         public int code() {
             return 7000 + (id.hashCode() & 0xfffff);
         }
+    }
+
+    /**
+     * What an alarm's main button says when it leads somewhere: a meal alarm logs the meal, the wind-down
+     * opens Plan tomorrow. Alarms saved by an older app version carry no label, so the kind decides.
+     * Empty: the button only stops the alarm.
+     */
+    public static String actionFor(String kind, String action) {
+        if (action != null && !action.isEmpty()) return action;
+        if ("meal".equals(kind)) return "Log it";
+        if ("wind".equals(kind)) return "Plan tomorrow";
+        return "";
     }
 
     private static SharedPreferences prefs(Context c) {
@@ -184,6 +200,7 @@ public final class AlarmStore {
         s.body = a.body;
         s.style = a.style;
         s.route = a.route;
+        s.action = a.action;
         s.raw = a.raw;
         return s;
     }

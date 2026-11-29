@@ -7,7 +7,8 @@
 import { addDays, parseDate, hashString, isoDate, planDayFor, weekdayOf, getWeekStart } from './util.js';
 import { quests } from './game.js';
 import { byId } from './meals.js';
-import { mealTimes, daySchedule } from './schedule.js';
+import { daySchedule } from './schedule.js';
+import { mealTimesOn, howOf } from './prep.js';
 import { weekBody } from './body.js';
 import { quietOn, isHeld, mealChimesOn } from './alarms.js';
 
@@ -107,15 +108,17 @@ export function buildReminders(state, now, ctx = {}) {
     // Morning: weigh-in + today's headline
     if (r.morningOn && r.morning && !(isToday && (habitsOnly || qDone('weigh')))) {
       const first = meals[0] ? byId(meals[0].recipeId)?.name : null;
+      // Packed something last night? The morning is when it needs remembering.
+      const packed = meals.some((m) => howOf(state, date, m.slot) === 'packed') ? ' 🥡 Your packed food is in the fridge — take it with you.' : '';
       push(date, 'morning', r.morning, habitsOnly ? 'Good morning' : 'Good morning — weigh in',
-        habitsOnly ? `Today starts with ${first || 'a good breakfast'}. Your quests are ready.` : `Step on the scale for +5 XP, then ${first ? `breakfast: ${first}` : 'check today’s plan'}.`, '#/today');
+        (habitsOnly ? `Today starts with ${first || 'a good breakfast'}. Your quests are ready.` : `Step on the scale for +5 XP, then ${first ? `breakfast: ${first}` : 'check today’s plan'}.`) + packed, '#/today');
     } else if (r.morningOn && r.morning && habitsOnly && !isToday) {
       push(date, 'morning', r.morning, 'Good morning', 'Your quests for today are ready.', '#/today');
     }
 
     // Meal logging nudges: 45 minutes after each main meal on the person's own timeline
     if (r.meals) {
-      const times = mealTimes(state.profile, meals.map((m) => m.slot));
+      const times = mealTimesOn(state, date, meals.map((m) => m.slot)); // the times you planned for that day, else your usual ones
       // A meal that would come before you're up moves with its chime (or is skipped that day).
       for (const r of quiet ? mealChimesOn(state, date, now) : []) if (r.time !== r.base && times[r.slot] != null && isHeld(quiet, times[r.slot])) times[r.slot] = r.time;
       for (const slot of ['breakfast', 'lunch', 'dinner']) {
@@ -123,10 +126,12 @@ export function buildReminders(state, now, ctx = {}) {
         if (!m || (isToday && log[slot]) || times[slot] === null) continue;
         const name = byId(m.recipeId)?.name || slot;
         const label = slot[0].toUpperCase() + slot.slice(1);
-        const body = slot === 'dinner'
-          ? `Planned: ${name}. Kitchen closes after dinner — about ${Math.round(daySchedule(state.profile).gapBeforeBed / 60)} h before bed helps sleep and hunger.`
-          : `Planned: ${name}. Ate something else? Log that instead — it’s worth the same.`;
-        push(date, slot, (times[slot] ?? 12 * 60) + 45, `${label}: log it for +10 XP`, body, '#/today');
+        const body = howOf(state, date, slot) === 'out'
+          ? 'You planned to eat out. Log what you had — a rough guess is fine, and it’s worth the same.'
+          : slot === 'dinner'
+            ? `Planned: ${name}. Kitchen closes after dinner — about ${Math.round(daySchedule(state.profile).gapBeforeBed / 60)} h before bed helps sleep and hunger.`
+            : `Planned: ${name}. Ate something else? Log that instead — it’s worth the same.`;
+        push(date, slot, (times[slot] ?? 12 * 60) + 45, `${label}: log it for +10 XP`, body, `#/today/log/${slot}`);
       }
     }
 
@@ -164,7 +169,7 @@ export function buildReminders(state, now, ctx = {}) {
     // Plan tomorrow: an hour before bed time, unless the wind-down alarm already opens it.
     if (r.planOn && !state.alarms?.wind?.on && !(isToday && state.flags?.planned === addDays(date, 1))) {
       const d = daySchedule(state.profile);
-      push(date, 'plan', d.bed - 60, 'Plan tomorrow (2 minutes)', 'When and where will you move? Peek at tomorrow’s meals. Plans made the night before are far more likely to happen.', '#/plan');
+      push(date, 'plan', d.bed - 60, 'Plan tomorrow (2 minutes)', 'Habits, meals, movement and your alarm. A day planned the night before is far more likely to happen.', '#/plan');
     }
 
     // Weekly check-in

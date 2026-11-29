@@ -83,6 +83,7 @@ export default {
           ...(hide ? [] : [['Weigh in', XP.weighIn]]),
           ['Weekly check-in', XP.checkin],
           ['Open last week’s Body Wrap', XP.wrap],
+          ['Plan tomorrow the evening before', XP.plan],
           ['Perfect day (all quests)', XP.perfectDay],
           ['Each badge', XP.badge],
           ['Lucky bonus (random, about 1 in 6 ticks)', XP.lucky],

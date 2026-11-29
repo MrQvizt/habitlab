@@ -2,7 +2,7 @@
 import { esc, icon } from '../ui/dom.js';
 import { byId, scaledNutrition, SLOT_LABEL, ingredientText } from '../engine/meals.js';
 import * as store from '../store.js';
-import { orderMeals } from '../engine/schedule.js';
+import { mealTimesOn } from '../engine/prep.js';
 import { fibreFromLabel } from '../data/fooddb.js';
 import { daysBetween, weekdayOf, planDayFor } from '../engine/util.js';
 
@@ -10,10 +10,14 @@ export function dayIndex(date) {
   return weekdayOf(date);
 }
 
-/** The day's meals in the order you eat them (by your day timeline), each with `time` in minutes. */
+/**
+ * The day's meals in the order you eat them, each with `time` in minutes: your usual times, or the
+ * times you gave that day when you planned it the evening before.
+ */
 export function mealsFor(state, date) {
   const day = planDayFor(state, date);
-  return orderMeals(state.profile || {}, day);
+  const t = mealTimesOn(state, date, day.map((m) => m.slot));
+  return day.map((m) => ({ ...m, time: t[m.slot] ?? 0 })).sort((a, b) => a.time - b.time);
 }
 
 /** Calories logged so far today (meal ticks + extras). */

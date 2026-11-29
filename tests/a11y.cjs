@@ -5,7 +5,7 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 const axeSource = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
 const base = process.argv[2] || 'http://localhost:8765/';
-const routes = ['today', 'meals', 'move', 'habits', 'progress', 'journey', 'body', 'rewards', 'learn', 'shopping', 'checkin', 'settings', 'settings/profile', 'settings/day', 'settings/food', 'settings/movement', 'settings/alarms', 'settings/reminders', 'settings/appearance', 'settings/data', 'wake', 'wrap', 'calendar', 'plan', 'sos', 'account', 'inbox', 'today/' + new Date(Date.now() - 864e5).toISOString().slice(0, 10)];
+const routes = ['today', 'meals', 'move', 'habits', 'progress', 'journey', 'body', 'rewards', 'learn', 'shopping', 'checkin', 'settings', 'settings/profile', 'settings/day', 'settings/food', 'settings/movement', 'settings/alarms', 'settings/reminders', 'settings/appearance', 'settings/data', 'wake', 'wrap', 'calendar', 'plan', 'plan/meals', 'plan/move', 'plan/wake', 'sos', 'account', 'inbox', 'today/' + new Date(Date.now() - 864e5).toISOString().slice(0, 10)];
 
 (async () => {
   const browser = await chromium.launch();
@@ -39,6 +39,28 @@ const routes = ['today', 'meals', 'move', 'habits', 'progress', 'journey', 'body
     await page.click('.body-rings .br >> nth=0');
     await page.waitForSelector('.sheet.open');
     await audit('body-part sheet');
+    // The evening plan with choices made (reminders to tick, the eating-out note), then its summary
+    await page.click('.sheet.open [data-action=sheetClose]');
+    await page.goto(base + '#/plan/meals');
+    await page.waitForSelector('.pm-meal');
+    await page.click('[data-action=planHow][data-slot=lunch][data-how=packed]');
+    await page.click('[data-action=planHow][data-slot=dinner][data-how=out]');
+    await page.waitForSelector('.pm-mindful');
+    await page.click('.prep-item >> nth=0');
+    await audit('plan/meals with choices');
+    await page.goto(base + '#/plan/habits');
+    await page.click('[data-action=planHabitOpen]');
+    await page.waitForSelector('.sheet.open');
+    await audit('plan add-a-habit sheet');
+    await page.click('.sheet.open [data-action=sheetClose]');
+    await page.goto(base + '#/plan/wake');
+    await page.click('[data-action=planDone]');
+    await page.waitForSelector('.pm-done');
+    await page.waitForFunction(() => !document.querySelector('canvas.confetti, .xp-float'), null, { timeout: 8000 }); // the celebration has passed
+    await audit('plan/done');
+    await page.goto(base + '#/today');
+    await page.waitForSelector('.tg-hero');
+    await audit('today after planning');
     await context.close();
   }
   await browser.close();

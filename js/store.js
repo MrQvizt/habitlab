@@ -37,6 +37,8 @@ export function emptyState() {
     checkins: [],
     wraps: {},
     wakes: {},
+    dayPlans: {}, // what you planned the evening before, per day: meal times, how you'll eat, prep reminders (js/engine/prep.js)
+    planned: {}, // evenings you planned the next day: { evening: day planned }
     alarms: {},
     affirm: { values: [], own: [], why: '', sets: null, custom: [], favs: [] },
     kcalAdjust: 0,
@@ -208,6 +210,20 @@ export function sanitize(s) {
   s.steps = dateMap(s.steps, (v) => num(v, 0, 200000));
   s.wraps = dateMap(s.wraps, (v) => (typeof v === 'string' && ISO.test(v) ? v : null));
   s.wakes = dateMap(s.wakes, (v) => (typeof v === 'string' && /^\d{2}:\d{2}$/.test(v) ? v : null));
+  s.planned = dateMap(s.planned, (v) => (typeof v === 'string' && ISO.test(v) ? v : null));
+  {
+    // Evening plans, per day (kept for the last few weeks): meal times for that day, how you'll eat each
+    // meal, what you'll be mindful of when eating out, and the prep reminders you ticked.
+    const SLOT = /^(breakfast|lunch|dinner|snack\d?)$/;
+    const pick = (o, ok) => Object.fromEntries(Object.entries(o && typeof o === 'object' && !Array.isArray(o) ? o : {}).filter(([k, v]) => ok(k, v)).slice(0, 40));
+    const days = dateMap(s.dayPlans, (v) => (v && typeof v === 'object' && !Array.isArray(v) ? {
+      times: pick(v.times, (k, t) => SLOT.test(k) && typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t)),
+      how: pick(v.how, (k, h) => SLOT.test(k) && ['prepped', 'packed', 'out'].includes(h)),
+      mindful: Object.fromEntries(Object.entries(pick(v.mindful, (k, t) => SLOT.test(k) && typeof t === 'string' && t.trim())).map(([k, t]) => [k, t.trim().slice(0, 120)])),
+      prep: pick(v.prep, (k, on) => /^[A-Za-z0-9:_-]{1,80}$/.test(k) && on === true),
+    } : null));
+    s.dayPlans = Object.fromEntries(Object.entries(days).sort(([a], [b]) => (a < b ? -1 : 1)).slice(-21));
+  }
   {
     const a = s.alarms && typeof s.alarms === 'object' ? s.alarms : {};
     const time = (v) => (typeof v === 'string' && /^\d{2}:\d{2}$/.test(v) ? v : null);
