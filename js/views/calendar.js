@@ -16,7 +16,7 @@ import * as share from '../share.js';
 import { mealsFor, slotLabel } from './shared.js';
 import { byId } from '../engine/meals.js';
 import { daySchedule, toHHMM, toMin } from '../engine/schedule.js';
-import { alarmsOf, alarmTimes } from '../engine/alarms.js';
+import { alarmsOf, wakeAlarmOn } from '../engine/alarms.js';
 
 export const EVENT_KINDS = {
   walk: { label: 'Walk', emoji: '🚶', move: true },
@@ -90,9 +90,8 @@ function sleepOn(state, date) {
   if (!layers.sleep) return null;
   const d = daySchedule(state.profile || {});
   const a = alarmsOf(state);
-  const t = alarmTimes(state);
-  const alarmDay = a.wake.on && (a.wake.days?.length ? a.wake.days : [0, 1, 2, 3, 4, 5, 6]).includes(weekdayOf(date));
-  return { wake: alarmDay ? t.wake : d.wake, bed: d.bed, wind: a.wind.on ? t.wind : null, alarm: alarmDay };
+  const alarm = wakeAlarmOn(state, date);
+  return { wake: alarm ?? d.wake, bed: d.bed, wind: a.wind.on ? d.bed - a.wind.before : null, alarm: alarm != null };
 }
 
 const mealBtn = (m, date, cls = 'cal-meal') => `<button class="${cls}${m.done ? ' done' : ''}" data-action="openMeal" data-slot="${esc(m.slot)}" data-date="${date}" aria-label="${esc(`${slotLabel(m.slot)} at ${toHHMM(m.time)}: ${m.name}${m.done ? ' (logged)' : ''}`)}">${m.done ? '✓' : '🍽'} <b>${toHHMM(m.time)}</b> ${esc(m.name)}</button>`;

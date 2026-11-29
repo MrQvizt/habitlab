@@ -1,9 +1,8 @@
 // Settings → Alarms & wake-up: a clock-app style page. Changes apply immediately.
 import { esc, icon } from '../ui/dom.js';
-import { alarmsOf, alarmTimes, mealSlots, planMealTimes, STYLES, fmtTime } from '../engine/alarms.js';
-import { daySchedule } from '../engine/schedule.js';
-import * as store from '../store.js';
-import { weekOrder } from '../engine/util.js';
+import { alarmsOf, mealSlots, planMealTimes, STYLES, fmtTime, nextWake, nextDate, onceDate, morningOn, slotName, MAX_WAKE_ALARMS, FREE_CHOICES } from '../engine/alarms.js';
+import { daySchedule, toMin } from '../engine/schedule.js';
+import { weekOrder, isoDate, addDays, parseDate, DAY_SHORT } from '../engine/util.js';
 import { VALUES, MESSAGE_SETS, DEFAULT_SETS, MAX_VALUES, MAX_OWN, VALUE_LEN, valueInfo, morningMessages, messageForDay, addReason, removeReason } from '../data/affirmations.js';
 import { REASONS, REASON_CATS } from '../data/reasons.js';
 
@@ -84,18 +83,77 @@ const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satu
 const sw = (path, on, label) => `<label class="switch"><input type="checkbox" data-change="alarmSet" data-path="${path}" ${on ? 'checked' : ''} aria-label="${esc(label)}"><span></span></label>`;
 const styleSeg = (path, cur) => `<div class="segmented small">${Object.entries(STYLES).map(([k, s]) => `<button type="button" class="${cur === k ? 'on' : ''}" data-action="alarmStyle" data-path="${path}" data-value="${k}" title="${esc(s.hint)}">${s.label}</button>`).join('')}</div>`;
 
+const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+
+/** "Today", "Tomorrow" or "Tue 1 Dec". */
+function dayWord(date, now = new Date()) {
+  const today = isoDate(now);
+  if (date === today) return 'Today';
+  if (date === addDays(today, 1)) return 'Tomorrow';
+  return parseDate(date).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+/** The same inside a sentence: "today", "tomorrow", "Tue 1 Dec". */
+const dayIn = (date) => dayWord(date).replace(/^To/, 'to');
+
+/** "Weekdays", "Sat, Sun", "Once · tomorrow" … */
+function repeatLabel(w) {
+  if (w.once) return w.live ? `Once · ${dayIn(w.date)}` : 'Once';
+  const k = w.days.join('');
+  if (k === '0123456') return 'Every day';
+  if (k === '01234') return 'Weekdays';
+  if (k === '56') return 'Weekends';
+  return weekOrder().filter((d) => w.days.includes(d)).map((d) => DAY_SHORT[d]).join(', ');
+}
+
+/** The wake-up alarms to show: yours, or one ready-made (off, at your usual wake time) to switch on. */
+function wakeRows(state) {
+  const list = alarmsOf(state).wake.list;
+  if (list.length) return list;
+  return [{ id: 'w1', time: fmtTime(daySchedule(state.profile).wake), days: ALL_DAYS, on: false, once: false, date: null, skip: null, live: false }];
+}
+
 export function alarmsSummary(state) {
   const a = alarmsOf(state);
-  const t = alarmTimes(state);
-  const on = [a.wake.on && `wake ${fmtTime(t.wake)}`, a.wind.on && 'wind-down', a.bed.on && 'bedtime', a.meals.on && 'meals'].filter(Boolean);
+  const live = a.wake.list.filter((w) => w.live);
+  const next = nextWake(state);
+  const on = [live.length > 1 ? `${live.length} wake-ups` : next && `wake ${fmtTime(next.time)}`, a.wind.on && 'wind-down', a.bed.on && 'bedtime', a.meals.on && 'meals'].filter(Boolean);
   return on.length ? on.join(' · ') : 'Off';
+}
+
+/** One wake-up alarm: time, on/off, days, skip the next one, delete. */
+function wakeCard(w, canDelete) {
+  const next = w.live && !w.once ? nextDate(w) : null;
+  const acts = [
+    w.skip ? `<span class="al-skipping">Skipping ${esc(dayWord(w.skip))}</span><button type="button" class="btn small ghost" data-action="wakeSkip" data-id="${esc(w.id)}" data-undo="1">Undo</button>` : next ? `<button type="button" class="btn small ghost" data-action="wakeSkip" data-id="${esc(w.id)}">Skip ${esc(dayIn(next))}</button>` : '',
+    canDelete ? `<button type="button" class="icon-btn al-del" data-action="wakeDelete" data-id="${esc(w.id)}" aria-label="Delete the ${esc(w.time)} alarm">${icon('trash')}</button>` : '',
+  ];
+  return `<div class="card alarm-card al-wake ${w.live ? 'on' : ''}" data-wake="${esc(w.id)}">
+      <div class="row between nowrap"><div class="grow"><input class="al-time" type="time" value="${esc(w.time)}" data-change="wakeTime" data-id="${esc(w.id)}" aria-label="Wake-up time"><div class="al-rep">${esc(repeatLabel(w))}</div></div>
+        <label class="switch"><input type="checkbox" data-change="wakeOn" data-id="${esc(w.id)}" ${w.live ? 'checked' : ''} aria-label="${esc(`${w.time} wake-up alarm, ${repeatLabel(w)}`)}"><span></span></label></div>
+      <div class="al-days" role="group" aria-label="Repeat on">${weekOrder().map((i) => `<button type="button" class="al-day ${w.days.includes(i) ? 'on' : ''}" data-action="wakeDay" data-id="${esc(w.id)}" data-day="${i}" aria-pressed="${w.days.includes(i)}" aria-label="${DAY_NAMES[i]}">${DAYS[i]}</button>`).join('')}</div>
+      ${acts.some(Boolean) ? `<div class="al-acts">${acts[0]}<span class="grow"></span>${acts[1]}</div>` : ''}
+    </div>`;
+}
+
+/** The coming mornings: when you're woken, and which chimes wait for that. */
+function morningsList(state) {
+  const now = new Date();
+  const start = now.getHours() < 12 ? 0 : 1;
+  const rows = [];
+  for (let i = start; i < start + 7; i++) {
+    const m = morningOn(state, addDays(isoDate(now), i), now);
+    const notes = m.meals.filter((r) => r.time !== r.base).map((r) => (r.time == null ? `no ${slotName(r.slot).toLowerCase()} chime (${fmtTime(r.base)})` : `${slotName(r.slot).toLowerCase()} chime ${fmtTime(r.base)} → ${fmtTime(r.time)}`));
+    rows.push(`<li class="${m.alarm == null ? 'free' : ''}"><span class="al-m-day">${esc(dayWord(m.date, now))}</span><span class="al-m-wake">${m.alarm != null ? `⏰ ${fmtTime(m.alarm)}` : 'No alarm'}</span><span class="al-m-note">${esc([m.alarm == null && m.until != null ? `quiet until ${fmtTime(m.until)}` : '', ...notes].filter(Boolean).join(' · '))}</span></li>`);
+  }
+  return `<ul class="al-mornings" aria-label="Your next mornings">${rows.join('')}</ul>`;
 }
 
 export function alarmsPage(state, params = []) {
   if (params[1] === 'reasons') libOpen = true;
   const a = alarmsOf(state);
-  const t = alarmTimes(state);
   const d = daySchedule(state.profile);
+  const t = { wind: d.bed - a.wind.before };
   const native = alarmNative.available();
   const affirm = state.affirm || {};
   const sets = affirm.sets || DEFAULT_SETS;
@@ -104,14 +162,24 @@ export function alarmsPage(state, params = []) {
   const slots = mealSlots(state, a.meals.snacks);
   const mt = planMealTimes(state);
   const card = (inner, cls = '') => `<div class="card alarm-card ${cls}">${inner}</div>`;
+  const wakes = wakeRows(state);
+  const testable = a.wake.list.find((w) => w.live);
+  const next = nextWake(state);
+  const usual = fmtTime(d.wake);
   return `
     ${native ? '<div id="alarm-status"></div>' : `<div class="notice info">${icon('info')}<div>Alarms ring in the <strong>Android app</strong>, even when it’s closed or the phone is on silent. In a browser you can set them up here, and they’ll start once you open the app on your phone.</div></div>`}
-    ${card(`<div class="row between nowrap"><div class="grow"><div class="al-kicker">Wake up</div>
-        <input class="al-time" type="time" value="${fmtTime(t.wake)}" data-change="alarmTime" aria-label="Wake-up time"></div>${sw('wake.on', a.wake.on, 'Wake-up alarm')}</div>
-      <div class="al-days" role="group" aria-label="Days">${weekOrder().map((i) => [DAYS[i], i]).map(([l, i]) => `<button type="button" class="al-day ${a.wake.days.includes(i) ? 'on' : ''}" data-action="alarmDay" data-day="${i}" aria-pressed="${a.wake.days.includes(i)}" aria-label="${DAY_NAMES[i]}">${l}</button>`).join('')}</div>
-      <div class="row between" style="margin-top:12px">${styleSeg('wake.style', a.wake.style)}${native && a.wake.on ? `<button class="btn small tonal" data-action="alarmTest" data-id="wake">Test in 5 s</button>` : ''}</div>
+    <div class="section-head"><h2>Wake-up alarms</h2><span class="muted" style="font-size:var(--text-sm)">${next ? `Next: ${esc(dayIn(next.date))} ${fmtTime(next.time)}` : 'None set'}</span></div>
+    ${wakes.map((w) => wakeCard(w, a.wake.list.length > 0)).join('')}
+    ${wakes.length < MAX_WAKE_ALARMS ? `<button type="button" class="btn tonal al-add" data-action="wakeAdd">${icon('plus')} Add alarm</button>` : ''}
+    <p class="al-note" style="margin:8px 0 12px">Each alarm has its own time and days — say 08:00 on weekdays, 09:00 on Saturday, 10:00 on Sunday. Tap a day to add or remove it; with no days picked the alarm rings once. Only alarms that are switched on wake you: your usual wake time (${usual}, in <a href="#/settings/day">Your day</a>) just plans your meals.</p>
+    ${card(`<div class="row between"><div class="al-kicker">How they ring</div>${native && testable ? `<button class="btn small tonal" data-action="alarmTest" data-id="wake_${esc(testable.id)}">Test in 5 s</button>` : ''}</div>
+      <div class="row between" style="margin-top:8px">${styleSeg('wake.style', a.wake.style)}</div>
       ${soundRow(a, 'wake')}
-      <p class="al-note">A soft melody that grows louder over a minute, a sunrise screen that slowly brightens, and a kind message to start the day. ${a.wake.days.length === 7 ? 'Same time every day — a regular wake time helps your body clock.' : 'Tip: the same time every day, weekends too, keeps your body clock steady.'}</p>`, a.wake.on ? 'on' : '')}
+      <p class="al-note">A soft melody that grows louder over a minute, a sunrise screen that slowly brightens, and a kind message to start the day. A regular wake time helps your body clock, when your week allows it.</p>`)}
+    ${a.wake.list.length ? card(`<div class="row between nowrap"><div class="grow"><div class="al-kicker">Quiet until you’re up</div><strong class="al-title">Nothing rings before your alarm</strong></div>${sw('quiet.on', a.quiet.on, 'Quiet until you’re up')}</div>
+      <p class="al-note">Meal chimes and reminders wait for that morning’s wake-up alarm. Alarm at 10:00 and breakfast planned for 09:30? The breakfast chime moves to after you’re up.</p>
+      ${a.quiet.on ? `<label class="row between nowrap" style="gap:8px;font-size:var(--text-sm);margin-top:10px"><span>On a day with no alarm, stay quiet until</span><select data-change="alarmFree" aria-label="On a day with no alarm, stay quiet until">${[...new Set([...FREE_CHOICES, a.quiet.free])].sort((x, y) => x - y).map((m) => `<option value="${m}" ${a.quiet.free === m ? 'selected' : ''}>${fmtTime(Math.min(d.wake + m, 1439))}${m === 0 ? ' (usual)' : ''}</option>`).join('')}</select></label>
+      ${morningsList(state)}` : ''}`, a.quiet.on ? 'on' : '') : ''}
     ${card(`<div class="row between nowrap"><div class="grow"><div class="al-kicker">Wind down</div><div class="al-time small">${fmtTime(t.wind)}</div></div>${sw('wind.on', a.wind.on, 'Wind-down reminder')}</div>
       <div class="row between" style="margin-top:8px"><label class="row nowrap" style="gap:8px;font-size:var(--text-sm)"><select data-change="alarmBefore" aria-label="Minutes before bed">${[30, 45, 60, 90].map((m) => `<option value="${m}" ${a.wind.before === m ? 'selected' : ''}>${m} min</option>`).join('')}</select> before bed</label>${styleSeg('wind.style', a.wind.style)}</div>
       ${soundRow(a, 'wind')}
@@ -119,11 +187,11 @@ export function alarmsPage(state, params = []) {
     ${card(`<div class="row between nowrap"><div class="grow"><div class="al-kicker">Bedtime</div><div class="al-time small">${fmtTime(d.bed)}</div></div>${sw('bed.on', a.bed.on, 'Bedtime alarm')}</div>
       <div class="row between" style="margin-top:8px"><a href="#/settings/day" style="font-size:var(--text-sm)">Change your sleep window</a>${styleSeg('bed.style', a.bed.style)}</div>
       ${soundRow(a, 'bed')}
-      <p class="al-note">About ${(d.sleepMinutes / 60).toFixed(1)} hours until your alarm. People who slept longer ate less the next day.</p>`, a.bed.on ? 'on' : '')}
+      <p class="al-note">About ${(d.sleepMinutes / 60).toFixed(1)} hours before your usual wake time. People who slept longer ate less the next day.</p>`, a.bed.on ? 'on' : '')}
     ${card(`<div class="row between nowrap"><div class="grow"><div class="al-kicker">Meals</div><div class="al-meals">${slots.filter((s) => mt[s] != null).map((s) => `<span>${fmtTime(mt[s])}</span>`).join('')}</div></div>${sw('meals.on', a.meals.on, 'Meal alarms')}</div>
       <div class="row between" style="margin-top:8px"><label class="row nowrap" style="gap:8px;font-size:var(--text-sm)"><input type="checkbox" data-change="alarmSet" data-path="meals.snacks" ${a.meals.snacks ? 'checked' : ''}> Snacks too</label>${styleSeg('meals.style', a.meals.style)}</div>
       ${soundRow(a, 'meals')}
-      <p class="al-note">From your day schedule, so meals come at regular times.</p>`, a.meals.on ? 'on' : '')}
+      <p class="al-note">From your day schedule, so meals come at regular times.${a.quiet.on && a.wake.list.length ? ' On a morning when you’re up later, the first chime waits for you.' : ''}</p>`, a.meals.on ? 'on' : '')}
     <p class="muted" style="font-size:var(--text-sm)">Times come from <a href="#/settings/day">Your day</a>. Quiet nudges to log meals and keep your streak are in <a href="#/settings/reminders">Reminders</a>.</p>
     <div class="card"><label class="row between nowrap" style="font-size:var(--text-sm)"><span>Snooze length <span class="hint" style="display:block">Change it with − and + on the alarm screen too</span></span><select data-change="alarmSnooze">${[...new Set([1, 3, 5, 10, 15, 20, a.snooze])].sort((x, y) => x - y).map((m) => `<option value="${m}" ${a.snooze === m ? 'selected' : ''}>${m} minutes</option>`).join('')}</select></label></div>
 
@@ -173,6 +241,30 @@ const setPath = (st, path, value) => {
   st.alarms[k] = { ...(st.alarms[k] || {}), [f]: value };
 };
 
+/** Your wake-up alarms as they are saved: [{id, time, days, on, date?, skip?}]. */
+const wakeDraft = (st) => alarmsOf(st).wake.list.map((w) => ({ id: w.id, time: w.time, days: [...w.days], on: w.on, ...(w.date ? { date: w.date } : {}), ...(w.skip ? { skip: w.skip } : {}) }));
+const putWakes = (st, list) => {
+  st.alarms = { ...(st.alarms || {}) };
+  st.alarms.wake = { ...(st.alarms.wake || {}), list };
+};
+/** Change one wake-up alarm. The ready-made first alarm is saved the first time you touch it. */
+const editWake = (st, id, fn) => {
+  const list = wakeDraft(st);
+  if (!list.length && id === 'w1') list.push({ id: 'w1', time: fmtTime(daySchedule(st.profile).wake), days: [...ALL_DAYS], on: false });
+  const w = list.find((x) => x.id === id);
+  if (!w) return;
+  fn(w);
+  if (w.skip === undefined) delete w.skip;
+  putWakes(st, list);
+};
+/** "Alarm on — rings tomorrow 08:00". */
+const wakeToast = (state, id) => {
+  const w = alarmsOf(state).wake.list.find((x) => x.id === id);
+  const date = w && (w.once ? w.date : nextDate(w));
+  const when = date ? `rings ${dayIn(date)} ${w.time}` : 'on';
+  return alarmNative.available() ? `Alarm ${when}` : `Saved — ${when} in the Android app`;
+};
+
 const save = (ctx, fn) => ctx.update((st) => {
   fn(st);
   return st;
@@ -211,31 +303,78 @@ export const alarmActions = {
   alarmSet(el, ev, ctx) {
     const path = el.dataset.path;
     const on = el.checked;
-    save(ctx, (st) => {
-      setPath(st, path, on);
-      // Turning the wake alarm on for the first time takes the time from "Your day".
-      if (path === 'wake.on' && on && !st.alarms.wake.time) st.alarms.wake.time = fmtTime(daySchedule(st.profile).wake);
-    });
-    if (on && path.endsWith('.on')) ctx.toast(alarmNative.available() ? 'Alarm on' : 'Saved — it will ring in the Android app');
+    save(ctx, (st) => setPath(st, path, on));
+    if (on && path.endsWith('.on') && path !== 'quiet.on') ctx.toast(alarmNative.available() ? 'Alarm on' : 'Saved — it will ring in the Android app');
   },
-  alarmTime(el, ev, ctx) {
+  alarmFree(el, ev, ctx) {
+    save(ctx, (st) => setPath(st, 'quiet.free', Number(el.value)));
+  },
+  wakeOn(el, ev, ctx) {
+    const on = el.checked;
+    const id = el.dataset.id;
+    save(ctx, (st) => editWake(st, id, (w) => {
+      w.on = on;
+      delete w.skip; // switching it off or on again starts fresh
+      if (on && !w.days.length) w.date = onceDate(w.time);
+    }));
+    if (on) ctx.toast(wakeToast(ctx.state, id));
+  },
+  wakeTime(el, ev, ctx) {
     if (!/^\d{2}:\d{2}$/.test(el.value)) return;
-    save(ctx, (st) => {
-      setPath(st, 'wake.time', el.value);
-      setPath(st, 'wake.on', true);
-      store.setWake(st, el.value); // one wake time: Your day and the morning reminder follow
-    });
-    ctx.toast(`Wake-up ${el.value} — Your day and your plan use it too`);
+    const id = el.dataset.id;
+    save(ctx, (st) => editWake(st, id, (w) => {
+      w.time = el.value;
+      w.on = true;
+      delete w.skip;
+      if (!w.days.length) w.date = onceDate(w.time);
+    }));
+    ctx.toast(wakeToast(ctx.state, id));
   },
-  alarmDay(el, ev, ctx) {
+  wakeDay(el, ev, ctx) {
     const day = Number(el.dataset.day);
-    save(ctx, (st) => {
-      const cur = new Set(alarmsOf(st).wake.days);
+    save(ctx, (st) => editWake(st, el.dataset.id, (w) => {
+      const cur = new Set(w.days);
       if (cur.has(day)) cur.delete(day);
       else cur.add(day);
-      if (!cur.size) return;
-      setPath(st, 'wake.days', [...cur].sort());
+      w.days = [...cur].sort();
+      delete w.skip;
+      delete w.date;
+      if (!w.days.length) w.date = onceDate(w.time); // no days: it rings once
+    }));
+  },
+  wakeSkip(el, ev, ctx) {
+    const id = el.dataset.id;
+    const undo = !!el.dataset.undo;
+    save(ctx, (st) => editWake(st, id, (w) => {
+      if (undo) delete w.skip;
+      else w.skip = nextDate(w) || undefined;
+    }));
+    const w = alarmsOf(ctx.state).wake.list.find((x) => x.id === id);
+    if (!undo && w?.skip) ctx.toast(`No ${w.time} alarm ${dayIn(w.skip)} — back as usual after that`);
+  },
+  wakeAdd(el, ev, ctx) {
+    let added = null;
+    save(ctx, (st) => {
+      const list = wakeDraft(st);
+      if (list.length >= MAX_WAKE_ALARMS) return;
+      // The days no repeating alarm covers yet (weekdays set → the new one gets the weekend); else it rings once.
+      const taken = new Set(list.filter((w) => w.days.length).flatMap((w) => w.days));
+      const days = list.length && taken.size < 7 ? ALL_DAYS.filter((x) => !taken.has(x)) : list.length ? [] : ALL_DAYS;
+      const last = list[list.length - 1];
+      const time = last ? fmtTime(Math.min(toMin(last.time) + 60, 23 * 60 + 59)) : fmtTime(daySchedule(st.profile).wake);
+      let n = list.length + 1;
+      while (list.some((w) => w.id === `w${n}`)) n++;
+      added = { id: `w${n}`, time, days, on: true, ...(days.length ? {} : { date: onceDate(time) }) };
+      putWakes(st, [...list, added]);
     });
+    if (!added) return;
+    ctx.toast(wakeToast(ctx.state, added.id));
+    setTimeout(() => document.querySelector(`[data-wake="${added.id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 0);
+  },
+  wakeDelete(el, ev, ctx) {
+    const id = el.dataset.id;
+    save(ctx, (st) => putWakes(st, wakeDraft(st).filter((w) => w.id !== id)));
+    ctx.toast('Alarm deleted');
   },
   alarmStyle(el, ev, ctx) {
     save(ctx, (st) => setPath(st, el.dataset.path, el.dataset.value));

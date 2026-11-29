@@ -10,6 +10,7 @@ import com.mrqvizt.habitlab.MainActivity;
 
 import java.util.Calendar;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Schedules each alarm's next occurrence with AlarmManager.setAlarmClock: exact, allowed through
@@ -21,7 +22,10 @@ public final class AlarmScheduler {
 
     private AlarmScheduler() {}
 
-    /** Next trigger time (ms) for a repeating weekday alarm, strictly after `from`. */
+    /**
+     * Next trigger time (ms), strictly after `from`: the alarm's weekdays at its time, leaving out its
+     * `skip` dates. An alarm bound to one date (`only`) rings on that date and never again. -1 if none.
+     */
     public static long nextTrigger(AlarmStore.Alarm a, long from) {
         Calendar c = Calendar.getInstance();
         c.setTimeInMillis(from);
@@ -29,16 +33,24 @@ public final class AlarmScheduler {
         c.set(Calendar.MILLISECOND, 0);
         c.set(Calendar.HOUR_OF_DAY, a.hour);
         c.set(Calendar.MINUTE, a.minute);
-        for (int i = 0; i < 8; i++) {
+        // Two weeks ahead: far enough to step over a skipped date of a once-a-week alarm.
+        for (int i = 0; i < 15; i++) {
             if (c.getTimeInMillis() > from) {
                 int dow = (c.get(Calendar.DAY_OF_WEEK) + 5) % 7; // Monday = 0
-                if (a.days[dow]) return c.getTimeInMillis();
+                String date = isoDate(c);
+                boolean dateOk = a.only == null ? !a.skip.contains(date) : a.only.equals(date);
+                if (a.days[dow] && dateOk) return c.getTimeInMillis();
             }
             c.add(Calendar.DAY_OF_MONTH, 1);
             c.set(Calendar.HOUR_OF_DAY, a.hour);
             c.set(Calendar.MINUTE, a.minute);
         }
         return -1;
+    }
+
+    /** The calendar's local date as YYYY-MM-DD, the way the app writes dates. */
+    static String isoDate(Calendar c) {
+        return String.format(Locale.US, "%04d-%02d-%02d", c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH));
     }
 
     private static PendingIntent firePending(Context ctx, String id, int code) {
