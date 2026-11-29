@@ -255,7 +255,6 @@ function profileFromDraft() {
     daysAvailable: (draft.daysAvailable || [0, 2, 4]).map(Number),
     sessionMinutes: Number(draft.sessionMinutes || 30),
     baselineCardioMin: Number(draft.baselineCardioMin || 0),
-    baselineSteps: draft.baselineSteps ? Number(draft.baselineSteps) : null,
     cardioPrefs: draft.cardioPrefs?.length ? draft.cardioPrefs : ['walk'],
     struggles: draft.struggles || [],
     schedule: draft.schedule || {},
@@ -273,7 +272,7 @@ function absorb(data) {
     draft.activity = data.activity;
   }
   for (const k of ['medical', 'edFlags', 'limitations', 'allergies', 'dislikes', 'equipment', 'daysAvailable', 'cardioPrefs', 'struggles', 'habitPicks']) if (k in data) draft[k] = data[k];
-  for (const k of ['diet', 'mealsPerDay', 'maxMinutesWeekday', 'budget', 'variety', 'experience', 'sessionMinutes', 'baselineCardioMin', 'baselineSteps', 'pace']) if (k in data) draft[k] = data[k];
+  for (const k of ['diet', 'mealsPerDay', 'maxMinutesWeekday', 'budget', 'variety', 'experience', 'sessionMinutes', 'baselineCardioMin', 'pace']) if (k in data) draft[k] = data[k];
   if (draft.step === 3) {
     draft.noCookLunch = !!data.noCookLunch;
     draft.schedule = { ...(draft.schedule || {}), ...readDay(data) };

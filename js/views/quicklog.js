@@ -29,7 +29,6 @@ export function quickLogHtml(state) {
       ${tile('⚖️', 'Weight', 'data-action="openWeigh"')}
       ${tile('🏃', 'Activity', 'data-action="quickActivity"')}
       ${tile('✅', 'Habits', 'data-action="quickHabits"')}
-      ${tile('👟', 'Steps', 'data-action="openSteps"')}
       ${tile('🌊', 'Craving', 'data-action="quickGo" data-href="#/sos"')}
       ${tile('📅', 'Add to calendar', `data-action="calAdd" data-date="${today}"`)}
       ${tile('🌙', 'Plan tomorrow', 'data-action="quickGo" data-href="#/plan"')}

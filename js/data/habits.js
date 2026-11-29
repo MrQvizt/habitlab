@@ -26,7 +26,7 @@ export const HABITS = [
   H('breakfast_protein', 'food', 'Have 25 g+ protein at breakfast', 'Add a yogurt or egg to breakfast', 'When I make breakfast', 'Spreading protein across meals helps with fullness and muscle maintenance.', 'protein'),
   H('alcohol_limit', 'food', 'Keep alcohol to planned days', 'Alternate each drink with a glass of water', 'When I am offered a drink', 'Alcohol adds calories and loosens food choices; limiting it helps both weight and health.', 'alcohol'),
   H('walk_after_meal', 'move', '10-minute walk after a meal', 'Walk for 2 minutes after one meal', 'After I finish lunch', 'Short walks add up toward your weekly minutes and build the movement habit.', 'activity', { starter: true }),
-  H('step_goal', 'move', 'Hit your daily step goal', 'Take one extra short walk', 'When I check my phone at 6 pm', 'Raising steps gradually adds activity without needing gym time.', 'activity'),
+  H('step_goal', 'move', 'Go for a walk on purpose', 'Five minutes out the door', 'When I check my phone at 6 pm', 'A walk you set out to take — not just getting around — is the activity that builds fitness and lifts mood.', 'activity'),
   H('stand_breaks', 'move', 'Stand up every hour', 'Stand and stretch once this afternoon', 'When a meeting or TV episode ends', 'Everyday movement (NEAT) differs hugely between people and is an easy place to add activity.', 'activity'),
   H('strength_sessions', 'move', 'Do your planned strength session', 'Do one set of each exercise', 'When I get home from work on session days', 'Resistance training helps keep muscle while losing weight.', 'strength'),
   H('clothes_ready', 'move', 'Lay out workout clothes the night before', 'Put your walking shoes by the door', 'After I brush my teeth at night', 'Reducing friction makes the planned behaviour the easy default.', 'stimulus_control'),
@@ -64,7 +64,7 @@ export const HABIT_STEPS = {
   screens_off: ['Phone away 10 min before bed', 'Phone away 20 min before bed', 'Screens off 30 min before bed'],
   protein_first: ['Protein first at one meal', 'Protein first at two meals', 'Protein first at every meal'],
   stand_breaks: ['Stood up once this afternoon', 'Stood up a few times', 'Stood up every hour'],
-  step_goal: ['Took one extra short walk', 'Got halfway to my goal', 'Hit my step goal'],
+  step_goal: ['Out the door for five minutes', 'Walked 15 minutes', 'Walked 30 minutes'],
   breakfast_protein: ['Added some protein to breakfast', '15 g+ protein at breakfast', '25 g+ protein at breakfast'],
 };
 

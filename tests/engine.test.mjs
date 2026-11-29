@@ -6,7 +6,7 @@ import { trendSeries, weeklyRate, observedTdee, blendTdee } from '../js/engine/t
 import { planWeek, dayTotals, allowed, recipeNutrition, shoppingList, swapMeal, byId } from '../js/engine/meals.js';
 import { RECIPES } from '../js/data/recipes.js';
 import { FOODS } from '../js/data/foods.js';
-import { initialProgress, progressChain, weekSchedule, cardioTarget, stepGoal, availableSteps } from '../js/engine/workouts.js';
+import { initialProgress, progressChain, weekSchedule, cardioTarget, availableSteps } from '../js/engine/workouts.js';
 import { streak, isEstablished } from '../js/engine/habits.js';
 import { screen } from '../js/engine/safety.js';
 import { weeklyReview, applyRecs } from '../js/engine/adjust.js';
@@ -179,9 +179,6 @@ test('weekly schedule: strength on non-consecutive days, cardio ramps ≤20 min/
   }
   assert.equal(prev, 200);
   assert.equal(cardioTarget(30, 60, 'maintain'), 250);
-  assert.equal(stepGoal(9500, 5, 65), 9500);
-  assert.equal(stepGoal(4000, 0, 40), 4500);
-  assert.equal(stepGoal(4000, 50, 40), 10000);
 });
 
 test('forgiving streak survives one missed day, not two', () => {
@@ -494,9 +491,10 @@ test('body wrap: organ rings from logged behaviour, knee maths, XP and medals', 
     assert.ok(o.head && o.big && o.sub && o.fact && o.src, o.id);
   }
   assert.ok(w.earned.length >= 3, `demo week earns thanks: ${w.earned.map((o) => o.id)}`);
-  // Knee maths: kg lost × 4 × steps
+  // Knee maths: kg lost × 4 off each step (no step counting — the ring fills with days of movement)
   const st = w.stats;
-  if (st.lostKg > 0 && st.steps) assert.ok(Math.abs(st.kneeTonnes - (st.lostKg * KNEE_FACTOR * st.steps) / 1000) < 1e-9);
+  if (st.lostKg > 0) assert.ok(Math.abs(st.kneeKgPerStep - st.lostKg * KNEE_FACTOR) < 1e-9);
+  assert.equal(st.steps, undefined);
 
   // A blank week: no thanks, nudge present, nothing NaN.
   const blank = { ...s, workouts: { ...s.workouts, log: {} }, steps: {}, mealLog: {}, habits: { ...s.habits, log: {} }, weights: [] };

@@ -47,7 +47,9 @@ const shots = process.argv[3] || null;
   // (+) opens one sheet with everything you can log
   await page.click('.bottomnav .tab-log');
   await page.waitForSelector('.sheet .ql-grid');
-  for (const a of ['openExtra', 'openWeigh', 'openSteps', 'calAdd']) if (!(await page.locator(`.sheet .ql-tile[data-action=${a}]`).count())) errors.push(`log sheet is missing ${a}`);
+  for (const a of ['openExtra', 'openWeigh', 'quickActivity', 'quickHabits', 'calAdd']) if (!(await page.locator(`.sheet .ql-tile[data-action=${a}]`).count())) errors.push(`log sheet is missing ${a}`);
+  // No step counting anywhere: only movement you set out to do counts
+  if (await page.locator('.sheet [data-action=openSteps], .sheet .ql-tile:has-text("Steps")').count()) errors.push('the log sheet should not offer steps');
   await page.click('.sheet .ql-tile[data-action=openWeigh]');
   await page.waitForSelector('.sheet form[data-form=sheetWeigh]');
   await page.keyboard.press('Escape');
@@ -67,7 +69,11 @@ const shots = process.argv[3] || null;
   await page.click('.bottomnav .tab-log');
   await page.click('.sheet .ql-tile[data-action=quickHabits]');
   await page.click('.sheet .ql-days button >> nth=2');
-  const hid = await page.getAttribute('.sheet .qh-row:not(.on) >> nth=0', 'data-id');
+  const hid = await page.getAttribute('.sheet .qh-row >> nth=0', 'data-id');
+  if (await page.locator(`.sheet .qh-row.on[data-id="${hid}"]`).count()) {
+    await page.click(`.sheet .qh-row[data-id="${hid}"]`); // already ticked in the demo: untick first
+    await page.waitForSelector(`.sheet .qh-row:not(.on)[data-id="${hid}"]`);
+  }
   await page.click(`.sheet .qh-row[data-id="${hid}"]`);
   await page.waitForSelector(`.sheet .qh-row.on[data-id="${hid}"]`);
   const ticked = await page.evaluate((id) => { const s = JSON.parse(localStorage.getItem('habitlab.v1')); const d = new Date(Date.now() - 2 * 864e5); const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; return !!s.habits.log[k]?.[id]; }, hid);
@@ -133,7 +139,7 @@ const shots = process.argv[3] || null;
     const st = JSON.parse(localStorage.getItem('habitlab.v1'));
     const d = new Date();
     const t = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    st.steps[t] = 50000;
+    st.steps = { [t]: 50000 }; // old saved steps (from an earlier version) are ignored
     st.workouts.log[t] = [];
     localStorage.setItem('habitlab.v1', JSON.stringify(st));
   });
