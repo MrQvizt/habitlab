@@ -750,8 +750,11 @@ form:has(input[name=enabled]:not(:checked)) .reminder-list { opacity: 0.5; }
 /* Header XP pill: 44px target, readable bar */
 .xp-chip { min-height: 44px; padding: 6px 12px 6px 6px; gap: 10px; }
 .xp-chip .lvl { min-width: 0; padding: 0 9px; height: 30px; font-size: var(--text-xs); letter-spacing: 0.02em; }
-.xp-chip .mini { width: 52px; height: 8px; }
-@media (max-width: 380px) { .xp-chip .mini { display: none; } }
+.xp-chip .mini { width: 52px; height: 8px; flex: 0 1 auto; min-width: 0; }
+/* The bar stays on narrow phones too: it gives way (down to nothing) only when the level and the streak need the room. */
+.topbar > .row, .xp-chip { min-width: 0; }
+.topbar .brand, .topbar .icon-btn, .xp-chip .lvl, .xp-chip .flame { flex: none; }
+@media (max-width: 340px) { .topbar { gap: 6px; } .xp-chip { gap: 6px; padding-right: 9px; } .xp-chip .lvl { padding: 0 7px; } }
 @media (max-width: 440px) { .topbar .brand span:last-child { display: none; } }
 .topbar .brand span:last-child { white-space: nowrap; }
 
