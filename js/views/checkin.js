@@ -26,12 +26,12 @@ function edScreenDue(state, date) {
 function form(state) {
   const date = store.today();
   const u = state.profile.units === 'imperial' ? 'imperial' : 'metric';
-  const hide = store.habitsOnly(state);
+  const weigh = store.weighing(state);
   const weighedToday = state.weights.some((w) => w.date === date);
   return html`<header class="page-head"><div><div class="eyebrow">Weekly</div><h1>Check-in</h1></div></header>
     <p class="muted" style="margin:-8px 0 14px">Be honest — there are no wrong answers, and the plan only changes in small steps.</p>
     <form data-form="review" class="card">
-      ${!hide && !weighedToday ? `<label class="field"><span>Today’s weight (optional)</span><div class="inline-inputs"><input type="number" name="w" step="0.1" inputmode="decimal"><span class="unit">${u === 'imperial' ? 'lb' : 'kg'}</span></div></label>` : ''}
+      ${weigh && !weighedToday ? `<label class="field"><span>Today’s weight (optional)</span><div class="inline-inputs"><input type="number" name="w" step="0.1" inputmode="decimal"><span class="unit">${u === 'imperial' ? 'lb' : 'kg'}</span></div></label>` : ''}
       ${scale('adherence', 'How closely did you follow the plan this week?', 'Not at all', 'Nearly always')}
       ${scale('hunger', 'How hungry have you felt?', 'Rarely', 'Very often')}
       ${scale('energy', 'How has your energy been?', 'Exhausted', 'Great')}
@@ -67,7 +67,7 @@ function results(state) {
     return `<div class="rec"><label><input type="checkbox" name="accept" value="${r.id}" ${r.preselect || r.type === 'kcal' ? 'checked' : ''}><div><strong>${esc(hide ? stripNumbers(r.title) : r.title)}</strong><p>${esc(hide ? stripNumbers(r.body) : r.body)}</p></div></label></div>`;
   }).join('');
   return html`<header class="page-head"><div><div class="eyebrow">Check-in</div><h1>This week’s review</h1></div></header>
-    ${hide ? '' : `<div class="stats card">
+    ${!store.weighing(state) ? '' : `<div class="stats card">
       <div class="stat"><span class="v">${fmtWeight(result.trendKg, u)}</span><span class="l">trend weight</span></div>
       <div class="stat"><span class="v">${result.rate == null ? '–' : fmtDelta(result.rate, u, 2)}</span><span class="l">per week</span></div>
       <div class="stat"><span class="v">${Math.max(0, result.lostPct).toFixed(1)}%</span><span class="l">lost so far</span></div>

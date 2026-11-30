@@ -476,6 +476,7 @@ export function syncReminders() {
   const g = store.game(state);
   return notify.sync(state, {
     habitsOnly: store.habitsOnly(state),
+    weighing: store.weighing(state),
     streak: g?.streak || 0,
     schedule: (date) => store.dayItems(state, date),
   });

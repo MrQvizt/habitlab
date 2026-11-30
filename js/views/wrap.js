@@ -82,7 +82,7 @@ export default {
       idx = 0;
       lastWs = ws;
     }
-    const w = weekBody(state, ws, { asOf: ws === weekStart(today) ? today : addDays(ws, 6), habitsOnly: store.habitsOnly(state) });
+    const w = weekBody(state, ws, { asOf: ws === weekStart(today) ? today : addDays(ws, 6), weighing: store.weighing(state) });
     const cs = cards(state, w, today);
     idx = Math.min(idx, cs.length - 1);
     const c = cs[idx];
@@ -148,7 +148,7 @@ export default {
 export function wrapReadyCard(state, today) {
   const ws = lastWeekStart(state, today);
   if (!ws || state.wraps?.[ws]) return '';
-  const w = weekBody(state, ws, { habitsOnly: store.habitsOnly(state) });
+  const w = weekBody(state, ws, { weighing: store.weighing(state) });
   const n = w.earned.length;
   return `<a class="wrap-ready" href="#/wrap/${ws}">
     <span class="gift">🎁</span><span class="grow"><b>Your Body Wrap is ready</b><span>${n ? `${n} thank-you note${n === 1 ? '' : 's'} from your body` : 'See what last week did for you'} · +${XP.wrap} XP</span></span>${icon('chevron')}</a>`;
@@ -157,7 +157,7 @@ export function wrapReadyCard(state, today) {
 /** Today: live rings for this week, one per body part. */
 export function bodyRingsCard(state, today) {
   const ws = weekStart(today);
-  const w = weekBody(state, ws, { asOf: today, habitsOnly: store.habitsOnly(state) });
+  const w = weekBody(state, ws, { asOf: today, weighing: store.weighing(state) });
   const lv = store.game(state)?.stats?.body?.levels || {};
   return `<div class="section-head"><h2>Your body this week</h2><a href="#/body">Levels →</a></div>
     <div class="card body-rings" style="grid-template-columns:repeat(${w.organs.length},1fr)">${w.organs.map((o) => `<button type="button" class="br" data-action="openOrgan" data-organ="${o.id}" aria-label="${esc(o.name)}: ${Math.round(o.pct * 100)}% this week">${ring(o.pct, o.color, { size: 44, stroke: 5.5, label: o.emoji })}<small>${esc(o.name)}</small>${lv[o.id] ? `<b>Lv ${lv[o.id].level}</b>` : ''}</button>`).join('')}

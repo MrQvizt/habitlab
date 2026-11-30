@@ -258,6 +258,52 @@ const shots = process.argv[3] || null;
   const ho = await page.evaluate(() => JSON.parse(localStorage.getItem('habitlab.v1')).profile.habitsOnly);
   if (ho) errors.push('saving profile turned on habits-only mode');
 
+  // Numbers, three ways: calories and weight / weight without calories / habits only
+  {
+    const choose = async (v) => {
+      await page.goto(base + '#/settings/profile');
+      await page.click(`form[data-form=profile] label.option:has(input[name=numbers][value=${v}])`); // the card itself, as a thumb would
+      if (!(await page.isChecked(`form[data-form=profile] input[name=numbers][value=${v}]`))) errors.push(`numbers: tapping "${v}" did not select it`);
+      await page.click('form[data-form=profile] button.primary');
+      await page.waitForTimeout(250);
+    };
+    const look = async () => {
+      const prof = await page.evaluate(() => { const p = JSON.parse(localStorage.getItem('habitlab.v1')).profile; return { habitsOnly: p.habitsOnly, weighing: p.weighing }; });
+      await page.goto(base + '#/progress');
+      await page.waitForTimeout(300);
+      const hero = await page.locator('main .w-hero').count();
+      const weighIns = await page.locator('main summary:has-text("All weigh-ins")').count();
+      await page.goto(base + '#/meals');
+      await page.waitForTimeout(300);
+      const kcal = /\bkcal\b/.test(await page.innerText('main')) ? 1 : 0;
+      await page.goto(base + '#/today');
+      await page.waitForSelector('.bottomnav .tab-log');
+      await page.click('.bottomnav .tab-log');
+      await page.waitForSelector('.sheet.open .ql-tile');
+      const tile = await page.locator('.sheet .ql-tile[data-action=openWeigh]').count();
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(350);
+      return { ...prof, hero, weighIns, kcal, tile };
+    };
+    const want = (label, got, exp) => { for (const [k, v] of Object.entries(exp)) if (got[k] !== v) errors.push(`numbers "${label}": ${k} is ${got[k]}, expected ${v}`); };
+    const before = await look();
+    want('calories and weight', before, { habitsOnly: false, weighing: true, hero: 1, weighIns: 1, tile: 1 });
+    if (!before.kcal) errors.push('numbers "calories and weight": no calorie numbers on the meal plan');
+    await choose('weight');
+    want('weight, no calories', await look(), { habitsOnly: true, weighing: true, hero: 1, weighIns: 1, kcal: 0, tile: 1 });
+    // …and a weigh-in from the weight card still works with calorie numbers hidden
+    await page.goto(base + '#/progress');
+    await page.click('main .w-hero .w-weigh');
+    await page.waitForSelector('.sheet.open form[data-form=sheetWeigh], .sheet.open form');
+    if (await page.locator('.sheet.open :text("kcal")').count()) errors.push('numbers "weight, no calories": the weigh-in sheet mentions calories');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(350);
+    await choose('none');
+    want('habits only', await look(), { habitsOnly: true, weighing: false, hero: 0, weighIns: 0, kcal: 0, tile: 0 });
+    await choose('all');
+    want('back to calories and weight', await look(), { habitsOnly: false, weighing: true, hero: 1, tile: 1 });
+  }
+
   // Strength session
   await page.goto(base + '#/move/session/A');
   await page.waitForSelector('text=Finish session');

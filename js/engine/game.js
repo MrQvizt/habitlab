@@ -59,7 +59,7 @@ function mealsFor(state, date) {
  * Everything that earned XP on one day.
  * @returns [{key, kind, label, xp, lucky?}]
  */
-export function dayAwards(state, date, { habitsOnly = false } = {}) {
+export function dayAwards(state, date, { habitsOnly = false, weighing = !habitsOnly } = {}) {
   const out = [];
   const add = (key, kind, label, xp, luckyOk = false) => {
     out.push({ key, kind, label, xp });
@@ -76,10 +76,10 @@ export function dayAwards(state, date, { habitsOnly = false } = {}) {
     else add(`meal:${date}:${m.slot}`, 'meal', `Logged ${slotName}`, XP.meal, true);
   }
   if (meals.length && meals.every((m) => log[m.slot])) add(`full:${date}`, 'fullDay', 'Whole day logged', XP.fullDay);
-  if (!habitsOnly && state.weights?.some((w) => w.date === date)) add(`weigh:${date}`, 'weigh', 'Weighed in', XP.weighIn);
+  if (weighing && state.weights?.some((w) => w.date === date)) add(`weigh:${date}`, 'weigh', 'Weighed in', XP.weighIn);
   const hl = state.habits?.log?.[date] || {};
   for (const [id, value] of Object.entries(hl)) {
-    if (habitsOnly && (id === 'weigh_daily' || id === 'log_meals')) continue;
+    if ((id === 'weigh_daily' && !weighing) || (id === 'log_meals' && habitsOnly)) continue; // paused with their numbers
     // Small wins count: any level keeps the streak and the quest; XP scales with the level.
     const levels = habitLevels(id);
     const lvl = levels[levelIndex(id, value)] || levels[levels.length - 1];
@@ -94,20 +94,20 @@ export function dayAwards(state, date, { habitsOnly = false } = {}) {
   for (const [ws, seen] of Object.entries(state.wraps || {})) if (seen === date) add(`wrap:${ws}`, 'wrap', 'Body Wrap opened', XP.wrap);
   if (state.wakes?.[date]) add(`wake:${date}`, 'wake', 'Morning intention', XP.wake);
   if (state.planned?.[date]) add(`plan:${date}`, 'plan', 'Planned tomorrow', XP.plan);
-  if (quests(state, date, { habitsOnly }).every((q) => q.done)) add(`perfect:${date}`, 'perfect', 'Perfect day', XP.perfectDay);
+  if (quests(state, date, { habitsOnly, weighing }).every((q) => q.done)) add(`perfect:${date}`, 'perfect', 'Perfect day', XP.perfectDay);
   return out;
 }
 
 /**
  * Today's quests. Each is a small, achievable target — completing them all is a "perfect day".
  */
-export function quests(state, date, { habitsOnly = false } = {}) {
+export function quests(state, date, { habitsOnly = false, weighing = !habitsOnly } = {}) {
   const out = [];
   const meals = mealsFor(state, date);
   const log = state.mealLog?.[date] || {};
   const logged = meals.filter((m) => log[m.slot]).length;
   out.push({ id: 'meals', label: 'Log every meal', progress: logged, total: meals.length || 1, done: meals.length > 0 && logged === meals.length, href: '#/today' });
-  const active = (state.habits?.active || []).filter((a) => !(habitsOnly && (a.id === 'weigh_daily' || a.id === 'log_meals')));
+  const active = (state.habits?.active || []).filter((a) => !((a.id === 'weigh_daily' && !weighing) || (a.id === 'log_meals' && habitsOnly)));
   if (active.length) {
     const doneH = active.filter((a) => state.habits.log?.[date]?.[a.id]).length;
     out.push({ id: 'habits', label: active.length === 1 ? 'Do your habit' : `Do your ${active.length} habits`, progress: doneH, total: active.length, done: doneH === active.length, href: '#/habits' });
@@ -115,7 +115,7 @@ export function quests(state, date, { habitsOnly = false } = {}) {
   // Movement you go out of your way for — a walk, the gym, a class, squash. Everyday steps don't count.
   const moved = (state.workouts?.log?.[date] || []).length > 0;
   out.push({ id: 'move', label: 'Move today', hint: 'A session, a walk or an activity you set out to do', progress: moved ? 1 : 0, total: 1, done: moved, href: '#/move' });
-  if (!habitsOnly) {
+  if (weighing) {
     const w = state.weights?.some((x) => x.date === date);
     out.push({ id: 'weigh', label: 'Weigh in', progress: w ? 1 : 0, total: 1, done: !!w, href: '#/today' });
   }
@@ -213,11 +213,11 @@ function dayIndexes(state) {
   for (const [ws, seen] of Object.entries(state.wraps || {})) wraps.set(seen, [...(wraps.get(seen) || []), ws]);
   return { weighed: new Set((state.weights || []).map((w) => w.date)), checked: new Set((state.checkins || []).map((c) => c.date)), wraps };
 }
-function cachedDayAwards(state, date, habitsOnly, ctxKey, idx) {
+function cachedDayAwards(state, date, opts, ctxKey, idx) {
   const fp = ctxKey + dayFingerprint(state, date, idx);
   const hit = dayCache.get(date);
   if (hit && hit.fp === fp) return hit.awards;
-  const awards = dayAwards(state, date, { habitsOnly });
+  const awards = dayAwards(state, date, opts);
   if (dayCache.size > 4000) dayCache.clear();
   dayCache.set(date, { fp, awards });
   return awards;
@@ -226,7 +226,7 @@ function cachedDayAwards(state, date, habitsOnly, ctxKey, idx) {
 /**
  * Full rewards summary, derived from state.
  */
-export function summary(state, today, { habitsOnly = false, trendKg = null } = {}) {
+export function summary(state, today, { habitsOnly = false, weighing = !habitsOnly, trendKg = null } = {}) {
   const p = state.profile || {};
   const start = p.startDate || today;
   const span = Math.min(800, Math.max(0, daysBetween(start, today)));
@@ -238,10 +238,10 @@ export function summary(state, today, { habitsOnly = false, trendKg = null } = {
   const habitTicks = {};
   // Settings that change any day's awards (quests use the active habit list and step goal).
   const idx = dayIndexes(state);
-  const ctxKey = JSON.stringify([habitsOnly, p.age, (state.habits?.active || []).map((a) => a.id)]);
+  const ctxKey = JSON.stringify([habitsOnly, weighing, p.age, (state.habits?.active || []).map((a) => a.id)]);
   for (let i = span; i >= 0; i--) {
     const date = addDays(today, -i);
-    const awards = cachedDayAwards(state, date, habitsOnly, ctxKey, idx);
+    const awards = cachedDayAwards(state, date, { habitsOnly, weighing }, ctxKey, idx);
     if (!awards.length) continue;
     activeDays.add(date);
     const dayXp = awards.reduce((a, x) => a + x.xp, 0);
@@ -274,11 +274,11 @@ export function summary(state, today, { habitsOnly = false, trendKg = null } = {
   stats.wraps = Object.keys(state.wraps || {}).length;
   stats.wakes = Object.keys(state.wakes || {}).length;
   stats.plans = Object.keys(state.planned || {}).length;
-  stats.body = bodyCollection(state, today, { habitsOnly });
+  stats.body = bodyCollection(state, today, { weighing });
   const trend = trendKg ?? p.weightKg;
   stats.lostPct = p.startWeightKg && trend ? ((p.startWeightKg - trend) / p.startWeightKg) * 100 : 0;
 
-  const earnedNow = BADGES.filter((b) => !(habitsOnly && b.weight) && b.check(stats)).map((b) => b.id);
+  const earnedNow = BADGES.filter((b) => !(!weighing && b.weight) && b.check(stats)).map((b) => b.id);
   // Badges once earned are kept (stored with the date), even if a log is later un-ticked.
   // (Earlier versions could award First Bite for a skipped meal; drop it until a real meal is logged.)
   const kept = Object.keys(state.game?.badges || {}).filter((id) => id !== 'first_log' || stats.mealsLogged >= 1);
@@ -298,6 +298,6 @@ export function summary(state, today, { habitsOnly = false, trendKg = null } = {
     stats,
     badges,
     newBadges: earnedNow.filter((id) => !kept.includes(id)),
-    quests: quests(state, today, { habitsOnly }),
+    quests: quests(state, today, { habitsOnly, weighing }),
   };
 }

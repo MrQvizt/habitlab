@@ -64,7 +64,7 @@ export function weeklyReview(state, answers, today, opts = {}) {
     recs.push({
       id: 'ed', type: 'safety', priority: -1, preselect: true,
       title: 'Let’s look after you first',
-      body: 'You mentioned some experiences (like losing control while eating, making up for eating, or feeling your worth depends on your weight) that are worth talking through with a professional. Calorie targets will be hidden and the app will focus on regular meals and wellbeing habits. In the UK you can contact Beat (beateatingdisorders.org.uk); in the US, the ANAD helpline (anad.org). Your doctor can help too.',
+      body: 'You mentioned some experiences (like losing control while eating, making up for eating, or feeling your worth depends on your weight) that are worth talking through with a professional. Calorie numbers and weighing will be hidden and the app will focus on regular meals and wellbeing habits. In the UK you can contact Beat (beateatingdisorders.org.uk); in the US, the ANAD helpline (anad.org). Your doctor can help too.',
     });
   }
 
@@ -247,6 +247,7 @@ export function applyRecs(state, recs, today) {
         break;
       case 'safety':
         s.profile.habitsOnly = true;
+        s.profile.weighing = false; // habits only: no calorie numbers and no weighing
         applied.push({ type: 'safety' });
         break;
       case 'habit':

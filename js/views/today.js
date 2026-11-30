@@ -99,12 +99,12 @@ function hero(state, date) {
 // ---------- Next up: the single most useful thing to do now ----------
 function nextUp(state, date) {
   const h = new Date().getHours();
-  const hide = store.habitsOnly(state);
+  const weigh = store.weighing(state);
   const log = state.mealLog[date] || {};
   const meals = mealsFor(state, date);
   const card = (eyebrow, t, s, btn, done = false) => `<section class="next-card ${done ? 'done' : ''}" aria-label="Next up"><div class="body"><div class="eyebrow">${eyebrow}</div><div class="t">${t}</div>${s ? `<div class="s">${s}</div>` : ''}</div>${btn || ''}</section>`;
   const btn = (label, attrs) => `<button class="btn small" ${attrs}>${label}</button>`;
-  if (!hide && h < 12 && !state.weights.some((w) => w.date === date)) return card('Next up', 'Weigh in', 'Ten seconds · +5 XP', btn('Log', 'data-action="openWeigh"'));
+  if (weigh && h < 12 && !state.weights.some((w) => w.date === date)) return card('Next up', 'Weigh in', 'Ten seconds · +5 XP', btn('Log', 'data-action="openWeigh"'));
   const nowMin = h * 60 + new Date().getMinutes();
   const due = meals.find((m) => !log[m.slot] && m.time <= nowMin + 30);
   if (due && howOf(state, date, due.slot) === 'out') {
@@ -187,12 +187,11 @@ function moveRows(state, date, linked = {}) {
 }
 
 function yourDay(state, date) {
-  const hide = store.habitsOnly(state);
-  const show = !hide;
+  const show = !store.habitsOnly(state); // calorie numbers
   const meals = mealRowList(state, date);
   const active = store.visibleHabits(state);
   // The weigh-daily habit already sits in the morning; don't show the weigh-in twice.
-  const plan = planDay(state.profile, { meals, habits: active, weigh: !hide && !active.some((a) => a.id === 'weigh_daily') });
+  const plan = planDay(state.profile, { meals, habits: active, weigh: store.weighing(state) && !active.some((a) => a.id === 'weigh_daily') });
   const byId = Object.fromEntries(active.map((a) => [a.id, a]));
   const mealHtml = Object.fromEntries(meals.map((m) => [m.slot, m.html]));
   const habitHtml = (id, label) => habitRow(state, byId[id], date, 'habitCheck', 'openHabit', label);
@@ -256,9 +255,8 @@ function yourDay(state, date) {
 
 function firstWeek(state, date) {
   if (state.flags?.firstWeekDone || store.weeksSinceStart(state, date) > 0 || state.profile.demo) return '';
-  const hide = store.habitsOnly(state);
   const steps = [
-    hide ? null : ['Weigh in each morning', state.weights.length >= 4],
+    store.weighing(state) ? ['Weigh in each morning', state.weights.length >= 4] : null,
     ['Tick off what you eat', Object.values(state.mealLog || {}).some((d) => Object.keys(d).length)],
     ['Do one easy strength session', Object.values(state.workouts.log || {}).some((l) => l.some((x) => x.kind === 'strength'))],
     ['Make one habit’s cue specific', state.habits.active.some((a) => a.cue !== habitById(a.id)?.cue)],

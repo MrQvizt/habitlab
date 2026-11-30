@@ -13,7 +13,7 @@ import { ring } from './wrap.js';
 function data(state) {
   const today = store.today();
   const hide = store.habitsOnly(state);
-  const w = weekBody(state, weekStart(today), { asOf: today, habitsOnly: hide });
+  const w = weekBody(state, weekStart(today), { asOf: today, weighing: store.weighing(state) });
   const g = store.game(state);
   return { today, hide, w, levels: g.stats.body.levels };
 }

@@ -12,12 +12,12 @@ import { checkinDue } from './shared.js';
 import { ring } from './wrap.js';
 
 /** The long-term hub at the top of Progress. */
-function hub(state, date, hide) {
+function hub(state, date, hide, weigh) {
   const p = state.profile;
   const u = p.units === 'imperial' ? 'imperial' : 'metric';
   const g = store.game(state);
   const lv = g.stats.body.levels;
-  const w = weekBody(state, weekStart(date), { asOf: date, habitsOnly: hide });
+  const w = weekBody(state, weekStart(date), { asOf: date, weighing: weigh });
   const bodyLevel = w.organs.reduce((a, o) => a + (lv[o.id]?.level || 1), 0);
   const j = journey(state, { today: date, trendKg: store.trendWeight(state) });
   const n = nextStops(j);
@@ -34,7 +34,7 @@ function hub(state, date, hide) {
 }
 
 /** The last few weeks' Body Wraps, so they can be opened again. */
-function wrapsCard(state, date, hide) {
+function wrapsCard(state, date, weigh) {
   const start = state.profile.startDate;
   const weeks = [];
   for (let i = 1; i <= 4; i++) {
@@ -45,7 +45,7 @@ function wrapsCard(state, date, hide) {
   if (!weeks.length) return '';
   return `<div class="section-head"><h2>Body Wraps</h2><a href="#/wrap/${weekStart(date)}">This week so far</a></div>
     <div class="card tight"><ul class="rows">${weeks.map((ws, i) => {
-      const w = weekBody(state, ws, { habitsOnly: hide });
+      const w = weekBody(state, ws, { weighing: weigh });
       const opened = state.wraps?.[ws];
       return `<li><a class="row nowrap wrap-row" href="#/wrap/${ws}"><span class="grow"><strong>Week of ${fmtDate(ws, { day: 'numeric', month: 'short' })}</strong><span class="sub">${w.earned.length} thank-you note${w.earned.length === 1 ? '' : 's'} · ${w.closed}/${w.organs.length} rings closed${opened || i > 0 ? '' : ' · <b style="color:var(--accent)">new · +30 XP</b>'}</span></span><span class="hub-rings">${w.organs.map((o) => ring(o.pct, o.color, { size: 20, stroke: 3.5 })).join('')}</span>${icon('chevron')}</a></li>`;
     }).join('')}</ul></div>`;
@@ -121,7 +121,8 @@ export default {
     const date = store.today();
     const p = state.profile;
     const u = p.units === 'imperial' ? 'imperial' : 'metric';
-    const hide = store.habitsOnly(state);
+    const hide = store.habitsOnly(state); // no calorie numbers
+    const weigh = store.weighing(state); // weigh-ins, the chart, milestones
     const series = trendSeries(state.weights);
     const conv = (kg) => weightNum(kg, u);
     const narrow = typeof window !== 'undefined' && window.innerWidth < 600;
@@ -138,26 +139,26 @@ export default {
     const weighDays = state.weights.filter((w) => w.date > addDays(date, -28)).length;
 
     return html`<header class="page-head"><div><div class="eyebrow">Since ${fmtDate(p.startDate, { day: 'numeric', month: 'short' })}</div><h1>Progress</h1></div></header>
-      ${hide ? '' : weightHero(state, date)}
-      ${hub(state, date, hide)}
-      ${wrapsCard(state, date, hide)}
+      ${weigh ? weightHero(state, date) : ''}
+      ${hub(state, date, hide, weigh)}
+      ${wrapsCard(state, date, weigh)}
       <div class="grid two">
         <div class="card"><h2>Consistency (last 28 days)</h2>
           <div class="stats" style="grid-template-columns:1fr 1fr">
-            ${hide ? '' : `<div class="stat"><span class="v">${weighDays}</span><span class="l">days weighed</span></div>`}
+            ${weigh ? `<div class="stat"><span class="v">${weighDays}</span><span class="l">days weighed</span></div>` : ''}
             <div class="stat"><span class="v">${loggedDays}</span><span class="l">days with meals logged</span></div>
           </div>
           <p class="muted" style="font-size:.86rem;margin-top:8px">Logging often — even roughly — is one of the strongest predictors of success. These numbers matter more than the scale.</p></div>
         <div class="card"><h2>Active minutes per week</h2>${barChart(mins, { target: 150, unit: ' min', width: narrow ? 360 : 640, height: narrow ? 190 : 180 })}</div>
       </div>
-      ${hide ? '' : `<div class="grid two">
+      ${!weigh ? '' : `<div class="grid two">
         <details class="card"><summary style="cursor:pointer"><strong>All weigh-ins</strong> <span class="muted">· ${state.weights.length}</span></summary>
           <button class="btn small tonal" data-action="openWeigh" data-pick-date="1" style="margin:10px 0">${icon('plus')}Add a past one</button>
           ${weighTable(series.filter((s) => s.kg != null).reverse(), u)}</details>
         <div class="card"><div class="card-head"><h2>Waist</h2><button class="btn small tonal" data-action="openWaist">${icon('plus')}Add</button></div><p class="muted" style="font-size:var(--text-sm);margin-top:-4px">Often drops even when the scale stalls.</p>
           ${(state.waist || []).length ? `<table class="simple">${(state.waist || []).slice(-5).reverse().map((w) => `<tr><td>${fmtDate(w.date)}</td><td class="right num">${u === 'imperial' ? `${round(cmToIn(w.cm), 0.5)} in` : `${w.cm} cm`}</td></tr>`).join('')}</table>` : '<p class="muted" style="font-size:var(--text-sm)">No measurements yet.</p>'}</div>
       </div>`}
-      <div class="card"><div class="card-head"><h2>Check-in history</h2>${checkinDue(state, date) ? `<a class="btn small primary" href="#/checkin">Do this week’s</a>` : ''}</div>${state.checkins.length ? `<table class="simple"><tr><th>Date</th><th>Rate</th><th>Changes</th></tr>${state.checkins.slice().reverse().map((c) => `<tr><td>${fmtDate(c.date)}</td><td>${c.rate == null || hide ? '–' : fmtDelta(c.rate, u, 2) + '/wk'}</td><td style="font-size:.86rem">${esc(describe(c.applied, hide))}</td></tr>`).join('')}</table>` : '<p class="muted">Your weekly check-ins will appear here.</p>'}</div>
+      <div class="card"><div class="card-head"><h2>Check-in history</h2>${checkinDue(state, date) ? `<a class="btn small primary" href="#/checkin">Do this week’s</a>` : ''}</div>${state.checkins.length ? `<table class="simple"><tr><th>Date</th><th>Rate</th><th>Changes</th></tr>${state.checkins.slice().reverse().map((c) => `<tr><td>${fmtDate(c.date)}</td><td>${c.rate == null || !weigh ? '–' : fmtDelta(c.rate, u, 2) + '/wk'}</td><td style="font-size:.86rem">${esc(describe(c.applied, hide))}</td></tr>`).join('')}</table>` : '<p class="muted">Your weekly check-ins will appear here.</p>'}</div>
       <a class="card learn-link" href="#/learn">${icon('learn')}<span class="grow"><strong>The evidence</strong><span class="sub">The research behind every feature, in plain language</span></span>${icon('chevron')}</a>`;
   },
   actions: {

@@ -62,6 +62,12 @@ function remindersHtml(state) {
     ${reminderStatus ? `<p class="muted" style="font-size:var(--text-sm)" role="status">${esc(reminderStatus)}</p>` : ''}`;
 }
 
+/** One of the three "Numbers" choices in About you: everything, weight without calories, or habits only. */
+function numberOption(p, value, title, sub) {
+  const now = !p.habitsOnly ? 'all' : p.weighing ? 'weight' : 'none';
+  return `<label class="option"><input type="radio" name="numbers" value="${value}" ${now === value ? 'checked' : ''}><div><strong>${title}</strong><small class="muted">${sub}</small></div></label>`;
+}
+
 export default {
   render(state, params) {
     const p = state.profile;
@@ -108,7 +114,11 @@ export default {
           <fieldset><legend>Sex (for the energy equation)</legend>${chips('sex', { female: 'Female', male: 'Male' }, p.sex, { multi: false })}</fieldset>
         </div>
         <fieldset><legend>Health</legend>${chips('medical', { pregnant: 'Pregnant / breastfeeding', eating_disorder: 'Eating disorder (current/past)', diabetes_meds: 'Insulin / sulfonylureas', heart: 'Heart condition', kidney: 'Kidney disease', glp1: 'Weight-loss medicine' }, p.medical || [])}</fieldset>
-        <label class="option" style="margin-bottom:12px"><input type="checkbox" name="habitsOnly" value="1" ${p.habitsOnly ? 'checked' : ''}><div><strong>Habits-only mode</strong><small class="muted">Hide calorie numbers and weighing; focus on regular meals, movement and wellbeing.</small></div></label>
+        <fieldset><legend>Numbers <span class="hint">Choose which numbers the app shows.</span></legend>
+          ${store.safety(state).blocked
+            ? `<div class="notice info" style="margin-bottom:0">${icon('info')}<div>The app is in habits-only mode, with no calorie numbers and no weighing, because of your age, your BMI or a health answer above.</div></div>`
+            : `<div class="options">${numberOption(p, 'all', 'Calories and weight', 'Calorie targets and counts, weigh-ins and your weight chart.')}${numberOption(p, 'weight', 'Weight, no calories', 'Weigh-ins and your weight chart. Calorie numbers stay hidden.')}${numberOption(p, 'none', 'Habits only', 'No calorie numbers and no weighing: regular meals, movement and wellbeing.')}</div>`}
+        </fieldset>
         <div class="action-bar"><span></span><button class="btn primary">Save</button></div>
       </form>
 `;
@@ -278,7 +288,11 @@ export default {
         }
         p.sex = data.sex || p.sex;
         p.medical = data.medical || [];
-        p.habitsOnly = !!data.habitsOnly;
+        // Which numbers the app shows (absent while a safety block decides it: your own choice is kept for later).
+        if (data.numbers) {
+          p.habitsOnly = data.numbers !== 'all';
+          p.weighing = data.numbers !== 'none';
+        }
         return st;
       });
       ctx.toast('Saved.');

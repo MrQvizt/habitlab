@@ -72,7 +72,7 @@ function trendOn(series, date) {
  * One week of body stats and organ rings.
  * @param ws Monday of the week; `asOf` limits the days counted (for a week still in progress)
  */
-export function weekBody(state, ws, { asOf = addDays(ws, 6), habitsOnly = false, series = null } = {}) {
+export function weekBody(state, ws, { asOf = addDays(ws, 6), habitsOnly = false, weighing = !habitsOnly, series = null } = {}) {
   const p = state.profile || {};
   const days = [];
   for (let i = 0; i < 7; i++) {
@@ -129,7 +129,7 @@ export function weekBody(state, ws, { asOf = addDays(ws, 6), habitsOnly = false,
   s.alcohol = h('alcohol_limit');
   // Weight (hidden in habits-only mode)
   const ser = series || trendSeries(state.weights || []);
-  const endTrend = habitsOnly ? null : trendOn(ser, days[days.length - 1] || asOf);
+  const endTrend = weighing ? trendOn(ser, days[days.length - 1] || asOf) : null; // no weight numbers when you don't weigh
   const startW = p.startWeightKg ?? p.weightKg;
   s.lostKg = endTrend != null && startW ? Math.max(0, startW - endTrend) : 0;
   s.lostPct = startW ? (s.lostKg / startW) * 100 : 0;
@@ -247,7 +247,7 @@ export function weekPoints(pct, streakBefore) {
  * Everything long-term about the body: thank-you counts per finished week (for medals and badges)
  * and levels from every week so far, this week included (so the meter moves as you go).
  */
-export function bodyCollection(state, today, { habitsOnly = false } = {}) {
+export function bodyCollection(state, today, { habitsOnly = false, weighing = !habitsOnly } = {}) {
   const p = state.profile || {};
   const counts = Object.fromEntries(ORGANS.map((o) => [o.id, 0]));
   const closedCounts = Object.fromEntries(ORGANS.map((o) => [o.id, 0]));
@@ -271,7 +271,7 @@ export function bodyCollection(state, today, { habitsOnly = false } = {}) {
   if (daysBetween(first, cur) > 7 * 160) first = addDays(cur, -7 * 160);
   for (let ws = first; ws <= cur; ws = addDays(ws, 7)) {
     const current = ws === cur;
-    const w = weekBody(state, ws, { habitsOnly, series, ...(current ? { asOf: today } : {}) });
+    const w = weekBody(state, ws, { weighing, series, ...(current ? { asOf: today } : {}) });
     if (!current) weeks++;
     for (const o of w.organs) {
       const g = prog[o.id];
