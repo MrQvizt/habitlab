@@ -14889,7 +14889,8 @@ Object.assign(__m, {  });
 },
 /* js/views/progress.js */ 53: function (__m, __req) {
 // Progress: the home for everything long-term. A hub (journey, body levels, rewards, weekly
-// check-in), past Body Wraps, then the weight trend, activity, weigh-ins, waist and check-in history.
+// check-in), past Body Wraps, consistency, activity and check-in history; then, at the bottom,
+// your weight: the trend card, every weigh-in and waist.
 const { html, esc, icon, fmtWeight, fmtDelta, weightNum, toKg, fmtDate } = __req(22);
 const { trendChart, barChart } = __req(45);
 const store = __req(21);
@@ -14953,7 +14954,27 @@ function nextMilestone(state) {
   return { ms, next: ms.find((m) => trend > m.weightKg) || null, done: ms.filter((m) => trend <= m.weightKg) };
 }
 
-/** The top of Progress: trend weight, change, the chart, one-tap weigh-in and milestones. */
+/**
+ * Change since you started, two ways: where your latest weigh-in puts you ("Now", or "Latest" when it
+ * isn't today's), and where the smoothed trend does. One weigh-in moves the trend only a little, so
+ * early on the two differ a lot — the first is the number you saw on the scale.
+ */
+function changeChips(state, date, { trend, conv, unit }) {
+  const p = state.profile;
+  const start = p.startWeightKg;
+  const signed = (kg) => `${kg < 0 ? '−' : '+'}${conv(Math.abs(kg)).toFixed(1)} ${unit}`;
+  const pctOf = (kg) => `${kg < 0 ? '−' : '+'}${Math.abs((kg / start) * 100).toFixed(1)}%`;
+  const chips = [];
+  const latest = state.weights[state.weights.length - 1];
+  const now = latest ? latest.kg - start : 0;
+  if (Math.abs(now) > 0.05) chips.push(`<span class="w-chip w-now ${now < 0 ? 'good' : ''}">${latest.date === date ? 'Now' : 'Latest'} ${signed(now)} · ${pctOf(now)}</span>`);
+  const tr = trend - start;
+  if (tr < -0.05) chips.push(`<span class="w-chip w-trend ${chips.length ? '' : 'good'}">Trend ${signed(tr)} · ${pctOf(tr)}</span>`);
+  if (!chips.length) chips.push(`<span class="w-chip">Since ${fmtDate(p.startDate, { day: 'numeric', month: 'short' })}</span>`);
+  return chips.join('');
+}
+
+/** Your weight, at the bottom of Progress: trend weight, change, the chart, one-tap weigh-in and milestones. */
 function weightHero(state, date) {
   const p = state.profile;
   const u = p.units === 'imperial' ? 'imperial' : 'metric';
@@ -14963,8 +14984,6 @@ function weightHero(state, date) {
   const days = RANGES.find((r) => r[0] === range)?.[2] || 0;
   const shown = days ? series.filter((x) => x.date > addDays(date, -days)) : series;
   const trend = store.trendWeight(state);
-  const lost = p.startWeightKg - trend;
-  const pct = (lost / p.startWeightKg) * 100;
   const rate = weeklyRate(state.weights, date, 21);
   const todays = state.weights.find((w) => w.date === date);
   const maintain = p.phase === 'maintain' && state.maintainKg;
@@ -14991,7 +15010,7 @@ function weightHero(state, date) {
     <div class="w-top"><div>
       <div class="eyebrow">Trend weight</div>
       <div class="w-big">${conv(trend).toFixed(1)}<small>${unit}</small></div>
-      <div class="w-sub">${lost > 0.05 ? `<span class="w-chip good">−${conv(lost).toFixed(1)} ${unit} · ${pct.toFixed(1)}%</span>` : `<span class="w-chip">Since ${fmtDate(p.startDate, { day: 'numeric', month: 'short' })}</span>`}${maintain ? `<span class="w-chip">Keeping within ${conv(state.maintainKg - 2).toFixed(0)}–${conv(state.maintainKg + 2).toFixed(0)}</span>` : ''}</div>
+      <div class="w-sub">${changeChips(state, date, { trend, conv, unit })}${maintain ? `<span class="w-chip">Keeping within ${conv(state.maintainKg - 2).toFixed(0)}–${conv(state.maintainKg + 2).toFixed(0)}</span>` : ''}</div>
     </div>
     <button class="w-weigh ${todays ? 'done' : ''}" data-action="openWeigh">${icon(todays ? 'check' : 'scale')}<span>${todays ? conv(todays.kg).toFixed(1) : 'Weigh in'}</span></button></div>
     <div class="w-ranges" role="tablist" aria-label="Chart range">${RANGES.map(([k, l]) => `<button role="tab" class="${range === k ? 'on' : ''}" aria-selected="${range === k}" data-action="range" data-value="${k}">${l}</button>`).join('')}</div>
@@ -15030,7 +15049,6 @@ __m.default = {
     const weighDays = state.weights.filter((w) => w.date > addDays(date, -28)).length;
 
     return html`<header class="page-head"><div><div class="eyebrow">Since ${fmtDate(p.startDate, { day: 'numeric', month: 'short' })}</div><h1>Progress</h1></div></header>
-      ${weigh ? weightHero(state, date) : ''}
       ${hub(state, date, hide, weigh)}
       ${wrapsCard(state, date, weigh)}
       <div class="grid two">
@@ -15042,6 +15060,8 @@ __m.default = {
           <p class="muted" style="font-size:.86rem;margin-top:8px">Logging often — even roughly — is one of the strongest predictors of success. These numbers matter more than the scale.</p></div>
         <div class="card"><h2>Active minutes per week</h2>${barChart(mins, { target: 150, unit: ' min', width: narrow ? 360 : 640, height: narrow ? 190 : 180 })}</div>
       </div>
+      <div class="card"><div class="card-head"><h2>Check-in history</h2>${checkinDue(state, date) ? `<a class="btn small primary" href="#/checkin">Do this week’s</a>` : ''}</div>${state.checkins.length ? `<table class="simple"><tr><th>Date</th><th>Rate</th><th>Changes</th></tr>${state.checkins.slice().reverse().map((c) => `<tr><td>${fmtDate(c.date)}</td><td>${c.rate == null || !weigh ? '–' : fmtDelta(c.rate, u, 2) + '/wk'}</td><td style="font-size:.86rem">${esc(describe(c.applied, hide))}</td></tr>`).join('')}</table>` : '<p class="muted">Your weekly check-ins will appear here.</p>'}</div>
+      ${weigh ? weightHero(state, date) : ''}
       ${!weigh ? '' : `<div class="grid two">
         <details class="card"><summary style="cursor:pointer"><strong>All weigh-ins</strong> <span class="muted">· ${state.weights.length}</span></summary>
           <button class="btn small tonal" data-action="openWeigh" data-pick-date="1" style="margin:10px 0">${icon('plus')}Add a past one</button>
@@ -15049,7 +15069,6 @@ __m.default = {
         <div class="card"><div class="card-head"><h2>Waist</h2><button class="btn small tonal" data-action="openWaist">${icon('plus')}Add</button></div><p class="muted" style="font-size:var(--text-sm);margin-top:-4px">Often drops even when the scale stalls.</p>
           ${(state.waist || []).length ? `<table class="simple">${(state.waist || []).slice(-5).reverse().map((w) => `<tr><td>${fmtDate(w.date)}</td><td class="right num">${u === 'imperial' ? `${round(cmToIn(w.cm), 0.5)} in` : `${w.cm} cm`}</td></tr>`).join('')}</table>` : '<p class="muted" style="font-size:var(--text-sm)">No measurements yet.</p>'}</div>
       </div>`}
-      <div class="card"><div class="card-head"><h2>Check-in history</h2>${checkinDue(state, date) ? `<a class="btn small primary" href="#/checkin">Do this week’s</a>` : ''}</div>${state.checkins.length ? `<table class="simple"><tr><th>Date</th><th>Rate</th><th>Changes</th></tr>${state.checkins.slice().reverse().map((c) => `<tr><td>${fmtDate(c.date)}</td><td>${c.rate == null || !weigh ? '–' : fmtDelta(c.rate, u, 2) + '/wk'}</td><td style="font-size:.86rem">${esc(describe(c.applied, hide))}</td></tr>`).join('')}</table>` : '<p class="muted">Your weekly check-ins will appear here.</p>'}</div>
       <a class="card learn-link" href="#/learn">${icon('learn')}<span class="grow"><strong>The evidence</strong><span class="sub">The research behind every feature, in plain language</span></span>${icon('chevron')}</a>`;
   },
   actions: {

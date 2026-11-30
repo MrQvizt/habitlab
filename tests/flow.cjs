@@ -95,9 +95,26 @@ const shots = process.argv[3] || null;
     return { done, total, ticked };
   });
   if (counted.done !== counted.ticked) errors.push('day counter does not match ticked rows: ' + JSON.stringify(counted));
-  // Progress opens on the weight hero: trend, chart, next milestone, one-tap weigh-in
+  // Progress ends on your weight: trend, chart, next milestone, one-tap weigh-in — below everything else
   await page.goto(base + '#/progress');
   await page.waitForSelector('.w-hero .trend-chart');
+  const place = await page.evaluate(() => {
+    const after = (a, b) => !!(a && b && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_PRECEDING)); // b comes before a
+    const hero = document.querySelector('main .w-hero');
+    const h2 = (t) => [...document.querySelectorAll('main h2')].find((h) => h.textContent.trim().startsWith(t));
+    return { belowHub: after(hero, document.querySelector('main .hub-grid')), belowActivity: after(hero, h2('Active minutes')), belowCheckins: after(hero, h2('Check-in history')), weighInsBelowHero: after([...document.querySelectorAll('main summary')].find((x) => /All weigh-ins/.test(x.textContent)), hero) };
+  });
+  for (const [k, ok] of Object.entries(place)) if (!ok) errors.push('Progress: the weight card should sit at the bottom (' + k + ')');
+  // …and says how far you are from your starting weight right now, next to what the smoothed trend says
+  const change = await page.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem('habitlab.v1'));
+    const last = s.weights[s.weights.length - 1];
+    const pct = ((last.kg - s.profile.startWeightKg) / s.profile.startWeightKg) * 100;
+    return { want: `${pct < 0 ? '−' : '+'}${Math.abs(pct).toFixed(1)}%`, now: document.querySelector('.w-hero .w-now')?.textContent || '', trend: document.querySelector('.w-hero .w-trend')?.textContent || '' };
+  });
+  if (!change.now.includes(change.want)) errors.push(`Progress: current change should read ${change.want}, got "${change.now}"`);
+  if (!/^(Now|Latest) [−+]\d/.test(change.now)) errors.push('Progress: current change is not labelled: ' + change.now);
+  if (!/^Trend −\d/.test(change.trend)) errors.push('Progress: trend change is not labelled: ' + change.trend);
   if (!(await page.locator('.w-hero .ms.next, .w-hero .ms.done').count())) errors.push('milestones missing on Progress');
   const yTicks = await page.$$eval('.w-hero .trend-chart text.axis', (t) => t.map((x) => Number(x.textContent)).filter((n) => !Number.isNaN(n)));
   if (Math.min(...yTicks) < 95) errors.push('chart axis should hug your weight, not stretch to a far goal: ' + yTicks.join(','));
