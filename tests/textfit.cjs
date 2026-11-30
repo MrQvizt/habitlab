@@ -76,6 +76,8 @@ async function run(scale, width) {
   };
   for (const r of routes) { await p.goto(base + '#/' + r); await p.waitForTimeout(r === 'today' ? 3000 : 300); await check(r); await p.reload(); }
   const sheet = async (label, fn) => { await p.goto(base + '#/today'); await p.waitForTimeout(300); try { await fn(); await check(label); } catch (e) { report[label] = ['could not open: ' + e.message.split('\n')[0]]; } await p.keyboard.press('Escape'); };
+  await sheet('progress: weight chart open', async () => { await p.goto(base + '#/progress'); await p.click('.w-hero .w-chart > summary'); await p.waitForSelector('.w-chart[open] .trend-chart'); });
+  await p.evaluate(() => document.querySelector('.w-chart[open] > summary')?.click()); // fold it again for the rest of the run
   await sheet('sheet: log', () => p.click('.bottomnav .tab-log'));
   await sheet('sheet: activity', async () => { await p.click('.bottomnav .tab-log'); await p.click('.sheet .ql-tile[data-action=quickActivity]'); });
   await sheet('sheet: habits', async () => { await p.click('.bottomnav .tab-log'); await p.click('.sheet .ql-tile[data-action=quickHabits]'); });
