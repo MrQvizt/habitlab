@@ -51,23 +51,45 @@ export function mealTimes(profile, slots) {
   const d = daySchedule(profile);
   const has = (x) => slots.includes(x);
   const t = {};
-  const B = d.first;
-  const D = d.last;
-  const L = round15(B + (D - B) * 0.42);
+  let B = d.first;
+  let D = d.last;
+  // Intermittent fasting: everything sits inside the eating window (first meal at its start,
+  // the last one finished half an hour before it closes).
+  const fast = eatingWindow(profile);
+  if (fast) {
+    B = fast.start;
+    D = fast.end - 30;
+  }
+  // No breakfast: lunch opens the day (at the window's start, or around noon).
+  const L = has('breakfast') ? round15(B + (D - B) * 0.42) : fast ? B : Math.max(B, 12 * 60);
   if (has('breakfast')) t.breakfast = B;
   if (has('lunch')) t.lunch = L;
   if (has('dinner')) t.dinner = D;
   const snacks = slots.filter((x) => x.startsWith('snack'));
-  if (snacks.length === 1) t[snacks[0]] = round15((L + D) / 2); // afternoon
-  else if (snacks.length === 2) {
-    t[snacks[0]] = round15((B + L) / 2); // mid-morning
-    t[snacks[1]] = round15((L + D) / 2); // afternoon
-  } else if (snacks.length >= 3) {
-    t[snacks[0]] = round15((B + L) / 2);
-    t[snacks[1]] = round15(L + (D - L) / 3);
-    t[snacks[2]] = round15(L + (2 * (D - L)) / 3);
-  }
+  const from = has('breakfast') ? B : L;
+  if (has('breakfast')) {
+    if (snacks.length === 1) t[snacks[0]] = round15((L + D) / 2); // afternoon
+    else if (snacks.length === 2) {
+      t[snacks[0]] = round15((B + L) / 2); // mid-morning
+      t[snacks[1]] = round15((L + D) / 2); // afternoon
+    } else if (snacks.length >= 3) {
+      t[snacks[0]] = round15((B + L) / 2);
+      t[snacks[1]] = round15(L + (D - L) / 3);
+      t[snacks[2]] = round15(L + (2 * (D - L)) / 3);
+    }
+  } else snacks.forEach((s, i) => (t[s] = round15(from + ((D - from) * (i + 1)) / (snacks.length + 1))));
+  // Times you set yourself win.
+  const own = profile.schedule?.mealClock || {};
+  for (const s of slots) if (typeof own[s] === 'string' && /^\d{2}:\d{2}$/.test(own[s])) t[s] = toMin(own[s]);
   return t;
+}
+
+/** The eating window when intermittent fasting is on: { hours, start, end } in minutes, or null. */
+export function eatingWindow(profile) {
+  const f = profile?.schedule?.fast;
+  if (!f || ![12, 14, 16].includes(Number(f.hours))) return null;
+  const start = /^\d{2}:\d{2}$/.test(f.start || '') ? toMin(f.start) : 12 * 60;
+  return { hours: Number(f.hours), start, end: start + (24 - Number(f.hours)) * 60 };
 }
 
 /** Meals sorted into the order you eat them, each with its time. */

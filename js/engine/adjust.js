@@ -171,7 +171,7 @@ export function weeklyReview(state, answers, today, opts = {}) {
 
   // ----- Hunger / sleep / stress / alcohol / energy (rule 23)
   if (hunger >= 4 && !recs.some((r) => r.id === 'too_fast')) {
-    recs.push({ id: 'hunger', type: 'prefs', priority: 3, apply: { mealsPerDay: 5 }, title: 'Hunger is high — more volume and protein', body: 'The plan will switch to 5 smaller meals and lean on soups, vegetables, fruit and protein. If hunger stays high for two weeks, the Gentle pace may be easier to keep.' });
+    recs.push({ id: 'hunger', type: 'prefs', priority: 3, apply: state.prefs?.meals ? { meals: { ...state.prefs.meals, snacks: Math.max(2, state.prefs.meals.snacks || 0) } } : { mealsPerDay: 5 }, title: 'Hunger is high — more volume and protein', body: 'The plan will switch to 5 smaller meals and lean on soups, vegetables, fruit and protein. If hunger stays high for two weeks, the Gentle pace may be easier to keep.' });
   }
   if ((answers.sleepHours ?? 7) < 7) {
     recs.push({ id: 'sleep', type: 'habit', habit: 'sleep_window', priority: 3, title: 'Sleep is under 7 hours', body: 'In a trial, adults who extended sleep by about an hour ate ~270 kcal a day less without trying. A bedtime cue is one of the highest-value habits you can add.' });

@@ -98,6 +98,33 @@ const base = process.argv[2] || 'http://localhost:8771/';
   await page.click('.sheet [data-action=sheetMealTimeReset]');
   await page.waitForSelector('.sheet .meal-time-row:not(:has-text("21:15"))');
 
+  // 7. Food settings: eating style, no breakfast, 2 snacks, 16:8 fasting, an own lunch time, search foods to avoid
+  await page.goto(base + '#/settings/food');
+  await page.waitForSelector('.style-opt');
+  await page.click('.style-opt:has-text("Low carb, high fat")');
+  await page.click('label:has(input[name=breakfast][value="0"])');
+  await page.waitForSelector('.mc-row:has-text("Lunch")');
+  if (await page.locator('.mc-row:has-text("Breakfast")').count()) errors.push('no breakfast means no breakfast time');
+  await page.click('label:has(input[name=snacks][value="2"])');
+  await page.waitForSelector('.mc-row:has-text("Snack 2")');
+  await page.click('label:has(input[name=fast][value="16"])');
+  await page.waitForSelector('input[name=fastStart]');
+  await page.fill('input[name=t_lunch]', '12:30');
+  await page.fill('[data-avoid-search]', 'mushro');
+  const visible = await page.$$eval('.avoid-list label.chip:not([hidden])', (l) => l.map((x) => x.textContent.trim()));
+  if (!visible.length || !visible.every((t) => /mushroom/i.test(t))) errors.push('searching foods to avoid should narrow the list: ' + visible.join(', '));
+  await page.click('.avoid-list label.chip:not([hidden]) >> nth=0');
+  await page.click('form[data-form=food] .action-bar button.primary');
+  await page.waitForSelector('.toast.show >> text=Saved');
+  const s3 = await st();
+  if (s3.prefs.style !== 'lchf' || s3.prefs.meals?.breakfast !== false || s3.prefs.meals?.snacks !== 2) errors.push('style and meals not saved: ' + JSON.stringify([s3.prefs.style, s3.prefs.meals]));
+  if (s3.profile.schedule.fast?.hours !== 16 || s3.profile.schedule.mealClock?.lunch !== '12:30') errors.push('fasting or own lunch time not saved: ' + JSON.stringify(s3.profile.schedule));
+  if (!s3.prefs.dislikes.includes('mushrooms')) errors.push('picked food to avoid not saved');
+  await page.goto(base + '#/today');
+  await page.waitForSelector('main .k-meal');
+  const times = await page.$$eval('main .k-meal .over', (l) => l.map((x) => (x.textContent.match(/\d{2}:\d{2}/) || [''])[0]));
+  if (!times.includes('12:30') || times.length !== 4) errors.push('Today should show lunch at 12:30 and 4 meals: ' + times.join(' '));
+
   await browser.close();
   if (errors.length) {
     console.error(errors.join('\n'));

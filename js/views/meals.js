@@ -66,7 +66,7 @@ export default {
           <div class="grid two">
             <fieldset><legend>Diet</legend>${chips('diet', Object.fromEntries(Object.entries(DIETS).map(([k, d]) => [k, d.label])), state.prefs.diet, { multi: false })}</fieldset>
             <fieldset><legend>Variety</legend>${chips('variety', { low: 'Low (repeat meals)', medium: 'Medium', high: 'High' }, state.prefs.variety || 'medium', { multi: false })}</fieldset>
-            <label class="field"><span>Meals a day</span><select name="mealsPerDay">${[['', 'Auto'], ['3', '3'], ['4', '3 + snack'], ['5', '3 + 2 snacks']].map(([v, l]) => `<option value="${v}" ${String(state.prefs.mealsPerDay || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+            <p class="field" style="margin:0"><span class="field-label">Eating style, meals & times</span><a class="btn small tonal" href="#/settings/food">Change in Food settings</a></p>
             <label class="field"><span>Weekday cooking time</span><select name="maxMinutesWeekday">${[15, 30, 45, 60].map((v) => `<option value="${v}" ${Number(state.prefs.maxMinutesWeekday) === v ? 'selected' : ''}>Up to ${v} min</option>`).join('')}</select></label>
           </div>
           <div class="row"><button class="btn primary">Save & rebuild plan</button><button type="button" class="btn" data-action="regen">${icon('swap')}Give me a different week</button></div>
@@ -159,7 +159,6 @@ export default {
       ctx.update((st) => {
         st.prefs.diet = data.diet || st.prefs.diet;
         st.prefs.variety = data.variety || st.prefs.variety;
-        st.prefs.mealsPerDay = data.mealsPerDay ? Number(data.mealsPerDay) : null;
         st.prefs.maxMinutesWeekday = Number(data.maxMinutesWeekday) || 30;
         return st;
       });

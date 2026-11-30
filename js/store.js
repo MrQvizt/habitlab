@@ -185,7 +185,16 @@ export function sanitize(s) {
         intensity: oneOf(a.intensity, ['easy', 'moderate', 'vigorous'], 'moderate'),
         strength: !!a.strength,
       })),
-      schedule: Object.fromEntries(Object.entries(p.schedule && typeof p.schedule === 'object' ? p.schedule : {}).filter(([k, v]) => ['wake', 'bed', 'firstMeal', 'lastMeal'].includes(k) && typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v))),
+      schedule: (() => {
+        const sc = p.schedule && typeof p.schedule === 'object' ? p.schedule : {};
+        const hm = (v) => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+        const out = Object.fromEntries(Object.entries(sc).filter(([k, v]) => ['wake', 'bed', 'firstMeal', 'lastMeal'].includes(k) && hm(v)));
+        // Your own meal times and an intermittent-fasting window.
+        const clock = Object.fromEntries(Object.entries(sc.mealClock && typeof sc.mealClock === 'object' ? sc.mealClock : {}).filter(([k, v]) => /^(breakfast|lunch|dinner|snack[23]?)$/.test(k) && hm(v)));
+        if (Object.keys(clock).length) out.mealClock = clock;
+        if (sc.fast && [12, 14, 16].includes(Number(sc.fast.hours))) out.fast = { hours: Number(sc.fast.hours), start: hm(sc.fast.start) ? sc.fast.start : '12:00' };
+        return out;
+      })(),
       // What you track, three switches in About you: habits, weight, calories.
       // `habitsOnly` is "Count calories" switched off (the name is from when one mode hid calories and weighing together).
       habitsOnly: !!p.habitsOnly,
@@ -206,6 +215,8 @@ export function sanitize(s) {
     variety: oneOf(pr.variety, ['low', 'medium', 'high'], 'medium'),
     budget: oneOf(pr.budget, ['tight', 'normal', 'flexible'], 'normal'),
     mealsPerDay: num(pr.mealsPerDay, 3, 6, null),
+    style: ['balanced', 'low_carb', 'lchf', 'high_protein', 'high_fibre', 'mediterranean'].includes(pr.style) ? pr.style : 'balanced',
+    ...(pr.meals && typeof pr.meals === 'object' ? { meals: { breakfast: pr.meals.breakfast !== false, snacks: Math.round(num(pr.meals.snacks, 0, 3, 1)) } } : {}),
     mealTimesByDay: Object.fromEntries(Object.entries(pr.mealTimesByDay && typeof pr.mealTimesByDay === 'object' ? pr.mealTimesByDay : {}).filter(([k]) => /^[0-6]$/.test(k)).map(([k, v]) => [k, slotTimes(v)]).filter(([, v]) => Object.keys(v).length)),
     maxMinutesWeekday: num(pr.maxMinutesWeekday, 10, 120, 30),
     maxMinutesWeekend: num(pr.maxMinutesWeekend, 10, 120, 45),
@@ -476,7 +487,7 @@ export function weeksSinceStart(state, date = today()) {
 
 function planSignature(state, t) {
   const pr = state.prefs;
-  return hashString(JSON.stringify([Math.round(t.kcal / 50), t.proteinG, pr.diet, pr.allergies, pr.dislikes, pr.variety, pr.budget, pr.maxMinutesWeekday, pr.maxMinutesWeekend, pr.mealsPerDay, pr.seed, pr.favorites, pr.blockedRecipes, pr.noCookLunch, pr.leftovers]));
+  return hashString(JSON.stringify([Math.round(t.kcal / 50), t.proteinG, pr.diet, pr.allergies, pr.dislikes, pr.variety, pr.budget, pr.maxMinutesWeekday, pr.maxMinutesWeekend, pr.mealsPerDay, pr.style, pr.meals, pr.seed, pr.favorites, pr.blockedRecipes, pr.noCookLunch, pr.leftovers]));
 }
 
 /** Get (or build) this week's meal plan. Rebuilds when targets or preferences change. */
