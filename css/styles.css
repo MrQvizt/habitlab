@@ -1865,3 +1865,21 @@ body:has(.toast.show) .cal-fab { transform: translateY(-72px); }
 .qh-row strong { display: block; font-weight: 600; }
 .qh-row small { display: block; color: var(--ink-3); font-size: var(--text-xs); }
 .int-opt:has(input:checked) small { color: var(--ink-2); }
+
+/* ---- Food settings: eating style, meals, fasting, times, search ---- */
+.style-opts { display: grid; gap: 8px; }
+.style-opt { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border-radius: 16px; background: var(--surface-2); cursor: pointer; }
+.style-opt input { position: absolute; opacity: 0; pointer-events: none; }
+.style-opt:has(input:checked) { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+.style-opt:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.style-opt .so-emoji { font-size: 24px; line-height: 1; }
+.style-opt strong { display: block; }
+.style-opt small { display: block; color: var(--ink-2); font-size: var(--text-xs); line-height: 1.35; }
+.meal-struct { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: end; }
+.meal-clock { margin-top: 14px; }
+.mc-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); font-weight: 600; }
+.mc-row input { width: 140px; font-variant-numeric: tabular-nums; }
+.mc-row input.own { box-shadow: inset 0 0 0 2px var(--accent); }
+.avoid-search { width: 100%; margin-bottom: 8px; }
+.avoid-list .chips { max-height: 260px; overflow-y: auto; padding: 2px; }
+.avoid-list label.chip[hidden] { display: none; }

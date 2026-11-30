@@ -26,6 +26,12 @@ export const FOODS = {
   mozzarella_light: F('Light mozzarella', 254, 24.3, 2.8, 15.9, 0, 'Dairy & eggs', ['dairy']),
   cheddar_light: F('Reduced-fat cheddar', 280, 27, 2, 18, 0, 'Dairy & eggs', ['dairy']),
   parmesan: F('Parmesan', 400, 36, 3, 26, 0, 'Dairy & eggs', ['dairy']),
+  greek_yogurt_full: F('Greek yogurt, full-fat (10%)', 133, 5, 4, 10, 0, 'Dairy & eggs', ['dairy']),
+  cheddar: F('Cheddar cheese', 403, 25, 1.3, 33, 0, 'Dairy & eggs', ['dairy']),
+  halloumi: F('Halloumi', 321, 22, 2.2, 25, 0, 'Dairy & eggs', ['dairy']),
+  cream_cheese: F('Cream cheese', 342, 6, 4, 34, 0, 'Dairy & eggs', ['dairy']),
+  butter: F('Butter', 717, 0.9, 0.1, 81, 0, 'Dairy & eggs', ['dairy']),
+  mackerel: F('Smoked mackerel', 305, 19, 0, 25, 0, 'Meat & fish', ['fish']),
   milk_skim: F('Skimmed milk', 34, 3.4, 5, 0.1, 0, 'Dairy & eggs', ['dairy']),
   soy_milk: F('Soy milk, unsweetened', 33, 2.9, 1.7, 1.6, 0.4, 'Dairy & eggs', ['soy']),
   soy_yogurt: F('Soy yogurt, plain high-protein', 70, 6.5, 3, 3, 1, 'Dairy & eggs', ['soy']),
@@ -92,6 +98,7 @@ export const FOODS = {
   celery: F('Celery', 16, 0.7, 3, 0.2, 1.6, 'Produce', []),
   avocado: F('Avocado', 160, 2, 8.5, 14.7, 6.7, 'Produce', [], { g: 150, unit: 'avocado' }),
   salsa: F('Tomato salsa', 30, 1.5, 6.6, 0.2, 1.8, 'Canned & dry', []),
+  olives: F('Olives', 115, 0.8, 6, 10.7, 3.2, 'Canned & dry', []),
   kimchi: F('Kimchi / sauerkraut', 20, 1.1, 3, 0.5, 1.6, 'Produce', []),
 
   // Fats, nuts, flavour

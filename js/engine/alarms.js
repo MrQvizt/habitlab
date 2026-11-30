@@ -9,6 +9,7 @@
 //   compared with a printed book (Chang 2015).
 // - Meals at regular times from your day schedule.
 import { daySchedule, mealTimes, toHHMM, toMin } from './schedule.js';
+import { slotSplit } from '../data/styles.js';
 import { planDayFor, isoDate, addDays, weekdayOf } from './util.js';
 import { DEFAULT_SOUND, nativeSound } from '../data/melodies.js';
 import { mealTimesOn, mealNote } from './prep.js';
@@ -203,6 +204,7 @@ export function nextWake(state, now = new Date()) {
 function planSlots(state) {
   const day = planDayFor(state, isoDate());
   if (day.length) return day.map((m) => m.slot);
+  if (state.prefs?.meals) return Object.keys(slotSplit(state.prefs.meals, 0)); // your own meal structure
   const n = state.prefs?.mealsPerDay || 4; // no plan yet: the usual shape for that many meals
   return n >= 6 ? ['breakfast', 'snack', 'lunch', 'snack2', 'dinner', 'snack3'] : n >= 5 ? ['breakfast', 'snack', 'lunch', 'snack2', 'dinner'] : n >= 4 ? ['breakfast', 'lunch', 'snack', 'dinner'] : ['breakfast', 'lunch', 'dinner'];
 }
