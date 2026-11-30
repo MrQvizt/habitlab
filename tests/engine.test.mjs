@@ -1505,3 +1505,51 @@ test('a habit you moved in your schedule sits at that time every day; others fol
   const e = sanitize({ ...emptyState(), events: [{ id: 'ev_a', title: 'Dentist', date: '2026-11-30', time: '09:00', kind: 'appointment' }, { id: 'ev_b', title: 'Work', date: '2026-11-30', kind: 'work' }] });
   assert.deepEqual(e.events.map((x) => x.kind), ['appointment', 'work']);
 });
+
+test('eating styles: a low-carb week is low carb, LCHF lower still; balanced is unchanged', async () => {
+  const { planWeek, recipeNutrition, byId } = await import('../js/engine/meals.js');
+  const t = dailyTargets(woman);
+  const carbShare = (prefs) => {
+    const days = planWeek(t, { diet: 'omnivore', variety: 'medium', ...prefs }, '2026-11-30');
+    let c = 0;
+    let k = 0;
+    for (const d of days) for (const m of d) { const n = recipeNutrition(byId(m.recipeId)); c += n.c * 4 * m.scale; k += n.kcal * m.scale; }
+    return c / k;
+  };
+  const balanced = carbShare({});
+  const low = carbShare({ style: 'low_carb' });
+  const lchf = carbShare({ style: 'lchf' });
+  assert.ok(balanced > 0.3, `balanced carbs ${balanced}`);
+  assert.ok(low < 0.26, `low carb week carbs ${low}`);
+  assert.ok(lchf < 0.2 && lchf <= low + 0.01, `lchf week carbs ${lchf}`);
+  // Vegetarian + low carb still finds meals
+  const veg = planWeek(t, { diet: 'vegetarian', style: 'low_carb' }, '2026-11-30');
+  assert.ok(veg.every((d) => d.length >= 3));
+});
+
+test('your meals: no breakfast, 0–3 snacks, fasting window and your own times', async () => {
+  const { slotSplit } = await import('../js/data/styles.js');
+  const { mealTimes } = await import('../js/engine/schedule.js');
+  const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
+  for (const meals of [{ breakfast: true, snacks: 0 }, { breakfast: false, snacks: 3 }, { breakfast: true, snacks: 2 }]) assert.ok(Math.abs(sum(slotSplit(meals, 2000)) - 1) < 1e-9);
+  assert.deepEqual(Object.keys(slotSplit({ breakfast: false, snacks: 1 }, 2000)), ['lunch', 'dinner', 'snack']);
+  const profile = { schedule: { wake: '07:00', bed: '23:00' } };
+  // No breakfast: lunch opens the day around noon
+  const t1 = mealTimes(profile, ['lunch', 'dinner', 'snack']);
+  assert.ok(t1.lunch >= 12 * 60 && t1.snack > t1.lunch && t1.snack < t1.dinner);
+  // 16:8 from 12:00: everything between 12:00 and 20:00
+  const t2 = mealTimes({ schedule: { ...profile.schedule, fast: { hours: 16, start: '12:00' } } }, ['lunch', 'snack', 'snack2', 'dinner']);
+  assert.equal(t2.lunch, 12 * 60);
+  assert.equal(t2.dinner, 19 * 60 + 30);
+  assert.ok(Object.values(t2).every((m) => m >= 12 * 60 && m <= 20 * 60));
+  // Your own time wins
+  assert.equal(mealTimes({ schedule: { ...profile.schedule, mealClock: { lunch: '13:15' } } }, ['breakfast', 'lunch', 'dinner']).lunch, 13 * 60 + 15);
+  // Saved and loaded safely
+  const { sanitize, emptyState } = await import('../js/store.js');
+  const s = sanitize({ ...emptyState(), profile: { ...woman, schedule: { wake: '07:00', fast: { hours: 16, start: '11:30' }, mealClock: { lunch: '13:00', bad: '10:00', dinner: '99:00' } } }, prefs: { ...emptyState().prefs, style: 'lchf', meals: { breakfast: false, snacks: 9 } } });
+  assert.deepEqual(s.profile.schedule.fast, { hours: 16, start: '11:30' });
+  assert.deepEqual(s.profile.schedule.mealClock, { lunch: '13:00' });
+  assert.equal(s.prefs.style, 'lchf');
+  assert.deepEqual(s.prefs.meals, { breakfast: false, snacks: 3 });
+  assert.equal(sanitize({ ...emptyState(), prefs: { ...emptyState().prefs, style: 'cabbage soup' } }).prefs.style, 'balanced');
+});

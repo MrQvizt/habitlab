@@ -13,7 +13,9 @@ import { round, cmToIn, weekOrder, dayChoices } from '../engine/util.js';
 import * as notify from '../notify.js';
 import { DEFAULT_REMINDERS } from '../engine/reminders.js';
 import { dayFields, daySummary, readDay } from './day.js';
-import { daySchedule, toHHMM } from '../engine/schedule.js';
+import { daySchedule, toHHMM, mealTimes, eatingWindow } from '../engine/schedule.js';
+import { STYLES, FASTS, slotSplit } from '../data/styles.js';
+import { SLOT_LABEL } from '../engine/meals.js';
 
 let showBackup = false;
 let reminderStatus = '';
@@ -65,6 +67,62 @@ function remindersHtml(state) {
 /** One of the "What you track" switches in About you: habits, weight, calories. */
 function trackOption(name, on, title, sub) {
   return `<label class="option"><input type="checkbox" name="${name}" value="1" ${on ? 'checked' : ''}><div><strong>${title}</strong><small class="muted">${sub}</small></div></label>`;
+}
+
+// Foods to avoid: search the long list as you type.
+document.addEventListener('input', (ev) => {
+  if (!ev.target.matches?.('[data-avoid-search]')) return;
+  const q = ev.target.value.trim().toLowerCase();
+  const box = ev.target.closest('.avoid');
+  let shown = 0;
+  for (const chip of box.querySelectorAll('.avoid-list label.chip')) {
+    const hit = !q || chip.textContent.toLowerCase().includes(q) || chip.querySelector('input').checked;
+    chip.hidden = !hit;
+    if (hit) shown++;
+  }
+  box.querySelector('.avoid-none').hidden = shown > 0;
+});
+
+/** Read breakfast / snacks / fasting from the food form into the state. */
+function readStructure(st, data) {
+  st.prefs.meals = { breakfast: data.breakfast !== '0', snacks: Math.max(0, Math.min(3, Number(data.snacks) || 0)) };
+  if (STYLES[data.style]) st.prefs.style = data.style; // picked on the same screen: keep it through the refresh
+  if (DIETS[data.diet]) st.prefs.diet = data.diet;
+  st.prefs.mealsPerDay = null;
+  const h = Number(data.fast) || 0;
+  const sc = { ...(st.profile.schedule || {}) };
+  if ([12, 14, 16].includes(h)) sc.fast = { hours: h, start: /^\d{2}:\d{2}$/.test(data.fastStart || '') ? data.fastStart : sc.fast?.start || '12:00' };
+  else delete sc.fast;
+  st.profile.schedule = sc;
+}
+
+/** Your meals: breakfast or not, how many snacks, intermittent fasting, and a time for each. */
+function mealsFieldset(state) {
+  const pr = state.prefs;
+  const meals = pr.meals || { breakfast: true, snacks: (pr.mealsPerDay || 4) - 3 };
+  const p = state.profile;
+  const slots = Object.keys(slotSplit(meals, store.targets(state).kcal));
+  const times = mealTimes(p, slots);
+  const auto = mealTimes({ ...p, schedule: { ...(p.schedule || {}), mealClock: {} } }, slots);
+  const win = eatingWindow(p);
+  const fast = p.schedule?.fast?.hours || 0;
+  const order = slots.slice().sort((a, b) => times[a] - times[b]);
+  const outside = win ? order.filter((s) => times[s] < win.start || times[s] > win.end) : [];
+  return `<fieldset><legend>Your meals</legend>
+      <div class="meal-struct">
+        <div><span class="field-label">Breakfast</span><div class="segmented" role="radiogroup" aria-label="Breakfast">${[['1', 'Yes'], ['0', 'No']].map(([v, l]) => `<label><input type="radio" name="breakfast" value="${v}" data-change="foodStructure" ${(meals.breakfast !== false) === (v === '1') ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></div>
+        <div><span class="field-label">Snacks</span><div class="segmented" role="radiogroup" aria-label="Snacks a day">${[0, 1, 2, 3].map((n) => `<label><input type="radio" name="snacks" value="${n}" data-change="foodStructure" ${Number(meals.snacks) === n ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div></div>
+      </div>
+      <div style="margin-top:12px"><span class="field-label">Intermittent fasting</span>
+        <div class="segmented" role="radiogroup" aria-label="Intermittent fasting">${Object.entries(FASTS).map(([h, l]) => `<label><input type="radio" name="fast" value="${h}" data-change="foodStructure" ${Number(fast) === Number(h) ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
+        ${fast ? `<label class="field" style="margin-top:8px"><span>Eating starts at <span class="hint">eating window ${toHHMM(win.start)}–${toHHMM(win.end % 1440)}</span></span><input type="time" name="fastStart" value="${esc(p.schedule.fast.start || '12:00')}" data-change="foodStructure"></label>` : '<p class="muted" style="font-size:var(--text-xs);margin:6px 0 0">Eating within a window (e.g. 16:8) works as well as other ways of eating less — choose it if it suits your day.</p>'}
+      </div>
+      <div class="meal-clock"><span class="field-label">Meal times</span>
+        ${order.map((sl) => `<label class="mc-row"><span>${esc(SLOT_LABEL[sl] || sl)}${sl.startsWith('snack') && slots.filter((x) => x.startsWith('snack')).length > 1 ? ` ${slots.filter((x) => x.startsWith('snack')).indexOf(sl) + 1}` : ''}</span><input type="time" name="t_${sl}" value="${toHHMM(times[sl])}"${times[sl] !== auto[sl] ? ' class="own"' : ''}></label>`).join('')}
+        ${outside.length ? `<p class="notice warn" style="margin:8px 0 0">${icon('alert')}<span>${outside.map((x) => SLOT_LABEL[x]).join(', ')} ${outside.length > 1 ? 'are' : 'is'} outside your eating window.</span></p>` : ''}
+        <button type="button" class="btn ghost small" data-action="foodTimesReset" style="margin-top:6px">Suggested times</button>
+      </div>
+    </fieldset>`;
 }
 
 export default {
@@ -135,9 +193,16 @@ export default {
       ${weekCard(state)}`;
     if (section === 'food') return head('Food') + `
       <form data-form="food" class="card">
-        <fieldset><legend>Diet</legend>${chips('diet', Object.fromEntries(Object.entries(DIETS).map(([k, d]) => [k, d.label])), pr.diet, { multi: false })}</fieldset>
+        <fieldset><legend>What you eat</legend>${chips('diet', Object.fromEntries(Object.entries(DIETS).map(([k, d]) => [k, d.label])), pr.diet, { multi: false })}</fieldset>
+        <fieldset><legend>Eating style</legend>
+          <p class="muted" style="font-size:var(--text-sm);margin:-2px 0 10px">They all work for weight loss when the calories are the same — pick the way of eating you enjoy and can keep up. Your plan’s recipes follow it.</p>
+          <div class="style-opts">${Object.entries(STYLES).map(([k, st]) => `<label class="style-opt"><input type="radio" name="style" value="${k}" data-change="foodStructure" ${(pr.style || 'balanced') === k ? 'checked' : ''}><span class="so-emoji" aria-hidden="true">${st.emoji}</span><span><strong>${esc(st.label)}</strong><small>${esc(st.hint)}</small></span></label>`).join('')}</div></fieldset>
+        ${mealsFieldset(state)}
         <fieldset><legend>Allergies</legend>${chips('allergies', ALLERGENS, pr.allergies)}</fieldset>
-        <details><summary style="cursor:pointer;font-weight:600;margin-bottom:8px">Foods to avoid (${(pr.dislikes || []).length})</summary>${chips('dislikes', DISLIKES, pr.dislikes)}</details>
+        <fieldset class="avoid"><legend>Foods to avoid <span class="hint">${(pr.dislikes || []).length} chosen</span></legend>
+          <input type="search" class="avoid-search" data-avoid-search placeholder="Search foods — e.g. tofu, mushrooms" aria-label="Search foods to avoid" autocomplete="off">
+          <div class="avoid-list">${chips('dislikes', Object.entries(DISLIKES).sort((a, b) => (pr.dislikes || []).includes(b[0]) - (pr.dislikes || []).includes(a[0]) || a[1].localeCompare(b[1])), pr.dislikes)}</div>
+          <p class="muted avoid-none" hidden style="font-size:var(--text-sm)">No food by that name in the recipes.</p></fieldset>
         <div class="grid two" style="margin-top:12px">
           <label class="field"><span>Budget</span><select name="budget">${[['tight', 'Tight'], ['normal', 'Normal'], ['flexible', 'Flexible']].map(([v, l]) => `<option value="${v}" ${pr.budget === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
           <label class="field"><span>Weekend cooking time</span><select name="maxMinutesWeekend">${[30, 45, 60].map((v) => `<option value="${v}" ${Number(pr.maxMinutesWeekend) === v ? 'selected' : ''}>Up to ${v} min</option>`).join('')}</select></label>
@@ -303,7 +368,15 @@ export default {
     },
     food(form, ev, ctx, data) {
       ctx.update((st) => {
+        readStructure(st, data);
+        // Meal times: keep only the ones you changed from the suggested time.
+        const slots = Object.keys(slotSplit(st.prefs.meals, store.targets(st).kcal));
+        const auto = mealTimes({ ...st.profile, schedule: { ...(st.profile.schedule || {}), mealClock: {} } }, slots);
+        const clock = {};
+        for (const sl of slots) if (/^\d{2}:\d{2}$/.test(data[`t_${sl}`] || '') && data[`t_${sl}`] !== toHHMM(auto[sl])) clock[sl] = data[`t_${sl}`];
+        st.profile.schedule = { ...(st.profile.schedule || {}), mealClock: clock };
         Object.assign(st.prefs, {
+          style: STYLES[data.style] ? data.style : st.prefs.style,
           diet: data.diet || st.prefs.diet,
           allergies: data.allergies || [],
           dislikes: data.dislikes || [],
@@ -315,6 +388,21 @@ export default {
         return st;
       });
       ctx.toast('Saved — the rest of this week’s plan has been rebuilt.');
+    },
+    /** Breakfast, snacks and fasting change which meals there are: apply at once so the times below follow. */
+    foodStructure(el, ev, ctx) {
+      const data = Object.fromEntries(new FormData(el.closest('form')).entries());
+      ctx.update((st) => {
+        readStructure(st, data);
+        return st;
+      });
+    },
+    foodTimesReset(el, ev, ctx) {
+      ctx.update((st) => {
+        st.profile.schedule = { ...(st.profile.schedule || {}), mealClock: {} };
+        return st;
+      });
+      ctx.toast('Back to the suggested times');
     },
     movement(form, ev, ctx, data) {
       ctx.update((st) => {

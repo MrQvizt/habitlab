@@ -3,6 +3,7 @@
 import { FOODS, DIETS } from '../data/foods.js';
 import { RECIPES } from '../data/recipes.js';
 import { rng, round, clamp } from './util.js';
+import { styleOf, styleBonus, shares, slotSplit } from '../data/styles.js';
 
 export const SLOT_SPLIT = {
   3: { breakfast: 0.27, lunch: 0.33, dinner: 0.4 },
@@ -66,12 +67,17 @@ export function candidates(slot, prefs, { weekend = false } = {}) {
   const budget = prefs.budget === 'tight' ? 1 : prefs.budget === 'flexible' ? 3 : 2;
   const cheap = timed.filter((r) => r.cost <= budget);
   // Fall back gracefully rather than return nothing.
-  if (cheap.length >= 2) return cheap;
-  if (timed.length) return timed;
-  return pool;
+  const list = cheap.length >= 2 ? cheap : timed.length ? timed : pool;
+  // An eating style with a carb ceiling keeps to recipes under it whenever there are enough.
+  const st = styleOf(prefs);
+  if (st.maxCarb != null) {
+    const fits = (l) => l.filter((r) => shares(recipeNutrition(r)).carb <= st.maxCarb + 0.04);
+    for (const l of [list, timed, pool]) if (fits(l).length >= 2) return fits(l);
+  }
+  return list;
 }
 
-function score(recipe, { recent, favorites, rand, proteinNeed, weekCount, fibreRoom, scale = 1 }) {
+function score(recipe, { recent, favorites, rand, proteinNeed, weekCount, fibreRoom, scale = 1, style }) {
   const n = recipeNutrition(recipe);
   const proteinDensity = (n.p * 4) / n.kcal; // share of calories from protein
   const fibreDensity = n.fib / (n.kcal / 100);
@@ -81,6 +87,7 @@ function score(recipe, { recent, favorites, rand, proteinNeed, weekCount, fibreR
     const over = n.fib * scale - fibreRoom;
     if (over > 0) s -= over * 0.35;
   }
+  if (style) s += styleBonus(style, recipe, n);
   if (favorites.includes(recipe.id)) s += 0.8;
   const lastUsed = recent.get(recipe.id);
   if (lastUsed != null) s -= lastUsed <= 1 ? 3 : 1.2; // used in the last day or two
@@ -99,7 +106,7 @@ function choose(slot, slotKcal, prefs, ctx) {
     const scale = slotKcal / n.kcal;
     // Penalise recipes that must be stretched far from a natural portion.
     const stretch = scale < MIN_SCALE || scale > MAX_SCALE ? 2.5 : Math.abs(Math.log(scale)) * 0.8;
-    const s = score(r, { ...ctx, scale: clamp(scale, MIN_SCALE, MAX_SCALE) }) - stretch;
+    const s = score(r, { ...ctx, style: styleOf(prefs), scale: clamp(scale, MIN_SCALE, MAX_SCALE) }) - stretch;
     if (s > bestScore) {
       bestScore = s;
       best = r;
@@ -116,13 +123,14 @@ export function planDay(targets, prefs, ctx) {
   // Very high targets get a sixth eating occasion so portions stay realistic.
   const auto = targets.kcal >= 3200 ? 6 : targets.kcal >= 2300 ? 5 : 4;
   const mealsPerDay = targets.kcal >= 3200 ? Math.max(auto, prefs.mealsPerDay || 0) : clamp(prefs.mealsPerDay || auto, 3, 5);
-  const split = SLOT_SPLIT[mealsPerDay];
+  // Your own meal structure (breakfast or not, 0–3 snacks) when you've set one; otherwise by calories.
+  const split = prefs.meals ? slotSplit(prefs.meals, targets.kcal) : SLOT_SPLIT[mealsPerDay];
   const slots = Object.keys(split);
   const meals = [];
   let proteinSoFar = 0;
   let kcalSoFar = 0;
   let fibreSoFar = 0;
-  const fibreMax = fibreCeiling(targets.kcal);
+  const fibreMax = fibreCeiling(targets.kcal) * (styleOf(prefs).fibre || 1);
   const used = new Set();
   for (const slot of slots) {
     const slotKcal = targets.kcal * split[slot];
