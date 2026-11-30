@@ -587,7 +587,7 @@ export default {
         const warmup = routineStatus('warm');
         const cooldown = routineStatus('cool');
         st.workouts.log[date] = [...(st.workouts.log[date] || []), { kind: 'strength', variant, ratings: { ...ratings }, minutes, ...(setsN ? { sets: setsN } : {}), ...(warmup ? { warmup } : {}), ...(cooldown ? { cooldown } : {}) }];
-        if (st.habits.active.some((a) => a.id === 'strength_sessions')) st.habits.log[date] = { ...(st.habits.log[date] || {}), strength_sessions: true };
+        if (st.habits.active.some((a) => a.id === 'strength_sessions') && !store.habitHidden(st, 'strength_sessions')) st.habits.log[date] = { ...(st.habits.log[date] || {}), strength_sessions: true };
         return st;
       }, { render: false });
       const after = store.game(ctx.state);

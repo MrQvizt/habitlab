@@ -29,7 +29,7 @@ export default {
     const today = store.today();
     const p = state.profile;
     const u = p.units === 'imperial' ? 'imperial' : 'metric';
-    const hide = store.habitsOnly(state);
+    const hide = store.habitsOnly(state) || !store.weighing(state); // weight numbers need the scale, and the calorie plan behind the timeline
     const j = journey(state, { today, trendKg: store.trendWeight(state) });
     const stops = hide ? j.stops.filter((s) => s.kind === 'time') : j.stops;
     if (hide) {

@@ -1,7 +1,7 @@
 // Store tests: plan rebuild rules, calc-weight recalculation, export/import round trip.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyState, ensurePlan, targets, calcWeight, exportJson, importJson, weekKey, migrate, habitsOnly, weighing, visibleHabits, habitHidden, game } from '../js/store.js';
+import { emptyState, ensurePlan, targets, calcWeight, exportJson, importJson, weekKey, migrate, habitsOnly, weighing, habitTracking, visibleHabits, habitHidden, game } from '../js/store.js';
 import { addDays } from '../js/engine/util.js';
 
 function baseState() {
@@ -51,7 +51,7 @@ test('habits-only mode removes the deficit', () => {
   assert.ok(t.maintenance);
 });
 
-test('weighing is separate from calorie numbers: weigh without counting calories', () => {
+test('what you track: habits, weight and calories are three separate switches', () => {
   const today = '2026-11-20';
   const withHabits = (s) => {
     s.habits.active = [{ id: 'weigh_daily', cue: 'After the bathroom', started: '2026-11-16' }, { id: 'log_meals', cue: 'After dinner', started: '2026-11-16' }, { id: 'water_meals', cue: 'With meals', started: '2026-11-16' }];
@@ -59,48 +59,62 @@ test('weighing is separate from calorie numbers: weigh without counting calories
     return s;
   };
   const ids = (s) => visibleHabits(s).map((a) => a.id);
+  const questIds = (s) => game(s, today).quests.map((q) => q.id);
+  const set = (habits, weight, calories) => {
+    const s = withHabits(baseState());
+    Object.assign(s.profile, { habitTracking: habits, weighing: weight, habitsOnly: !calories });
+    return s;
+  };
 
-  // Calories and weight: everything
-  let s = withHabits(baseState());
-  assert.equal(habitsOnly(s), false);
-  assert.equal(weighing(s), true);
+  // Everything on
+  let s = set(true, true, true);
+  assert.deepEqual([habitTracking(s), weighing(s), habitsOnly(s)], [true, true, false]);
   assert.deepEqual(ids(s), ['weigh_daily', 'log_meals', 'water_meals']);
+  assert.deepEqual(questIds(s), ['meals', 'habits', 'move', 'weigh']);
 
-  // Habits only: neither (a save from before the two were separate has no `weighing` at all)
-  s = withHabits(baseState());
-  s.profile.habitsOnly = true;
-  assert.equal(migrate(structuredClone(s)).profile.weighing, false, 'old habits-only saves keep weighing hidden');
-  assert.equal(weighing(s), false);
+  // Weight check without counting calories: the scale is there, the calorie numbers are not
+  s = set(true, true, false);
+  assert.deepEqual([weighing(s), habitsOnly(s)], [true, true]);
+  assert.ok(targets(s).maintenance, 'portions stay at maintenance level');
+  assert.deepEqual(ids(s), ['weigh_daily', 'water_meals'], 'the weigh-daily habit stays; logging calories is paused');
+  assert.ok(game(s, today).quests.some((q) => q.id === 'weigh' && q.done), 'the weigh-in quest is there, and done');
+  assert.deepEqual(migrate(structuredClone(s)).profile.weighing, true, 'the choice survives a save');
+
+  // Counting calories without the weight check
+  s = set(true, false, true);
+  assert.deepEqual([weighing(s), habitsOnly(s)], [false, false]);
+  assert.ok(!targets(s).maintenance, 'the calorie plan is still there');
+  assert.deepEqual(ids(s), ['log_meals', 'water_meals']);
+  assert.ok(!questIds(s).includes('weigh'), 'no weigh-in quest');
+
+  // Neither number: what "habits-only mode" was
+  s = set(true, false, false);
   assert.deepEqual(ids(s), ['water_meals']);
   assert.ok(habitHidden(s, 'weigh_daily') && habitHidden(s, 'log_meals') && !habitHidden(s, 'water_meals'));
-  const none = game(s, today);
-  assert.ok(!none.quests.some((q) => q.id === 'weigh'), 'no weigh-in quest');
-  assert.ok(!(none.byDay?.[today] || []).some((a) => a.kind === 'weigh'), 'no XP for weighing');
 
-  // Weight, no calories: the scale is back, the calorie numbers are not
-  s = withHabits(baseState());
-  s.profile.habitsOnly = true;
-  s.profile.weighing = true;
-  assert.equal(migrate(structuredClone(s)).profile.weighing, true, 'the choice survives a save');
-  assert.equal(habitsOnly(s), true, 'calorie numbers stay hidden');
-  assert.equal(weighing(s), true);
-  assert.ok(targets(s).maintenance, 'and portions stay at maintenance level');
-  assert.deepEqual(ids(s), ['weigh_daily', 'water_meals'], 'the weigh-daily habit is back; logging calories is not');
-  assert.ok(game(s, today).quests.some((q) => q.id === 'weigh' && q.done), 'the weigh-in quest is back, and done');
+  // Habit tracking off: no habits to show, no habits quest; the numbers are untouched
+  s = set(false, true, true);
+  assert.equal(habitTracking(s), false);
+  assert.deepEqual(ids(s), []);
+  assert.ok(habitHidden(s, 'water_meals'));
+  assert.deepEqual(questIds(s), ['meals', 'move', 'weigh']);
+  assert.equal(s.habits.active.length, 3, 'the habits themselves are kept');
+  assert.equal(migrate(structuredClone(s)).profile.habitTracking, false);
 
-  // With calorie numbers, weighing is always on: the plan learns from the trend
+  // Saves from before the switches: habit tracking on, and weighing shown exactly when calories were
   s = withHabits(baseState());
-  s.profile.weighing = false;
-  assert.equal(weighing(s), true);
-  assert.equal(migrate(structuredClone(s)).profile.weighing, true);
-
-  // A safety block switches both off, whatever was chosen
-  s = withHabits(baseState());
-  s.profile.habitsOnly = true;
-  s.profile.weighing = true;
-  s.profile.medical = ['eating_disorder'];
+  assert.deepEqual([habitTracking(s), weighing(s), habitsOnly(s)], [true, true, false]);
+  let old = migrate(structuredClone(s)).profile;
+  assert.deepEqual([old.habitTracking, old.weighing, old.habitsOnly], [true, true, false]);
+  s.profile.habitsOnly = true; // the old "habits-only mode"
   assert.equal(weighing(s), false);
-  assert.equal(habitsOnly(s), true);
+  old = migrate(structuredClone(s)).profile;
+  assert.deepEqual([old.habitTracking, old.weighing, old.habitsOnly], [true, false, true]);
+
+  // A safety block switches weight and calories off, whatever was chosen; habit tracking stays yours
+  s = set(true, true, true);
+  s.profile.medical = ['eating_disorder'];
+  assert.deepEqual([habitTracking(s), weighing(s), habitsOnly(s)], [true, false, true]);
   assert.deepEqual(ids(s), ['water_meals']);
 });
 

@@ -28,7 +28,7 @@ export function quickLogHtml(state) {
       ${tile('🍽️', 'Food', 'data-action="openExtra"')}
       ${store.weighing(state) ? tile('⚖️', 'Weight', 'data-action="openWeigh"') : ''}
       ${tile('🏃', 'Activity', 'data-action="quickActivity"')}
-      ${tile('✅', 'Habits', 'data-action="quickHabits"')}
+      ${store.habitTracking(state) ? tile('✅', 'Habits', 'data-action="quickHabits"') : ''}
       ${tile('🌊', 'Craving', 'data-action="quickGo" data-href="#/sos"')}
       ${tile('📅', 'Add to calendar', `data-action="calAdd" data-date="${today}"`)}
       ${tile('🌙', 'Plan tomorrow', 'data-action="quickGo" data-href="#/plan"')}

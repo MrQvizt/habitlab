@@ -308,7 +308,7 @@ function finish(ctx) {
   const p = profileFromDraft();
   const s = screen(p);
   const habitsOnly = s.blocked || (draft.edFlags || []).length > 0; // no calorie numbers and no weighing
-  const profile = { ...p, startDate: today, startWeightKg: p.weightKg, habitsOnly, weighing: !habitsOnly, edFlags: draft.edFlags || [] };
+  const profile = { ...p, startDate: today, startWeightKg: p.weightKg, habitsOnly, weighing: !habitsOnly, habitTracking: true, edFlags: draft.edFlags || [] };
   const state = emptyState();
   state.profile = profile;
   state.prefs = {

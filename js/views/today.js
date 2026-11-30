@@ -28,7 +28,7 @@ function journeyCard(state, date) {
   const p = state.profile;
   if (p.phase === 'maintain') return '';
   const u = p.units === 'imperial' ? 'imperial' : 'metric';
-  const hide = store.habitsOnly(state);
+  const hide = store.habitsOnly(state) || !store.weighing(state); // weight stops need the scale, and the calorie plan behind the timeline
   const j = journey(state, { today: date, trendKg: store.trendWeight(state) });
   const just = recentTimeStop(j, date);
   const n = nextStops(j);
@@ -80,12 +80,13 @@ function hero(state, date) {
   const g = store.game(state);
   const r = dayRings(state, date);
   const closed = Object.values(r).filter((x) => x.closed).length;
-  const title = closed === 3 ? 'All rings closed!' : closed === 0 ? 'Close your three rings' : `${3 - closed} ring${3 - closed > 1 ? 's' : ''} to go`;
-  const sub = closed === 3 ? 'A perfect day. This is what consistency looks like.' : 'Tick things off as your day happens.';
+  const n = Object.keys(r).length; // three rings, or two without habit tracking
+  const title = closed === n ? 'All rings closed!' : closed === 0 ? `Close your ${n === 3 ? 'three' : 'two'} rings` : `${n - closed} ring${n - closed > 1 ? 's' : ''} to go`;
+  const sub = closed === n ? 'A perfect day. This is what consistency looks like.' : 'Tick things off as your day happens.';
   const leg = Object.entries(r).map(([k, x]) => `<li class="ring-leg ${x.closed ? 'closed' : ''}"><span class="rdot" style="background:${RING_META[k].color}"></span><span class="rl">${RING_META[k].label}</span><span class="rv">${x.closed ? '✓ ' : ''}${esc(x.text)}</span></li>`).join('');
-  return `<section class="hero-today rings-hero ${closed === 3 ? 'perfect' : ''}" aria-label="Today's rings: ${Object.entries(r).map(([k, x]) => `${RING_META[k].label} ${Math.round(x.pct * 100)}%`).join(', ')}">
+  return `<section class="hero-today rings-hero ${closed === n ? 'perfect' : ''}" aria-label="Today's rings: ${Object.entries(r).map(([k, x]) => `${RING_META[k].label} ${Math.round(x.pct * 100)}%`).join(', ')}">
     <div class="hero-top">
-      <a class="rings-wrap" href="#/rewards" aria-label="Rewards and quests">${ringsSvg(r)}<span class="rings-center">${closed}<small>/3</small></span></a>
+      <a class="rings-wrap" href="#/rewards" aria-label="Rewards and quests">${ringsSvg(r)}<span class="rings-center">${closed}<small>/${n}</small></span></a>
       <div class="hero-meta"><h2>${title}</h2><p class="hero-sub">${sub}</p><ul class="ring-legend">${leg}</ul></div>
     </div>
     <div class="hero-pills">
@@ -243,7 +244,7 @@ function yourDay(state, date) {
     .filter((h) => /^<li class="k-(meal|weigh|habit|move|event)\b/.test(h) && /class="check|href="#\/move\/session/.test(h));
   const total = tickable.length;
   const doneCount = tickable.filter((h) => /^<li class="k-\w+ is-done/.test(h)).length;
-  const noHabit = active.length ? '' : `<li class="tl-empty"><a class="lrow" href="#/habits" style="text-decoration:none"><span class="slot-ico" style="background:var(--accent-soft);color:var(--accent)">${icon('habits')}</span><span class="body"><span class="title">Pick one small habit</span><span class="sub">It slots into your day at the moment you choose</span></span><span class="trail">${icon('chevron')}</span></a></li>`;
+  const noHabit = active.length || !store.habitTracking(state) ? '' : `<li class="tl-empty"><a class="lrow" href="#/habits" style="text-decoration:none"><span class="slot-ico" style="background:var(--accent-soft);color:var(--accent)">${icon('habits')}</span><span class="body"><span class="title">Pick one small habit</span><span class="sub">It slots into your day at the moment you choose</span></span><span class="trail">${icon('chevron')}</span></a></li>`;
   return `<div class="section-head"><h2>Your day</h2><span class="day-count">${doneCount} of ${total} done</span></div>
     <div class="card tight day-card">${kcalSummary(state, date)}
       <ul class="rows timeline-list">${parts.join('')}${noHabit}
@@ -259,7 +260,7 @@ function firstWeek(state, date) {
     store.weighing(state) ? ['Weigh in each morning', state.weights.length >= 4] : null,
     ['Tick off what you eat', Object.values(state.mealLog || {}).some((d) => Object.keys(d).length)],
     ['Do one easy strength session', Object.values(state.workouts.log || {}).some((l) => l.some((x) => x.kind === 'strength'))],
-    ['Make one habit’s cue specific', state.habits.active.some((a) => a.cue !== habitById(a.id)?.cue)],
+    store.habitTracking(state) ? ['Make one habit’s cue specific', state.habits.active.some((a) => a.cue !== habitById(a.id)?.cue)] : null,
     ['Do your first check-in in 7 days', false],
   ].filter(Boolean);
   const done = steps.filter((s) => s[1]).length;

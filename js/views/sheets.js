@@ -472,7 +472,7 @@ export const sheetActions = {
     closeSheet();
     ctx.undoable(Math.abs(kg - prevTrend) > 8 ? 'Saved — that’s a big jump; double-check the units.' : 'Weigh-in saved', (st) => {
       st.weights = st.weights.filter((w) => w.date !== date).concat({ date, kg: round(kg, 0.01) }).sort((a, b) => (a.date < b.date ? -1 : 1));
-      if (st.habits.active.some((a) => a.id === 'weigh_daily')) st.habits.log[date] = { ...(st.habits.log[date] || {}), weigh_daily: true };
+      if (st.habits.active.some((a) => a.id === 'weigh_daily') && !store.habitHidden(st, 'weigh_daily')) st.habits.log[date] = { ...(st.habits.log[date] || {}), weigh_daily: true };
       return st;
     });
   },

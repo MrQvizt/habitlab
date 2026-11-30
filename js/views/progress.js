@@ -21,6 +21,7 @@ function hub(state, date, hide, weigh) {
   const bodyLevel = w.organs.reduce((a, o) => a + (lv[o.id]?.level || 1), 0);
   const j = journey(state, { today: date, trendKg: store.trendWeight(state) });
   const n = nextStops(j);
+  hide = hide || !weigh; // the journey's weight stops need the scale, and the calorie plan behind its timeline
   const next = hide ? n.time : n.weight || n.time;
   const due = checkinDue(state, date);
   const lastCheck = state.checkins.length ? state.checkins[state.checkins.length - 1].date : null;

@@ -85,9 +85,9 @@ export function isPlanned(state, date = planningDate(state)) {
   return state.flags?.planned === date;
 }
 
-/** The steps of the evening plan. Habits-only mode leaves the food out, as planning always has. */
+/** The steps of the evening plan. Without calorie numbers the food is left out, as planning always has; without habit tracking, the habits. */
 function stepsFor(state) {
-  return store.habitsOnly(state) ? ['today', 'habits', 'move', 'whatif', 'wake'] : ['today', 'habits', 'meals', 'move', 'whatif', 'wake'];
+  return ['today', 'habits', 'meals', 'move', 'whatif', 'wake'].filter((s) => (s !== 'habits' || store.habitTracking(state)) && (s !== 'meals' || !store.habitsOnly(state)));
 }
 
 /**

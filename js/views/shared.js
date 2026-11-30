@@ -114,7 +114,7 @@ export function setMealStatus(st, date, slot, fn) {
   else delete day[slot];
   st.mealLog[date] = day;
   st.intake[date] = computeIntake(st, date);
-  if (Object.keys(day).length && st.habits.active.some((a) => a.id === 'log_meals')) st.habits.log[date] = { ...(st.habits.log[date] || {}), log_meals: true };
+  if (Object.keys(day).length && st.habits.active.some((a) => a.id === 'log_meals') && !store.habitHidden(st, 'log_meals')) st.habits.log[date] = { ...(st.habits.log[date] || {}), log_meals: true };
   return st;
 }
 

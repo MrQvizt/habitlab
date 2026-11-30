@@ -131,6 +131,11 @@ export function swapHabitIn(ctx, id, out, graduate = false) {
 
 export default {
   render(state) {
+    // Habit tracking switched off in About you: nothing is lost, the habits wait here.
+    if (!store.habitTracking(state)) {
+      return `<header class="page-head"><div><h1>Habits</h1></div></header>
+        <div class="card empty-state">${icon('habits')}<strong>Habit tracking is off</strong>Your habits and their history are kept.<div style="margin-top:14px"><a class="btn small" href="#/settings/profile">Switch it on in About you</a></div></div>`;
+    }
     const date = store.today();
     const active = store.visibleHabits(state);
     const activeIds = state.habits.active.map((a) => a.id);

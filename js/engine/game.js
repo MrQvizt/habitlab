@@ -59,7 +59,7 @@ function mealsFor(state, date) {
  * Everything that earned XP on one day.
  * @returns [{key, kind, label, xp, lucky?}]
  */
-export function dayAwards(state, date, { habitsOnly = false, weighing = !habitsOnly } = {}) {
+export function dayAwards(state, date, { habitsOnly = false, weighing = !habitsOnly, habits = true } = {}) {
   const out = [];
   const add = (key, kind, label, xp, luckyOk = false) => {
     out.push({ key, kind, label, xp });
@@ -94,20 +94,21 @@ export function dayAwards(state, date, { habitsOnly = false, weighing = !habitsO
   for (const [ws, seen] of Object.entries(state.wraps || {})) if (seen === date) add(`wrap:${ws}`, 'wrap', 'Body Wrap opened', XP.wrap);
   if (state.wakes?.[date]) add(`wake:${date}`, 'wake', 'Morning intention', XP.wake);
   if (state.planned?.[date]) add(`plan:${date}`, 'plan', 'Planned tomorrow', XP.plan);
-  if (quests(state, date, { habitsOnly, weighing }).every((q) => q.done)) add(`perfect:${date}`, 'perfect', 'Perfect day', XP.perfectDay);
+  if (quests(state, date, { habitsOnly, weighing, habits }).every((q) => q.done)) add(`perfect:${date}`, 'perfect', 'Perfect day', XP.perfectDay);
   return out;
 }
 
 /**
  * Today's quests. Each is a small, achievable target — completing them all is a "perfect day".
  */
-export function quests(state, date, { habitsOnly = false, weighing = !habitsOnly } = {}) {
+export function quests(state, date, { habitsOnly = false, weighing = !habitsOnly, habits = true } = {}) {
   const out = [];
   const meals = mealsFor(state, date);
   const log = state.mealLog?.[date] || {};
   const logged = meals.filter((m) => log[m.slot]).length;
   out.push({ id: 'meals', label: 'Log every meal', progress: logged, total: meals.length || 1, done: meals.length > 0 && logged === meals.length, href: '#/today' });
-  const active = (state.habits?.active || []).filter((a) => !((a.id === 'weigh_daily' && !weighing) || (a.id === 'log_meals' && habitsOnly)));
+  // No habits quest without habit tracking; habits paused with their numbers don't count either.
+  const active = habits ? (state.habits?.active || []).filter((a) => !((a.id === 'weigh_daily' && !weighing) || (a.id === 'log_meals' && habitsOnly))) : [];
   if (active.length) {
     const doneH = active.filter((a) => state.habits.log?.[date]?.[a.id]).length;
     out.push({ id: 'habits', label: active.length === 1 ? 'Do your habit' : `Do your ${active.length} habits`, progress: doneH, total: active.length, done: doneH === active.length, href: '#/habits' });
@@ -226,7 +227,7 @@ function cachedDayAwards(state, date, opts, ctxKey, idx) {
 /**
  * Full rewards summary, derived from state.
  */
-export function summary(state, today, { habitsOnly = false, weighing = !habitsOnly, trendKg = null } = {}) {
+export function summary(state, today, { habitsOnly = false, weighing = !habitsOnly, habits = true, trendKg = null } = {}) {
   const p = state.profile || {};
   const start = p.startDate || today;
   const span = Math.min(800, Math.max(0, daysBetween(start, today)));
@@ -238,10 +239,10 @@ export function summary(state, today, { habitsOnly = false, weighing = !habitsOn
   const habitTicks = {};
   // Settings that change any day's awards (quests use the active habit list and step goal).
   const idx = dayIndexes(state);
-  const ctxKey = JSON.stringify([habitsOnly, weighing, p.age, (state.habits?.active || []).map((a) => a.id)]);
+  const ctxKey = JSON.stringify([habitsOnly, weighing, habits, p.age, (state.habits?.active || []).map((a) => a.id)]);
   for (let i = span; i >= 0; i--) {
     const date = addDays(today, -i);
-    const awards = cachedDayAwards(state, date, { habitsOnly, weighing }, ctxKey, idx);
+    const awards = cachedDayAwards(state, date, { habitsOnly, weighing, habits }, ctxKey, idx);
     if (!awards.length) continue;
     activeDays.add(date);
     const dayXp = awards.reduce((a, x) => a + x.xp, 0);
@@ -298,6 +299,6 @@ export function summary(state, today, { habitsOnly = false, weighing = !habitsOn
     stats,
     badges,
     newBadges: earnedNow.filter((id) => !kept.includes(id)),
-    quests: quests(state, today, { habitsOnly, weighing }),
+    quests: quests(state, today, { habitsOnly, weighing, habits }),
   };
 }

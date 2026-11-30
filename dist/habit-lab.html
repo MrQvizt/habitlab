@@ -5507,7 +5507,7 @@ function mealsFor(state, date) {
  * Everything that earned XP on one day.
  * @returns [{key, kind, label, xp, lucky?}]
  */
-function dayAwards(state, date, { habitsOnly = false, weighing = !habitsOnly } = {}) {
+function dayAwards(state, date, { habitsOnly = false, weighing = !habitsOnly, habits = true } = {}) {
   const out = [];
   const add = (key, kind, label, xp, luckyOk = false) => {
     out.push({ key, kind, label, xp });
@@ -5542,20 +5542,21 @@ function dayAwards(state, date, { habitsOnly = false, weighing = !habitsOnly } =
   for (const [ws, seen] of Object.entries(state.wraps || {})) if (seen === date) add(`wrap:${ws}`, 'wrap', 'Body Wrap opened', XP.wrap);
   if (state.wakes?.[date]) add(`wake:${date}`, 'wake', 'Morning intention', XP.wake);
   if (state.planned?.[date]) add(`plan:${date}`, 'plan', 'Planned tomorrow', XP.plan);
-  if (quests(state, date, { habitsOnly, weighing }).every((q) => q.done)) add(`perfect:${date}`, 'perfect', 'Perfect day', XP.perfectDay);
+  if (quests(state, date, { habitsOnly, weighing, habits }).every((q) => q.done)) add(`perfect:${date}`, 'perfect', 'Perfect day', XP.perfectDay);
   return out;
 }
 
 /**
  * Today's quests. Each is a small, achievable target — completing them all is a "perfect day".
  */
-function quests(state, date, { habitsOnly = false, weighing = !habitsOnly } = {}) {
+function quests(state, date, { habitsOnly = false, weighing = !habitsOnly, habits = true } = {}) {
   const out = [];
   const meals = mealsFor(state, date);
   const log = state.mealLog?.[date] || {};
   const logged = meals.filter((m) => log[m.slot]).length;
   out.push({ id: 'meals', label: 'Log every meal', progress: logged, total: meals.length || 1, done: meals.length > 0 && logged === meals.length, href: '#/today' });
-  const active = (state.habits?.active || []).filter((a) => !((a.id === 'weigh_daily' && !weighing) || (a.id === 'log_meals' && habitsOnly)));
+  // No habits quest without habit tracking; habits paused with their numbers don't count either.
+  const active = habits ? (state.habits?.active || []).filter((a) => !((a.id === 'weigh_daily' && !weighing) || (a.id === 'log_meals' && habitsOnly))) : [];
   if (active.length) {
     const doneH = active.filter((a) => state.habits.log?.[date]?.[a.id]).length;
     out.push({ id: 'habits', label: active.length === 1 ? 'Do your habit' : `Do your ${active.length} habits`, progress: doneH, total: active.length, done: doneH === active.length, href: '#/habits' });
@@ -5674,7 +5675,7 @@ function cachedDayAwards(state, date, opts, ctxKey, idx) {
 /**
  * Full rewards summary, derived from state.
  */
-function summary(state, today, { habitsOnly = false, weighing = !habitsOnly, trendKg = null } = {}) {
+function summary(state, today, { habitsOnly = false, weighing = !habitsOnly, habits = true, trendKg = null } = {}) {
   const p = state.profile || {};
   const start = p.startDate || today;
   const span = Math.min(800, Math.max(0, daysBetween(start, today)));
@@ -5686,10 +5687,10 @@ function summary(state, today, { habitsOnly = false, weighing = !habitsOnly, tre
   const habitTicks = {};
   // Settings that change any day's awards (quests use the active habit list and step goal).
   const idx = dayIndexes(state);
-  const ctxKey = JSON.stringify([habitsOnly, weighing, p.age, (state.habits?.active || []).map((a) => a.id)]);
+  const ctxKey = JSON.stringify([habitsOnly, weighing, habits, p.age, (state.habits?.active || []).map((a) => a.id)]);
   for (let i = span; i >= 0; i--) {
     const date = addDays(today, -i);
-    const awards = cachedDayAwards(state, date, { habitsOnly, weighing }, ctxKey, idx);
+    const awards = cachedDayAwards(state, date, { habitsOnly, weighing, habits }, ctxKey, idx);
     if (!awards.length) continue;
     activeDays.add(date);
     const dayXp = awards.reduce((a, x) => a + x.xp, 0);
@@ -5746,7 +5747,7 @@ function summary(state, today, { habitsOnly = false, weighing = !habitsOnly, tre
     stats,
     badges,
     newBadges: earnedNow.filter((id) => !kept.includes(id)),
-    quests: quests(state, today, { habitsOnly, weighing }),
+    quests: quests(state, today, { habitsOnly, weighing, habits }),
   };
 }
 
@@ -6613,7 +6614,7 @@ function mealsFor(state, date) {
 /**
  * @param state app state
  * @param now Date
- * @param ctx {habitsOnly, weighing (default: not in habits-only mode), schedule(date) → day items, streak, days = 7}
+ * @param ctx {habitsOnly (no calorie numbers), weighing (default: as calorie numbers), habits (habit tracking, default on), schedule(date) → day items, streak, days = 7}
  * @returns [{id, at: Date, title, body, route}] sorted by time, only in the future
  */
 function buildReminders(state, now, ctx = {}) {
@@ -6635,7 +6636,7 @@ function buildReminders(state, now, ctx = {}) {
     const date = addDays(today, i);
     const isToday = i === 0;
     quiet = quietOn(state, date, now);
-    const q = isToday ? quests(state, date, { habitsOnly, weighing }) : null;
+    const q = isToday ? quests(state, date, { habitsOnly, weighing, habits: ctx.habits !== false }) : null;
     const qDone = (id) => !!q?.find((x) => x.id === id)?.done;
     const meals = mealsFor(state, date);
     const log = state.mealLog?.[date] || {};
@@ -6919,10 +6920,12 @@ function sanitize(s) {
         strength: !!a.strength,
       })),
       schedule: Object.fromEntries(Object.entries(p.schedule && typeof p.schedule === 'object' ? p.schedule : {}).filter(([k, v]) => ['wake', 'bed', 'firstMeal', 'lastMeal'].includes(k) && typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v))),
+      // What you track, three switches in About you: habits, weight, calories.
+      // `habitsOnly` is "Count calories" switched off (the name is from when one mode hid calories and weighing together).
       habitsOnly: !!p.habitsOnly,
-      // Weigh-ins, the weight chart and milestones. Always on with calorie numbers (the plan learns from the trend);
-      // without them it is your choice. Saves from before the two were separate hid both together.
-      weighing: !p.habitsOnly || p.weighing === true,
+      // "Weight check". Saves from before it had a switch of its own showed weighing exactly when they showed calories.
+      weighing: typeof p.weighing === 'boolean' ? p.weighing : !p.habitsOnly,
+      habitTracking: p.habitTracking !== false,
       demo: !!p.demo,
     };
   }
@@ -7123,28 +7126,40 @@ function safety(state) {
   return screen({ ...state.profile, weightKg: trendWeight(state) });
 }
 
-/** Habits-only mode hides calorie numbers and uses maintenance-level portions (rule 25). */
+// ---------- What you track: habits, weight, calories — three switches in About you ----------
+
+/**
+ * "Count calories" is off: calorie numbers are hidden and portions stay at maintenance level (rule 25).
+ * A safety block switches it off whatever you chose. (The name is from when one mode, "habits only",
+ * hid calories and weighing together.)
+ */
 function habitsOnly(state) {
   return !!state.profile?.habitsOnly || safety(state).blocked;
 }
 
 /**
- * Weighing: weigh-ins, the weight chart, milestones and everything else that reads the scale.
- * With calorie numbers it is always on. Without them it is your choice ("Weight, no calories" in
- * About you). A safety block (rule 25) switches it off whatever you chose.
+ * "Weight check" is on: weigh-ins, the weight chart, milestones and everything else that reads the scale.
+ * A safety block (rule 25) switches it off whatever you chose.
  */
 function weighing(state) {
   const p = state.profile;
   if (!p) return true;
-  return !safety(state).blocked && (!p.habitsOnly || p.weighing === true);
+  if (safety(state).blocked) return false;
+  return typeof p.weighing === 'boolean' ? p.weighing : !p.habitsOnly;
 }
 
-/** A habit that is paused for now: logging calories without calorie numbers, weighing daily without weighing. */
-function habitHidden(state, id) {
-  return (id === 'log_meals' && habitsOnly(state)) || (id === 'weigh_daily' && !weighing(state));
+/** "Habit tracking" is on: your habits on Today, in the evening plan, the Habits ring and the habits quest. */
+function habitTracking(state) {
+  return state.profile?.habitTracking !== false;
 }
-/** Active habits to show (the paused ones left out). */
+
+/** A habit that is paused for now: any habit without habit tracking, logging calories without calorie numbers, weighing daily without weighing. */
+function habitHidden(state, id) {
+  return !habitTracking(state) || (id === 'log_meals' && habitsOnly(state)) || (id === 'weigh_daily' && !weighing(state));
+}
+/** Active habits to show (the paused ones left out; none at all without habit tracking). */
 function visibleHabits(state) {
+  if (!habitTracking(state)) return [];
   const noKcal = habitsOnly(state);
   const noWeigh = !weighing(state);
   return noKcal || noWeigh ? state.habits.active.filter((a) => !((a.id === 'log_meals' && noKcal) || (a.id === 'weigh_daily' && noWeigh))) : state.habits.active;
@@ -7281,14 +7296,14 @@ function game(state, date = today()) {
   if (!state.profile) return null;
   const hit = gameCache.get(state);
   if (hit && hit.date === date) return hit.value;
-  const value = gameSummaryRaw(state, date, { habitsOnly: habitsOnly(state), weighing: weighing(state), trendKg: trendWeight(state) });
+  const value = gameSummaryRaw(state, date, { habitsOnly: habitsOnly(state), weighing: weighing(state), habits: habitTracking(state), trendKg: trendWeight(state) });
   gameCache.set(state, { date, value });
   return value;
 }
 
 
 
-Object.assign(__m, { VERSION, emptyState, load, save, nativeRestoreCandidate, clearAll, migrate, sanitize, today, trendWeight, safety, habitsOnly, weighing, habitHidden, visibleHabits, calcWeight, targets, setWake, weekKey, weeksSinceStart, ensurePlan, ensureProgress, schedule, dayItems, exportJson, MAX_IMPORT_BYTES, importJson, game, estimateTdee });
+Object.assign(__m, { VERSION, emptyState, load, save, nativeRestoreCandidate, clearAll, migrate, sanitize, today, trendWeight, safety, habitsOnly, weighing, habitTracking, habitHidden, visibleHabits, calcWeight, targets, setWake, weekKey, weeksSinceStart, ensurePlan, ensureProgress, schedule, dayItems, exportJson, MAX_IMPORT_BYTES, importJson, game, estimateTdee });
 },
 /* js/ui/dom.js */ 22: function (__m, __req) {
 // Rendering helpers. Views return HTML strings; every user-provided value goes through esc().
@@ -7542,7 +7557,7 @@ function setMealStatus(st, date, slot, fn) {
   else delete day[slot];
   st.mealLog[date] = day;
   st.intake[date] = computeIntake(st, date);
-  if (Object.keys(day).length && st.habits.active.some((a) => a.id === 'log_meals')) st.habits.log[date] = { ...(st.habits.log[date] || {}), log_meals: true };
+  if (Object.keys(day).length && st.habits.active.some((a) => a.id === 'log_meals') && !store.habitHidden(st, 'log_meals')) st.habits.log[date] = { ...(st.habits.log[date] || {}), log_meals: true };
   return st;
 }
 
@@ -7842,7 +7857,7 @@ __m.default = {
     const today = store.today();
     const p = state.profile;
     const u = p.units === 'imperial' ? 'imperial' : 'metric';
-    const hide = store.habitsOnly(state);
+    const hide = store.habitsOnly(state) || !store.weighing(state); // weight numbers need the scale, and the calorie plan behind the timeline
     const j = journey(state, { today, trendKg: store.trendWeight(state) });
     const stops = hide ? j.stops.filter((s) => s.kind === 'time') : j.stops;
     if (hide) {
@@ -8224,7 +8239,7 @@ function finish(ctx) {
   const p = profileFromDraft();
   const s = screen(p);
   const habitsOnly = s.blocked || (draft.edFlags || []).length > 0; // no calorie numbers and no weighing
-  const profile = { ...p, startDate: today, startWeightKg: p.weightKg, habitsOnly, weighing: !habitsOnly, edFlags: draft.edFlags || [] };
+  const profile = { ...p, startDate: today, startWeightKg: p.weightKg, habitsOnly, weighing: !habitsOnly, habitTracking: true, edFlags: draft.edFlags || [] };
   const state = emptyState();
   state.profile = profile;
   state.prefs = {
@@ -9396,7 +9411,7 @@ __m.default = {
         const warmup = routineStatus('warm');
         const cooldown = routineStatus('cool');
         st.workouts.log[date] = [...(st.workouts.log[date] || []), { kind: 'strength', variant, ratings: { ...ratings }, minutes, ...(setsN ? { sets: setsN } : {}), ...(warmup ? { warmup } : {}), ...(cooldown ? { cooldown } : {}) }];
-        if (st.habits.active.some((a) => a.id === 'strength_sessions')) st.habits.log[date] = { ...(st.habits.log[date] || {}), strength_sessions: true };
+        if (st.habits.active.some((a) => a.id === 'strength_sessions') && !store.habitHidden(st, 'strength_sessions')) st.habits.log[date] = { ...(st.habits.log[date] || {}), strength_sessions: true };
         return st;
       }, { render: false });
       const after = store.game(ctx.state);
@@ -10414,7 +10429,7 @@ const sheetActions = {
     closeSheet();
     ctx.undoable(Math.abs(kg - prevTrend) > 8 ? 'Saved — that’s a big jump; double-check the units.' : 'Weigh-in saved', (st) => {
       st.weights = st.weights.filter((w) => w.date !== date).concat({ date, kg: round(kg, 0.01) }).sort((a, b) => (a.date < b.date ? -1 : 1));
-      if (st.habits.active.some((a) => a.id === 'weigh_daily')) st.habits.log[date] = { ...(st.habits.log[date] || {}), weigh_daily: true };
+      if (st.habits.active.some((a) => a.id === 'weigh_daily') && !store.habitHidden(st, 'weigh_daily')) st.habits.log[date] = { ...(st.habits.log[date] || {}), weigh_daily: true };
       return st;
     });
   },
@@ -10558,7 +10573,8 @@ function planDay(profile, { meals = [], habits = [], weigh = false }) {
 Object.assign(__m, { cueTime, PARTS, partOf, planDay });
 },
 /* js/views/dayrings.js */ 38: function (__m, __req) {
-// Today's three rings: Eat (meals logged), Move (planned sessions and activities), Habits (today's habits).
+// Today's rings: Eat (meals logged), Move (planned sessions and activities), Habits (today's habits).
+// Without habit tracking there are two: Eat and Move.
 // Closing a ring is the small, visible daily win; closing all three is a perfect day.
 const store = __req(21);
 const { mealsFor } = __req(23);
@@ -10596,14 +10612,14 @@ function dayRings(state, date = store.today()) {
   const full = habits.filter((a) => levelIndex(a.id, hlog[a.id]) === habitLevels(a.id).length - 1).length;
   const hab = { pct: habits.length ? hsum / habits.length : 0, text: habits.length ? `${full}/${habits.length} done` : 'Pick one' };
 
-  const rings = { eat, move, habits: hab };
+  const rings = store.habitTracking(state) ? { eat, move, habits: hab } : { eat, move };
   for (const r of Object.values(rings)) r.closed = r.pct >= 0.999;
   return rings;
 }
 
-/** Concentric rings SVG (outer → inner: eat, move, habits). */
+/** Concentric rings SVG (outer → inner: eat, move, habits — the ones this day has). */
 function ringsSvg(rings, size = 132) {
-  const keys = ['eat', 'move', 'habits'];
+  const keys = ['eat', 'move', 'habits'].filter((k) => rings[k]);
   const sw = 13;
   const gap = 3;
   const c = size / 2;
@@ -12972,6 +12988,11 @@ function swapHabitIn(ctx, id, out, graduate = false) {
 
 __m.default = {
   render(state) {
+    // Habit tracking switched off in About you: nothing is lost, the habits wait here.
+    if (!store.habitTracking(state)) {
+      return `<header class="page-head"><div><h1>Habits</h1></div></header>
+        <div class="card empty-state">${icon('habits')}<strong>Habit tracking is off</strong>Your habits and their history are kept.<div style="margin-top:14px"><a class="btn small" href="#/settings/profile">Switch it on in About you</a></div></div>`;
+    }
     const date = store.today();
     const active = store.visibleHabits(state);
     const activeIds = state.habits.active.map((a) => a.id);
@@ -13211,9 +13232,9 @@ function isPlanned(state, date = planningDate(state)) {
   return state.flags?.planned === date;
 }
 
-/** The steps of the evening plan. Habits-only mode leaves the food out, as planning always has. */
+/** The steps of the evening plan. Without calorie numbers the food is left out, as planning always has; without habit tracking, the habits. */
 function stepsFor(state) {
-  return store.habitsOnly(state) ? ['today', 'habits', 'move', 'whatif', 'wake'] : ['today', 'habits', 'meals', 'move', 'whatif', 'wake'];
+  return ['today', 'habits', 'meals', 'move', 'whatif', 'wake'].filter((s) => (s !== 'habits' || store.habitTracking(state)) && (s !== 'meals' || !store.habitsOnly(state)));
 }
 
 /**
@@ -14318,7 +14339,7 @@ function journeyCard(state, date) {
   const p = state.profile;
   if (p.phase === 'maintain') return '';
   const u = p.units === 'imperial' ? 'imperial' : 'metric';
-  const hide = store.habitsOnly(state);
+  const hide = store.habitsOnly(state) || !store.weighing(state); // weight stops need the scale, and the calorie plan behind the timeline
   const j = journey(state, { today: date, trendKg: store.trendWeight(state) });
   const just = recentTimeStop(j, date);
   const n = nextStops(j);
@@ -14370,12 +14391,13 @@ function hero(state, date) {
   const g = store.game(state);
   const r = dayRings(state, date);
   const closed = Object.values(r).filter((x) => x.closed).length;
-  const title = closed === 3 ? 'All rings closed!' : closed === 0 ? 'Close your three rings' : `${3 - closed} ring${3 - closed > 1 ? 's' : ''} to go`;
-  const sub = closed === 3 ? 'A perfect day. This is what consistency looks like.' : 'Tick things off as your day happens.';
+  const n = Object.keys(r).length; // three rings, or two without habit tracking
+  const title = closed === n ? 'All rings closed!' : closed === 0 ? `Close your ${n === 3 ? 'three' : 'two'} rings` : `${n - closed} ring${n - closed > 1 ? 's' : ''} to go`;
+  const sub = closed === n ? 'A perfect day. This is what consistency looks like.' : 'Tick things off as your day happens.';
   const leg = Object.entries(r).map(([k, x]) => `<li class="ring-leg ${x.closed ? 'closed' : ''}"><span class="rdot" style="background:${RING_META[k].color}"></span><span class="rl">${RING_META[k].label}</span><span class="rv">${x.closed ? '✓ ' : ''}${esc(x.text)}</span></li>`).join('');
-  return `<section class="hero-today rings-hero ${closed === 3 ? 'perfect' : ''}" aria-label="Today's rings: ${Object.entries(r).map(([k, x]) => `${RING_META[k].label} ${Math.round(x.pct * 100)}%`).join(', ')}">
+  return `<section class="hero-today rings-hero ${closed === n ? 'perfect' : ''}" aria-label="Today's rings: ${Object.entries(r).map(([k, x]) => `${RING_META[k].label} ${Math.round(x.pct * 100)}%`).join(', ')}">
     <div class="hero-top">
-      <a class="rings-wrap" href="#/rewards" aria-label="Rewards and quests">${ringsSvg(r)}<span class="rings-center">${closed}<small>/3</small></span></a>
+      <a class="rings-wrap" href="#/rewards" aria-label="Rewards and quests">${ringsSvg(r)}<span class="rings-center">${closed}<small>/${n}</small></span></a>
       <div class="hero-meta"><h2>${title}</h2><p class="hero-sub">${sub}</p><ul class="ring-legend">${leg}</ul></div>
     </div>
     <div class="hero-pills">
@@ -14533,7 +14555,7 @@ function yourDay(state, date) {
     .filter((h) => /^<li class="k-(meal|weigh|habit|move|event)\b/.test(h) && /class="check|href="#\/move\/session/.test(h));
   const total = tickable.length;
   const doneCount = tickable.filter((h) => /^<li class="k-\w+ is-done/.test(h)).length;
-  const noHabit = active.length ? '' : `<li class="tl-empty"><a class="lrow" href="#/habits" style="text-decoration:none"><span class="slot-ico" style="background:var(--accent-soft);color:var(--accent)">${icon('habits')}</span><span class="body"><span class="title">Pick one small habit</span><span class="sub">It slots into your day at the moment you choose</span></span><span class="trail">${icon('chevron')}</span></a></li>`;
+  const noHabit = active.length || !store.habitTracking(state) ? '' : `<li class="tl-empty"><a class="lrow" href="#/habits" style="text-decoration:none"><span class="slot-ico" style="background:var(--accent-soft);color:var(--accent)">${icon('habits')}</span><span class="body"><span class="title">Pick one small habit</span><span class="sub">It slots into your day at the moment you choose</span></span><span class="trail">${icon('chevron')}</span></a></li>`;
   return `<div class="section-head"><h2>Your day</h2><span class="day-count">${doneCount} of ${total} done</span></div>
     <div class="card tight day-card">${kcalSummary(state, date)}
       <ul class="rows timeline-list">${parts.join('')}${noHabit}
@@ -14549,7 +14571,7 @@ function firstWeek(state, date) {
     store.weighing(state) ? ['Weigh in each morning', state.weights.length >= 4] : null,
     ['Tick off what you eat', Object.values(state.mealLog || {}).some((d) => Object.keys(d).length)],
     ['Do one easy strength session', Object.values(state.workouts.log || {}).some((l) => l.some((x) => x.kind === 'strength'))],
-    ['Make one habit’s cue specific', state.habits.active.some((a) => a.cue !== habitById(a.id)?.cue)],
+    store.habitTracking(state) ? ['Make one habit’s cue specific', state.habits.active.some((a) => a.cue !== habitById(a.id)?.cue)] : null,
     ['Do your first check-in in 7 days', false],
   ].filter(Boolean);
   const done = steps.filter((s) => s[1]).length;
@@ -14896,6 +14918,7 @@ function hub(state, date, hide, weigh) {
   const bodyLevel = w.organs.reduce((a, o) => a + (lv[o.id]?.level || 1), 0);
   const j = journey(state, { today: date, trendKg: store.trendWeight(state) });
   const n = nextStops(j);
+  hide = hide || !weigh; // the journey's weight stops need the scale, and the calorie plan behind its timeline
   const next = hide ? n.time : n.weight || n.time;
   const due = checkinDue(state, date);
   const lastCheck = state.checkins.length ? state.checkins[state.checkins.length - 1].date : null;
@@ -15424,7 +15447,7 @@ function results(state) {
   const groups = new Set();
   const recHtml = result.recs.map((r) => {
     const actionable = !['info'].includes(r.type) && !(r.type === 'habit');
-    const habitBtn = r.type === 'habit' && r.habit && !state.habits.active.some((a) => a.id === r.habit) && state.habits.active.length < MAX_ACTIVE
+    const habitBtn = r.type === 'habit' && r.habit && store.habitTracking(state) && !state.habits.active.some((a) => a.id === r.habit) && state.habits.active.length < MAX_ACTIVE
       ? `<div style="margin-top:8px"><button type="button" class="btn small" data-action="addHabit" data-id="${r.habit}">${icon('plus')}Add habit: ${esc(habitById(r.habit).title)}</button></div>` : '';
     if (r.group) {
       const first = !groups.has(r.group);
@@ -15479,7 +15502,8 @@ __m.default = {
         edFlags: ['binge', 'compensate', 'worth'].filter((k) => data['ed_' + k] === 'yes'),
         edScreened: !!data.edScreened,
       };
-      review = { answers, result: weeklyReview(s, answers, date, { habitsOnly: store.habitsOnly(s) }) };
+      // Plan changes are worked out from calories and the weight trend together: without either, the review keeps to habits and wellbeing.
+      review = { answers, result: weeklyReview(s, answers, date, { habitsOnly: store.habitsOnly(s) || !store.weighing(s) }) };
       ctx.rerender();
       window.scrollTo(0, 0);
     },
@@ -16423,7 +16447,7 @@ function listen() {
 
 /**
  * Replace all scheduled reminders with a fresh set built from the current state.
- * @param ctx passed through to buildReminders ({habitsOnly, weighing, schedule, streak})
+ * @param ctx passed through to buildReminders ({habitsOnly, weighing, habits, schedule, streak})
  */
 async function sync(state, ctx) {
   const list = buildReminders(state, new Date(), ctx);
@@ -16559,10 +16583,9 @@ function remindersHtml(state) {
     ${reminderStatus ? `<p class="muted" style="font-size:var(--text-sm)" role="status">${esc(reminderStatus)}</p>` : ''}`;
 }
 
-/** One of the three "Numbers" choices in About you: everything, weight without calories, or habits only. */
-function numberOption(p, value, title, sub) {
-  const now = !p.habitsOnly ? 'all' : p.weighing ? 'weight' : 'none';
-  return `<label class="option"><input type="radio" name="numbers" value="${value}" ${now === value ? 'checked' : ''}><div><strong>${title}</strong><small class="muted">${sub}</small></div></label>`;
+/** One of the "What you track" switches in About you: habits, weight, calories. */
+function trackOption(name, on, title, sub) {
+  return `<label class="option"><input type="checkbox" name="${name}" value="1" ${on ? 'checked' : ''}><div><strong>${title}</strong><small class="muted">${sub}</small></div></label>`;
 }
 
 __m.default = {
@@ -16611,10 +16634,14 @@ __m.default = {
           <fieldset><legend>Sex (for the energy equation)</legend>${chips('sex', { female: 'Female', male: 'Male' }, p.sex, { multi: false })}</fieldset>
         </div>
         <fieldset><legend>Health</legend>${chips('medical', { pregnant: 'Pregnant / breastfeeding', eating_disorder: 'Eating disorder (current/past)', diabetes_meds: 'Insulin / sulfonylureas', heart: 'Heart condition', kidney: 'Kidney disease', glp1: 'Weight-loss medicine' }, p.medical || [])}</fieldset>
-        <fieldset><legend>Numbers <span class="hint">Choose which numbers the app shows.</span></legend>
-          ${store.safety(state).blocked
-            ? `<div class="notice info" style="margin-bottom:0">${icon('info')}<div>The app is in habits-only mode, with no calorie numbers and no weighing, because of your age, your BMI or a health answer above.</div></div>`
-            : `<div class="options">${numberOption(p, 'all', 'Calories and weight', 'Calorie targets and counts, weigh-ins and your weight chart.')}${numberOption(p, 'weight', 'Weight, no calories', 'Weigh-ins and your weight chart. Calorie numbers stay hidden.')}${numberOption(p, 'none', 'Habits only', 'No calorie numbers and no weighing: regular meals, movement and wellbeing.')}</div>`}
+        <fieldset><legend>What you track <span class="hint">Switch on what helps you.</span></legend>
+          <div class="options">
+            ${trackOption('trackHabits', store.habitTracking(state), 'Habit tracking', 'Your habits on Today, in your evening plan and in your rings.')}
+            ${store.safety(state).blocked
+              ? `<div class="notice info" style="margin-bottom:0">${icon('info')}<div>Weight check and Count calories are off because of your age, your BMI or a health answer above.</div></div>`
+              : `${trackOption('trackWeight', store.weighing(state), 'Weight check', 'Weigh-ins, your weight chart and milestones.')}
+            ${trackOption('trackCalories', !store.habitsOnly(state), 'Count calories', 'Calorie targets and counts on your meals.')}<input type="hidden" name="trackNumbers" value="1">`}
+          </div>
         </fieldset>
         <div class="action-bar"><span></span><button class="btn primary">Save</button></div>
       </form>
@@ -16785,10 +16812,11 @@ __m.default = {
         }
         p.sex = data.sex || p.sex;
         p.medical = data.medical || [];
-        // Which numbers the app shows (absent while a safety block decides it: your own choice is kept for later).
-        if (data.numbers) {
-          p.habitsOnly = data.numbers !== 'all';
-          p.weighing = data.numbers !== 'none';
+        // What you track. (The weight and calorie switches are not shown while a safety block decides them: your own choice is kept for later.)
+        p.habitTracking = !!data.trackHabits;
+        if (data.trackNumbers) {
+          p.weighing = !!data.trackWeight;
+          p.habitsOnly = !data.trackCalories;
         }
         return st;
       });
@@ -17999,10 +18027,10 @@ __m.default = {
         <a href="#/rewards"><b>${g?.streak ?? 0}</b><span>Day streak</span></a>
         <a href="#/journey"><b>${days}</b><span>Days in</span></a>
       </div>
-      <h2 class="you-h">Habits</h2>
+      ${store.habitTracking(state) ? `<h2 class="you-h">Habits</h2>
       <ul class="you-list">
         <li><a class="you-row" href="#/habits"><span class="you-ico" aria-hidden="true">${icon('habits')}</span><span class="grow"><strong>Your habits</strong><small>${habits.length ? `${habits.length} active · ${esc(habits[0].title)}${habits.length > 1 ? ` +${habits.length - 1}` : ''}` : 'Pick up to 3 to build'}</small></span>${icon('chevron')}</a></li>
-      </ul>
+      </ul>` : ''}
       <h2 class="you-h">Your day</h2>
       <ul class="you-list">
         ${row('#/settings/alarms', 'alarm', 'Alarms & wake-up', alarmsSummary(state))}
@@ -18060,7 +18088,7 @@ function quickLogHtml(state) {
       ${tile('🍽️', 'Food', 'data-action="openExtra"')}
       ${store.weighing(state) ? tile('⚖️', 'Weight', 'data-action="openWeigh"') : ''}
       ${tile('🏃', 'Activity', 'data-action="quickActivity"')}
-      ${tile('✅', 'Habits', 'data-action="quickHabits"')}
+      ${store.habitTracking(state) ? tile('✅', 'Habits', 'data-action="quickHabits"') : ''}
       ${tile('🌊', 'Craving', 'data-action="quickGo" data-href="#/sos"')}
       ${tile('📅', 'Add to calendar', `data-action="calAdd" data-date="${today}"`)}
       ${tile('🌙', 'Plan tomorrow', 'data-action="quickGo" data-href="#/plan"')}
@@ -18417,7 +18445,7 @@ function celebrate(before, after, prefs, prevState, nextState) {
     const all = allClosed(nextState);
     confetti(all ? 1.4 : 0.6);
     if (prefs.haptics) buzz(all ? [12, 40, 12, 40, 20] : [10, 30, 10]);
-    ringBanner(all ? 'All three rings closed — perfect day!' : `${rings.map((r) => RING_WORD[r]).join(' + ')} ring closed!`, all ? 'var(--ring-move)' : `var(--ring-${rings[0]})`);
+    ringBanner(all ? `${store.habitTracking(nextState) ? 'All three' : 'Both'} rings closed — perfect day!` : `${rings.map((r) => RING_WORD[r]).join(' + ')} ring closed!`, all ? 'var(--ring-move)' : `var(--ring-${rings[0]})`);
   }
   if (gained <= 0) {
     if (rings.length && prefs.sound) chime('quest');
@@ -18477,7 +18505,7 @@ function navHtml(active, kind) {
     : `<a href="#/${id}" class="${kind === 'side' ? 'nav ' : ''}${active === id ? 'active' : ''}" ${active === id ? 'aria-current="page"' : ''}>${icon(ic)}<span>${label}</span></a>`)).join('');
   if (kind === 'side') {
     const extra = [['journey', 'Journey', 'flag'], ['body', 'Your body', 'today'], ['habits', 'Habits', 'habits'], ['checkin', 'Weekly check-in', 'calendar'], ['learn', 'The evidence', 'learn'], ['settings', 'Settings', 'settings']];
-    return `<a class="brand" href="#/today"><span class="logo">HL</span>Habit Lab</a>${links}<div class="sep"></div>${extra.map(([id, label, ic]) => `<a href="#/${id}" class="nav ${active === id ? 'active' : ''}" ${active === id ? 'aria-current="page"' : ''}>${icon(ic)}<span>${label}</span></a>`).join('')}<div class="spacer"></div>`;
+    return `<a class="brand" href="#/today"><span class="logo">HL</span>Habit Lab</a>${links}<div class="sep"></div>${extra.filter(([id]) => id !== 'habits' || store.habitTracking(state)).map(([id, label, ic]) => `<a href="#/${id}" class="nav ${active === id ? 'active' : ''}" ${active === id ? 'aria-current="page"' : ''}>${icon(ic)}<span>${label}</span></a>`).join('')}<div class="spacer"></div>`;
   }
   return links;
 }
@@ -18682,6 +18710,7 @@ function syncReminders() {
   return notify.sync(state, {
     habitsOnly: store.habitsOnly(state),
     weighing: store.weighing(state),
+    habits: store.habitTracking(state),
     streak: g?.streak || 0,
     schedule: (date) => store.dayItems(state, date),
   });

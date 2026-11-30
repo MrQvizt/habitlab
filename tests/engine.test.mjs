@@ -354,6 +354,9 @@ test('rewards and body rings follow weighing, not calorie numbers', async () => 
   const w = kinds({ habitsOnly: true, weighing: true });
   assert.ok(w.some((k) => k.startsWith('weigh:')) && w.some((k) => k.includes('weigh_daily')) && !w.some((k) => k.includes('log_meals')));
   assert.ok(questIds({ habitsOnly: true, weighing: true }).includes('weigh'));
+  // Without habit tracking there is no habits quest (the other quests stay)
+  assert.ok(questIds({}).includes('habits'));
+  assert.deepEqual(questIds({ habits: false }), ['meals', 'move', 'weigh']);
 
   // The week's body summary counts the weight lost only when you weigh
   const ws = weekStart(today);

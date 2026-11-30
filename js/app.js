@@ -212,7 +212,7 @@ function celebrate(before, after, prefs, prevState, nextState) {
     const all = allClosed(nextState);
     confetti(all ? 1.4 : 0.6);
     if (prefs.haptics) buzz(all ? [12, 40, 12, 40, 20] : [10, 30, 10]);
-    ringBanner(all ? 'All three rings closed — perfect day!' : `${rings.map((r) => RING_WORD[r]).join(' + ')} ring closed!`, all ? 'var(--ring-move)' : `var(--ring-${rings[0]})`);
+    ringBanner(all ? `${store.habitTracking(nextState) ? 'All three' : 'Both'} rings closed — perfect day!` : `${rings.map((r) => RING_WORD[r]).join(' + ')} ring closed!`, all ? 'var(--ring-move)' : `var(--ring-${rings[0]})`);
   }
   if (gained <= 0) {
     if (rings.length && prefs.sound) chime('quest');
@@ -272,7 +272,7 @@ function navHtml(active, kind) {
     : `<a href="#/${id}" class="${kind === 'side' ? 'nav ' : ''}${active === id ? 'active' : ''}" ${active === id ? 'aria-current="page"' : ''}>${icon(ic)}<span>${label}</span></a>`)).join('');
   if (kind === 'side') {
     const extra = [['journey', 'Journey', 'flag'], ['body', 'Your body', 'today'], ['habits', 'Habits', 'habits'], ['checkin', 'Weekly check-in', 'calendar'], ['learn', 'The evidence', 'learn'], ['settings', 'Settings', 'settings']];
-    return `<a class="brand" href="#/today"><span class="logo">HL</span>Habit Lab</a>${links}<div class="sep"></div>${extra.map(([id, label, ic]) => `<a href="#/${id}" class="nav ${active === id ? 'active' : ''}" ${active === id ? 'aria-current="page"' : ''}>${icon(ic)}<span>${label}</span></a>`).join('')}<div class="spacer"></div>`;
+    return `<a class="brand" href="#/today"><span class="logo">HL</span>Habit Lab</a>${links}<div class="sep"></div>${extra.filter(([id]) => id !== 'habits' || store.habitTracking(state)).map(([id, label, ic]) => `<a href="#/${id}" class="nav ${active === id ? 'active' : ''}" ${active === id ? 'aria-current="page"' : ''}>${icon(ic)}<span>${label}</span></a>`).join('')}<div class="spacer"></div>`;
   }
   return links;
 }
@@ -477,6 +477,7 @@ export function syncReminders() {
   return notify.sync(state, {
     habitsOnly: store.habitsOnly(state),
     weighing: store.weighing(state),
+    habits: store.habitTracking(state),
     streak: g?.streak || 0,
     schedule: (date) => store.dayItems(state, date),
   });

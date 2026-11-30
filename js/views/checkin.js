@@ -56,7 +56,7 @@ function results(state) {
   const groups = new Set();
   const recHtml = result.recs.map((r) => {
     const actionable = !['info'].includes(r.type) && !(r.type === 'habit');
-    const habitBtn = r.type === 'habit' && r.habit && !state.habits.active.some((a) => a.id === r.habit) && state.habits.active.length < MAX_ACTIVE
+    const habitBtn = r.type === 'habit' && r.habit && store.habitTracking(state) && !state.habits.active.some((a) => a.id === r.habit) && state.habits.active.length < MAX_ACTIVE
       ? `<div style="margin-top:8px"><button type="button" class="btn small" data-action="addHabit" data-id="${r.habit}">${icon('plus')}Add habit: ${esc(habitById(r.habit).title)}</button></div>` : '';
     if (r.group) {
       const first = !groups.has(r.group);
@@ -111,7 +111,8 @@ export default {
         edFlags: ['binge', 'compensate', 'worth'].filter((k) => data['ed_' + k] === 'yes'),
         edScreened: !!data.edScreened,
       };
-      review = { answers, result: weeklyReview(s, answers, date, { habitsOnly: store.habitsOnly(s) }) };
+      // Plan changes are worked out from calories and the weight trend together: without either, the review keeps to habits and wellbeing.
+      review = { answers, result: weeklyReview(s, answers, date, { habitsOnly: store.habitsOnly(s) || !store.weighing(s) }) };
       ctx.rerender();
       window.scrollTo(0, 0);
     },

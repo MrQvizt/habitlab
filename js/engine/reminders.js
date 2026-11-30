@@ -77,7 +77,7 @@ function mealsFor(state, date) {
 /**
  * @param state app state
  * @param now Date
- * @param ctx {habitsOnly, weighing (default: not in habits-only mode), schedule(date) → day items, streak, days = 7}
+ * @param ctx {habitsOnly (no calorie numbers), weighing (default: as calorie numbers), habits (habit tracking, default on), schedule(date) → day items, streak, days = 7}
  * @returns [{id, at: Date, title, body, route}] sorted by time, only in the future
  */
 export function buildReminders(state, now, ctx = {}) {
@@ -99,7 +99,7 @@ export function buildReminders(state, now, ctx = {}) {
     const date = addDays(today, i);
     const isToday = i === 0;
     quiet = quietOn(state, date, now);
-    const q = isToday ? quests(state, date, { habitsOnly, weighing }) : null;
+    const q = isToday ? quests(state, date, { habitsOnly, weighing, habits: ctx.habits !== false }) : null;
     const qDone = (id) => !!q?.find((x) => x.id === id)?.done;
     const meals = mealsFor(state, date);
     const log = state.mealLog?.[date] || {};

@@ -258,17 +258,22 @@ const shots = process.argv[3] || null;
   const ho = await page.evaluate(() => JSON.parse(localStorage.getItem('habitlab.v1')).profile.habitsOnly);
   if (ho) errors.push('saving profile turned on habits-only mode');
 
-  // Numbers, three ways: calories and weight / weight without calories / habits only
+  // What you track: three separate switches in About you — Habit tracking, Weight check, Count calories
   {
-    const choose = async (v) => {
+    const NAMES = { habits: 'trackHabits', weight: 'trackWeight', calories: 'trackCalories' };
+    const choose = async (on) => {
       await page.goto(base + '#/settings/profile');
-      await page.click(`form[data-form=profile] label.option:has(input[name=numbers][value=${v}])`); // the card itself, as a thumb would
-      if (!(await page.isChecked(`form[data-form=profile] input[name=numbers][value=${v}]`))) errors.push(`numbers: tapping "${v}" did not select it`);
+      await page.waitForSelector('form[data-form=profile] input[name=trackHabits]');
+      for (const [k, name] of Object.entries(NAMES)) {
+        const box = `form[data-form=profile] input[name=${name}]`;
+        if ((await page.isChecked(box)) !== on[k]) await page.click(`form[data-form=profile] label.option:has(input[name=${name}])`); // the card itself, as a thumb would
+        if ((await page.isChecked(box)) !== on[k]) errors.push(`tracking: tapping "${k}" did not switch it`);
+      }
       await page.click('form[data-form=profile] button.primary');
       await page.waitForTimeout(250);
     };
     const look = async () => {
-      const prof = await page.evaluate(() => { const p = JSON.parse(localStorage.getItem('habitlab.v1')).profile; return { habitsOnly: p.habitsOnly, weighing: p.weighing }; });
+      const prof = await page.evaluate(() => { const p = JSON.parse(localStorage.getItem('habitlab.v1')).profile; return { habitTracking: p.habitTracking, weighing: p.weighing, habitsOnly: p.habitsOnly }; });
       await page.goto(base + '#/progress');
       await page.waitForTimeout(300);
       const hero = await page.locator('main .w-hero').count();
@@ -276,32 +281,59 @@ const shots = process.argv[3] || null;
       await page.goto(base + '#/meals');
       await page.waitForTimeout(300);
       const kcal = /\bkcal\b/.test(await page.innerText('main')) ? 1 : 0;
+      await page.goto(base + '#/you');
+      await page.waitForTimeout(200);
+      const youHabits = await page.locator('main a.you-row[href="#/habits"]').count();
+      await page.goto(base + '#/plan');
+      await page.waitForSelector('.pm-step');
+      const planHabits = await page.locator('.pm-step[href="#/plan/habits"]').count();
+      const planMeals = await page.locator('.pm-step[href="#/plan/meals"]').count();
       await page.goto(base + '#/today');
       await page.waitForSelector('.bottomnav .tab-log');
+      const rings = await page.locator('main .ring-leg').count();
+      const habitRows = await page.locator('main .tg-day [data-action=habitCheck]').count();
       await page.click('.bottomnav .tab-log');
       await page.waitForSelector('.sheet.open .ql-tile');
-      const tile = await page.locator('.sheet .ql-tile[data-action=openWeigh]').count();
+      const weightTile = await page.locator('.sheet .ql-tile[data-action=openWeigh]').count();
+      const habitsTile = await page.locator('.sheet .ql-tile[data-action=quickHabits]').count();
       await page.keyboard.press('Escape');
       await page.waitForTimeout(350);
-      return { ...prof, hero, weighIns, kcal, tile };
+      return { ...prof, hero, weighIns, kcal, youHabits, planHabits, planMeals, rings, habitRows: habitRows ? 1 : 0, weightTile, habitsTile };
     };
-    const want = (label, got, exp) => { for (const [k, v] of Object.entries(exp)) if (got[k] !== v) errors.push(`numbers "${label}": ${k} is ${got[k]}, expected ${v}`); };
-    const before = await look();
-    want('calories and weight', before, { habitsOnly: false, weighing: true, hero: 1, weighIns: 1, tile: 1 });
-    if (!before.kcal) errors.push('numbers "calories and weight": no calorie numbers on the meal plan');
-    await choose('weight');
-    want('weight, no calories', await look(), { habitsOnly: true, weighing: true, hero: 1, weighIns: 1, kcal: 0, tile: 1 });
+    const want = (label, got, exp) => { for (const [k, v] of Object.entries(exp)) if (got[k] !== v) errors.push(`tracking "${label}": ${k} is ${got[k]}, expected ${v}`); };
+    const ALL = { habitTracking: true, weighing: true, habitsOnly: false, hero: 1, weighIns: 1, kcal: 1, youHabits: 1, planHabits: 1, planMeals: 1, rings: 3, habitRows: 1, weightTile: 1, habitsTile: 1 };
+    want('everything on', await look(), ALL);
+    // the order on the page: habits, weight, calories
+    await page.goto(base + '#/settings/profile');
+    await page.waitForSelector('form[data-form=profile] input[name=trackHabits]');
+    const order = await page.$$eval('form[data-form=profile] label.option input[name^=track]', (els) => els.map((e) => e.name).join(','));
+    if (order !== 'trackHabits,trackWeight,trackCalories') errors.push('tracking: the switches are in the wrong order: ' + order);
+
+    await choose({ habits: true, weight: true, calories: false });
+    want('weight check, no calories', await look(), { ...ALL, habitsOnly: true, kcal: 0, planMeals: 0 });
     // …and a weigh-in from the weight card still works with calorie numbers hidden
     await page.goto(base + '#/progress');
     await page.click('main .w-hero .w-weigh');
-    await page.waitForSelector('.sheet.open form[data-form=sheetWeigh], .sheet.open form');
-    if (await page.locator('.sheet.open :text("kcal")').count()) errors.push('numbers "weight, no calories": the weigh-in sheet mentions calories');
+    await page.waitForSelector('.sheet.open form[data-form=sheetWeigh]');
+    if (/\bkcal\b/.test(await page.innerText('.sheet.open'))) errors.push('tracking "weight check, no calories": the weigh-in sheet mentions calories');
     await page.keyboard.press('Escape');
     await page.waitForTimeout(350);
-    await choose('none');
-    want('habits only', await look(), { habitsOnly: true, weighing: false, hero: 0, weighIns: 0, kcal: 0, tile: 0 });
-    await choose('all');
-    want('back to calories and weight', await look(), { habitsOnly: false, weighing: true, hero: 1, tile: 1 });
+
+    await choose({ habits: true, weight: false, calories: true });
+    want('calories, no weight check', await look(), { ...ALL, weighing: false, hero: 0, weighIns: 0, weightTile: 0 });
+
+    await choose({ habits: true, weight: false, calories: false });
+    want('habits only', await look(), { ...ALL, weighing: false, habitsOnly: true, hero: 0, weighIns: 0, kcal: 0, planMeals: 0, weightTile: 0 });
+
+    await choose({ habits: false, weight: true, calories: true });
+    want('no habit tracking', await look(), { ...ALL, habitTracking: false, youHabits: 0, planHabits: 0, rings: 2, habitRows: 0, habitsTile: 0 });
+    await page.goto(base + '#/habits');
+    await page.waitForSelector('main :text("Habit tracking is off")');
+    const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('habitlab.v1')).habits.active.length);
+    if (!kept) errors.push('tracking: switching habit tracking off dropped the habits');
+
+    await choose({ habits: true, weight: true, calories: true });
+    want('everything back on', await look(), ALL);
   }
 
   // Strength session
