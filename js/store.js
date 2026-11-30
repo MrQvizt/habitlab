@@ -186,7 +186,12 @@ export function sanitize(s) {
         strength: !!a.strength,
       })),
       schedule: Object.fromEntries(Object.entries(p.schedule && typeof p.schedule === 'object' ? p.schedule : {}).filter(([k, v]) => ['wake', 'bed', 'firstMeal', 'lastMeal'].includes(k) && typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v))),
+      // What you track, three switches in About you: habits, weight, calories.
+      // `habitsOnly` is "Count calories" switched off (the name is from when one mode hid calories and weighing together).
       habitsOnly: !!p.habitsOnly,
+      // "Weight check". Saves from before it had a switch of its own showed weighing exactly when they showed calories.
+      weighing: typeof p.weighing === 'boolean' ? p.weighing : !p.habitsOnly,
+      habitTracking: p.habitTracking !== false,
       demo: !!p.demo,
     };
   }
@@ -387,15 +392,43 @@ export function safety(state) {
   return screen({ ...state.profile, weightKg: trendWeight(state) });
 }
 
-/** Habits-only mode hides calorie numbers and uses maintenance-level portions (rule 25). */
+// ---------- What you track: habits, weight, calories — three switches in About you ----------
+
+/**
+ * "Count calories" is off: calorie numbers are hidden and portions stay at maintenance level (rule 25).
+ * A safety block switches it off whatever you chose. (The name is from when one mode, "habits only",
+ * hid calories and weighing together.)
+ */
 export function habitsOnly(state) {
   return !!state.profile?.habitsOnly || safety(state).blocked;
 }
 
-const NUMBER_HABITS = new Set(['weigh_daily', 'log_meals']);
-/** Active habits to show: in habits-only mode, weighing and calorie-logging habits are paused. */
+/**
+ * "Weight check" is on: weigh-ins, the weight chart, milestones and everything else that reads the scale.
+ * A safety block (rule 25) switches it off whatever you chose.
+ */
+export function weighing(state) {
+  const p = state.profile;
+  if (!p) return true;
+  if (safety(state).blocked) return false;
+  return typeof p.weighing === 'boolean' ? p.weighing : !p.habitsOnly;
+}
+
+/** "Habit tracking" is on: your habits on Today, in the evening plan, the Habits ring and the habits quest. */
+export function habitTracking(state) {
+  return state.profile?.habitTracking !== false;
+}
+
+/** A habit that is paused for now: any habit without habit tracking, logging calories without calorie numbers, weighing daily without weighing. */
+export function habitHidden(state, id) {
+  return !habitTracking(state) || (id === 'log_meals' && habitsOnly(state)) || (id === 'weigh_daily' && !weighing(state));
+}
+/** Active habits to show (the paused ones left out; none at all without habit tracking). */
 export function visibleHabits(state) {
-  return habitsOnly(state) ? state.habits.active.filter((a) => !NUMBER_HABITS.has(a.id)) : state.habits.active;
+  if (!habitTracking(state)) return [];
+  const noKcal = habitsOnly(state);
+  const noWeigh = !weighing(state);
+  return noKcal || noWeigh ? state.habits.active.filter((a) => !((a.id === 'log_meals' && noKcal) || (a.id === 'weigh_daily' && noWeigh))) : state.habits.active;
 }
 
 /**
@@ -529,7 +562,7 @@ export function game(state, date = today()) {
   if (!state.profile) return null;
   const hit = gameCache.get(state);
   if (hit && hit.date === date) return hit.value;
-  const value = gameSummaryRaw(state, date, { habitsOnly: habitsOnly(state), trendKg: trendWeight(state) });
+  const value = gameSummaryRaw(state, date, { habitsOnly: habitsOnly(state), weighing: weighing(state), habits: habitTracking(state), trendKg: trendWeight(state) });
   gameCache.set(state, { date, value });
   return value;
 }

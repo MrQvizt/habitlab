@@ -26,9 +26,9 @@ export function quickLogHtml(state) {
     ${next ? `<button class="ql-next" data-action="openPlanItem" data-key="${itemKey(next)}" data-date="${today}"><span class="ql-emoji" aria-hidden="true">${planEmoji(next)}</span><span class="grow"><small>Planned today</small><strong>${itemName(next)}</strong></span>${icon('chevron')}</button>` : ''}
     <div class="ql-grid">
       ${tile('🍽️', 'Food', 'data-action="openExtra"')}
-      ${tile('⚖️', 'Weight', 'data-action="openWeigh"')}
+      ${store.weighing(state) ? tile('⚖️', 'Weight', 'data-action="openWeigh"') : ''}
       ${tile('🏃', 'Activity', 'data-action="quickActivity"')}
-      ${tile('✅', 'Habits', 'data-action="quickHabits"')}
+      ${store.habitTracking(state) ? tile('✅', 'Habits', 'data-action="quickHabits"') : ''}
       ${tile('🌊', 'Craving', 'data-action="quickGo" data-href="#/sos"')}
       ${tile('📅', 'Add to calendar', `data-action="calAdd" data-date="${today}"`)}
       ${tile('🌙', 'Plan tomorrow', 'data-action="quickGo" data-href="#/plan"')}

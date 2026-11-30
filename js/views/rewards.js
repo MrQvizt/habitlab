@@ -9,7 +9,7 @@ import { ring as bodyRing } from './wrap.js';
 
 function bodyMedals(state, g, date) {
   const lv = g.stats.body.levels;
-  const hide = store.habitsOnly(state);
+  const hide = !store.weighing(state); // the knees medal counts the load a lower weight takes off
   const organs = ORGANS.filter((o) => !(hide && o.id === 'knees'));
   const total = organs.reduce((a, o) => a + (lv[o.id]?.level || 1), 0);
   const last = lastWeekStart(state, date);
@@ -24,7 +24,7 @@ export default {
   render(state) {
     const date = store.today();
     const g = store.game(state);
-    const hide = store.habitsOnly(state);
+    const hide = !store.weighing(state); // weight badges and weigh-in XP
     const into = g.xp - g.levelStart;
     const need = g.nextLevelAt - g.levelStart;
     const badgeList = BADGES.filter((b) => !(hide && b.weight));

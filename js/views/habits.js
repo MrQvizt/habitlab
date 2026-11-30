@@ -131,17 +131,21 @@ export function swapHabitIn(ctx, id, out, graduate = false) {
 
 export default {
   render(state) {
+    // Habit tracking switched off in About you: nothing is lost, the habits wait here.
+    if (!store.habitTracking(state)) {
+      return `<header class="page-head"><div><h1>Habits</h1></div></header>
+        <div class="card empty-state">${icon('habits')}<strong>Habit tracking is off</strong>Your habits and their history are kept.<div style="margin-top:14px"><a class="btn small" href="#/settings/profile">Switch it on in About you</a></div></div>`;
+    }
     const date = store.today();
     const active = store.visibleHabits(state);
     const activeIds = state.habits.active.map((a) => a.id);
     const allEstablished = active.every((a) => isEstablished(a, state.habits.log, date));
     const full = state.habits.active.length >= MAX_ACTIVE;
     const suggested = suggestNext(activeIds.concat(state.habits.retired.map((r) => r.id)), state.profile).slice(0, 3);
-    const hideNumbers = store.habitsOnly(state);
     const retiredIds = state.habits.retired.map((r) => r.id);
     const own = ownHabits();
     if (filter === 'own' && !own.length) filter = 'all';
-    const library = [...own, ...HABITS].filter((h) => (filter === 'all' || (filter === 'own' ? h.own : h.cat === filter)) && !activeIds.includes(h.id) && !retiredIds.includes(h.id) && !(hideNumbers && (h.id === 'weigh_daily' || h.id === 'log_meals')));
+    const library = [...own, ...HABITS].filter((h) => (filter === 'all' || (filter === 'own' ? h.own : h.cat === filter)) && !activeIds.includes(h.id) && !retiredIds.includes(h.id) && !store.habitHidden(state, h.id));
     const names = Object.fromEntries([...HABITS, ...own].map((h) => [h.id, h.title]));
     const log = state.habits.log[date] || {};
     const rows = active.map((a) => {

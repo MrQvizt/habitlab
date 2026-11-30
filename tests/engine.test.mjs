@@ -261,6 +261,7 @@ test('review: goal reached → maintenance; ED flags → habits-only', () => {
   const { state: next } = applyRecs(state, [m, ed], today);
   assert.equal(next.profile.phase, 'maintain');
   assert.ok(next.profile.habitsOnly);
+  assert.equal(next.profile.weighing, false, 'habits only: weighing is hidden too');
   assert.ok(next.maintainKg > 90);
 });
 
@@ -328,6 +329,40 @@ test('reminders: specific, future-only, skip what is done, none when disabled', 
   assert.ok(!after.some((n) => n.title.startsWith('Lunch')), 'logged lunch skipped');
   assert.ok(!after.some((n) => n.title === 'Strength time'), 'done session skipped');
   assert.equal(new Set(list.map((n) => n.id)).size, list.length, 'ids unique');
+
+  // The morning reminder asks for a weigh-in only when you weigh — which can be without calorie numbers
+  const tomorrowMorning = (ctx) => buildReminders(state, now, { days: 2, ...ctx }).find((n) => n.at.getDate() === 24 && n.at.getHours() === 7);
+  assert.match(tomorrowMorning({}).title, /weigh in/);
+  assert.equal(tomorrowMorning({ habitsOnly: true }).title, 'Good morning', 'habits only: no weighing');
+  assert.match(tomorrowMorning({ habitsOnly: true, weighing: true }).title, /weigh in/, 'weight, no calories');
+  assert.match(tomorrowMorning({ habitsOnly: true, weighing: true }).body, /Step on the scale/);
+});
+
+test('rewards and body rings follow weighing, not calorie numbers', async () => {
+  const { dayAwards, quests } = await import('../js/engine/game.js');
+  const { weekBody } = await import('../js/engine/body.js');
+  const { weekStart } = await import('../js/engine/util.js');
+  const { state, today } = simulate({ weeks: 4, ratePerWeek: -0.5 });
+  state.habits = { ...(state.habits || {}), active: [{ id: 'weigh_daily' }, { id: 'log_meals' }], log: { [today]: { weigh_daily: 1, log_meals: 1 } } };
+  const kinds = (opts) => dayAwards(state, today, opts).map((a) => a.key);
+  const questIds = (opts) => quests(state, today, opts).map((q) => q.id);
+
+  // Habits only: weighing earns nothing and asks for nothing
+  assert.ok(!kinds({ habitsOnly: true }).some((k) => k.startsWith('weigh:') || k.includes('weigh_daily') || k.includes('log_meals')));
+  assert.ok(!questIds({ habitsOnly: true }).includes('weigh'));
+  // Weight, no calories: weigh-ins and the weigh-daily habit count again; logging calories still doesn't
+  const w = kinds({ habitsOnly: true, weighing: true });
+  assert.ok(w.some((k) => k.startsWith('weigh:')) && w.some((k) => k.includes('weigh_daily')) && !w.some((k) => k.includes('log_meals')));
+  assert.ok(questIds({ habitsOnly: true, weighing: true }).includes('weigh'));
+  // Without habit tracking there is no habits quest (the other quests stay)
+  assert.ok(questIds({}).includes('habits'));
+  assert.deepEqual(questIds({ habits: false }), ['meals', 'move', 'weigh']);
+
+  // The week's body summary counts the weight lost only when you weigh
+  const ws = weekStart(today);
+  assert.equal(weekBody(state, ws, { habitsOnly: true }).stats.lostKg, 0);
+  assert.ok(weekBody(state, ws, { habitsOnly: true, weighing: true }).stats.lostKg > 0);
+  assert.ok(weekBody(state, ws).stats.lostKg > 0);
 });
 
 test('schedule: never strength and app cardio on the same day; activities reduce planned work', async () => {

@@ -85,9 +85,9 @@ export function isPlanned(state, date = planningDate(state)) {
   return state.flags?.planned === date;
 }
 
-/** The steps of the evening plan. Habits-only mode leaves the food out, as planning always has. */
+/** The steps of the evening plan. Without calorie numbers the food is left out, as planning always has; without habit tracking, the habits. */
 function stepsFor(state) {
-  return store.habitsOnly(state) ? ['today', 'habits', 'move', 'whatif', 'wake'] : ['today', 'habits', 'meals', 'move', 'whatif', 'wake'];
+  return ['today', 'habits', 'meals', 'move', 'whatif', 'wake'].filter((s) => (s !== 'habits' || store.habitTracking(state)) && (s !== 'meals' || !store.habitsOnly(state)));
 }
 
 /**
@@ -215,10 +215,9 @@ function addHabitSheet(state) {
   const activeIds = state.habits.active.map((a) => a.id);
   const gone = state.habits.retired.map((r) => r.id);
   const full = activeIds.length >= MAX_ACTIVE;
-  const hide = store.habitsOnly(state);
   const taken = new Set([...activeIds, ...gone]);
   const own = ownHabits().filter((h) => !taken.has(h.id)).slice(0, 3);
-  const ideas = suggestNext([...taken], state.profile).filter((id) => !(hide && (id === 'weigh_daily' || id === 'log_meals'))).slice(0, 4).map(habitById).filter(Boolean);
+  const ideas = suggestNext([...taken], state.profile).filter((id) => !store.habitHidden(state, id)).slice(0, 4).map(habitById).filter(Boolean);
   const row = (h, tag) => `<li><div class="lrow"><span class="body"><span class="title" style="display:block">${esc(h.title)}</span><span class="sub" style="display:block">${tag ? `<span class="tag">${tag}</span> ` : ''}${esc(h.cue || h.tiny || '')}</span></span>
     <button class="btn small tonal" data-action="planHabitAdd" data-id="${esc(h.id)}" aria-label="${full ? 'Swap in' : 'Add'} ${esc(h.title)}">${icon(full ? 'swap' : 'plus')}${full ? 'Swap in' : 'Add'}</button></div></li>`;
   return `<div class="sheet-head"><div><div class="over">${full ? `All ${MAX_ACTIVE} slots are in use` : 'For tomorrow'}</div><h2>${full ? 'Swap in a habit' : 'Add a habit'}</h2></div><button class="icon-btn" data-action="sheetClose" aria-label="Close">${icon('x')}</button></div>

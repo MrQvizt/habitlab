@@ -77,13 +77,14 @@ function mealsFor(state, date) {
 /**
  * @param state app state
  * @param now Date
- * @param ctx {habitsOnly, schedule(date) → day items, streak, days = 7}
+ * @param ctx {habitsOnly (no calorie numbers), weighing (default: as calorie numbers), habits (habit tracking, default on), schedule(date) → day items, streak, days = 7}
  * @returns [{id, at: Date, title, body, route}] sorted by time, only in the future
  */
 export function buildReminders(state, now, ctx = {}) {
   const r = { ...DEFAULT_REMINDERS, ...(state.reminders || {}) };
   if (!r.enabled || !state.profile) return [];
   const habitsOnly = !!ctx.habitsOnly;
+  const weighing = ctx.weighing ?? !habitsOnly; // the morning reminder asks for a weigh-in only when you weigh
   const days = ctx.days ?? 7;
   const today = isoDate(now);
   const out = [];
@@ -98,7 +99,7 @@ export function buildReminders(state, now, ctx = {}) {
     const date = addDays(today, i);
     const isToday = i === 0;
     quiet = quietOn(state, date, now);
-    const q = isToday ? quests(state, date, { habitsOnly }) : null;
+    const q = isToday ? quests(state, date, { habitsOnly, weighing, habits: ctx.habits !== false }) : null;
     const qDone = (id) => !!q?.find((x) => x.id === id)?.done;
     const meals = mealsFor(state, date);
     const log = state.mealLog?.[date] || {};
@@ -106,13 +107,13 @@ export function buildReminders(state, now, ctx = {}) {
     const session = dayItems.find((it) => it.kind === 'strength') || dayItems.find((it) => it.kind === 'activity') || dayItems.find((it) => it.kind === 'cardio');
 
     // Morning: weigh-in + today's headline
-    if (r.morningOn && r.morning && !(isToday && (habitsOnly || qDone('weigh')))) {
+    if (r.morningOn && r.morning && !(isToday && (!weighing || qDone('weigh')))) {
       const first = meals[0] ? byId(meals[0].recipeId)?.name : null;
       // Packed something last night? The morning is when it needs remembering.
       const packed = meals.some((m) => howOf(state, date, m.slot) === 'packed') ? ' 🥡 Your packed food is in the fridge — take it with you.' : '';
-      push(date, 'morning', r.morning, habitsOnly ? 'Good morning' : 'Good morning — weigh in',
-        (habitsOnly ? `Today starts with ${first || 'a good breakfast'}. Your quests are ready.` : `Step on the scale for +5 XP, then ${first ? `breakfast: ${first}` : 'check today’s plan'}.`) + packed, '#/today');
-    } else if (r.morningOn && r.morning && habitsOnly && !isToday) {
+      push(date, 'morning', r.morning, weighing ? 'Good morning — weigh in' : 'Good morning',
+        (weighing ? `Step on the scale for +5 XP, then ${first ? `breakfast: ${first}` : 'check today’s plan'}.` : `Today starts with ${first || 'a good breakfast'}. Your quests are ready.`) + packed, '#/today');
+    } else if (r.morningOn && r.morning && !weighing && !isToday) {
       push(date, 'morning', r.morning, 'Good morning', 'Your quests for today are ready.', '#/today');
     }
 

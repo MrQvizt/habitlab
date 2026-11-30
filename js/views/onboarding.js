@@ -204,7 +204,7 @@ function planStep() {
   const t = dailyTargets({ ...p, pace: draft.pace || 'steady' });
   return html`<header class="page-head" style="margin-bottom:6px"><div><div class="eyebrow">Step ${draft.step} of 4</div><h1>Your plan</h1></div></header>
   ${s.flags.map((f) => `<div class="notice ${f.level === 'block' ? 'block' : f.level === 'warn' ? 'warn' : 'info'}">${icon(f.level === 'info' ? 'info' : 'alert')}<div>${esc(f.text)}</div></div>`)}
-  ${(draft.edFlags || []).length && !s.blocked ? `<div class="notice block">${icon('alert')}<div>Some of your answers suggest calorie counting may not be helpful right now. The app will hide calorie numbers and focus on regular meals, movement and wellbeing habits. Please consider talking to your doctor, or an eating-disorder charity such as Beat (UK) or ANAD (US).</div></div>` : ''}
+  ${(draft.edFlags || []).length && !s.blocked ? `<div class="notice block">${icon('alert')}<div>Some of your answers suggest calorie counting may not be helpful right now. The app will hide calorie numbers and weighing, and focus on regular meals, movement and wellbeing habits. Please consider talking to your doctor, or an eating-disorder charity such as Beat (UK) or ANAD (US).</div></div>` : ''}
   <form data-form="step" class="card">
     ${habitsOnly ? `<p>You’ll get balanced, regular meals, gentle movement and habit tracking — without calorie targets.</p><input type="hidden" name="pace" value="steady">` : `
     ${journeyPreview(p)}
@@ -307,7 +307,8 @@ function finish(ctx) {
   const today = isoDate();
   const p = profileFromDraft();
   const s = screen(p);
-  const profile = { ...p, startDate: today, startWeightKg: p.weightKg, habitsOnly: s.blocked || (draft.edFlags || []).length > 0, edFlags: draft.edFlags || [] };
+  const habitsOnly = s.blocked || (draft.edFlags || []).length > 0; // no calorie numbers and no weighing
+  const profile = { ...p, startDate: today, startWeightKg: p.weightKg, habitsOnly, weighing: !habitsOnly, habitTracking: true, edFlags: draft.edFlags || [] };
   const state = emptyState();
   state.profile = profile;
   state.prefs = {

@@ -63,7 +63,7 @@ export function listen() {
 
 /**
  * Replace all scheduled reminders with a fresh set built from the current state.
- * @param ctx passed through to buildReminders ({habitsOnly, schedule, streak})
+ * @param ctx passed through to buildReminders ({habitsOnly, weighing, habits, schedule, streak})
  */
 export async function sync(state, ctx) {
   const list = buildReminders(state, new Date(), ctx);

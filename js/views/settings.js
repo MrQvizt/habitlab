@@ -62,6 +62,11 @@ function remindersHtml(state) {
     ${reminderStatus ? `<p class="muted" style="font-size:var(--text-sm)" role="status">${esc(reminderStatus)}</p>` : ''}`;
 }
 
+/** One of the "What you track" switches in About you: habits, weight, calories. */
+function trackOption(name, on, title, sub) {
+  return `<label class="option"><input type="checkbox" name="${name}" value="1" ${on ? 'checked' : ''}><div><strong>${title}</strong><small class="muted">${sub}</small></div></label>`;
+}
+
 export default {
   render(state, params) {
     const p = state.profile;
@@ -108,7 +113,15 @@ export default {
           <fieldset><legend>Sex (for the energy equation)</legend>${chips('sex', { female: 'Female', male: 'Male' }, p.sex, { multi: false })}</fieldset>
         </div>
         <fieldset><legend>Health</legend>${chips('medical', { pregnant: 'Pregnant / breastfeeding', eating_disorder: 'Eating disorder (current/past)', diabetes_meds: 'Insulin / sulfonylureas', heart: 'Heart condition', kidney: 'Kidney disease', glp1: 'Weight-loss medicine' }, p.medical || [])}</fieldset>
-        <label class="option" style="margin-bottom:12px"><input type="checkbox" name="habitsOnly" value="1" ${p.habitsOnly ? 'checked' : ''}><div><strong>Habits-only mode</strong><small class="muted">Hide calorie numbers and weighing; focus on regular meals, movement and wellbeing.</small></div></label>
+        <fieldset><legend>What you track <span class="hint">Switch on what helps you.</span></legend>
+          <div class="options">
+            ${trackOption('trackHabits', store.habitTracking(state), 'Habit tracking', 'Your habits on Today, in your evening plan and in your rings.')}
+            ${store.safety(state).blocked
+              ? `<div class="notice info" style="margin-bottom:0">${icon('info')}<div>Weight check and Count calories are off because of your age, your BMI or a health answer above.</div></div>`
+              : `${trackOption('trackWeight', store.weighing(state), 'Weight check', 'Weigh-ins, your weight chart and milestones.')}
+            ${trackOption('trackCalories', !store.habitsOnly(state), 'Count calories', 'Calorie targets and counts on your meals.')}<input type="hidden" name="trackNumbers" value="1">`}
+          </div>
+        </fieldset>
         <div class="action-bar"><span></span><button class="btn primary">Save</button></div>
       </form>
 `;
@@ -278,7 +291,12 @@ export default {
         }
         p.sex = data.sex || p.sex;
         p.medical = data.medical || [];
-        p.habitsOnly = !!data.habitsOnly;
+        // What you track. (The weight and calorie switches are not shown while a safety block decides them: your own choice is kept for later.)
+        p.habitTracking = !!data.trackHabits;
+        if (data.trackNumbers) {
+          p.weighing = !!data.trackWeight;
+          p.habitsOnly = !data.trackCalories;
+        }
         return st;
       });
       ctx.toast('Saved.');

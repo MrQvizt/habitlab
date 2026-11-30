@@ -61,6 +61,13 @@ async function run(scale, width) {
   await p.addLocatorHandler(p.locator('.modal-wrap'), async () => p.click('.modal-wrap button >> nth=-1'));
   await p.evaluate(() => { document.documentElement.style.scrollBehavior = 'auto'; });
   const report = {};
+  // The top bar: the XP bar is there on narrow phones too (it used to vanish at 380 px and below), and nothing is pushed off the edge.
+  const top = await p.evaluate(() => {
+    const bar = document.querySelector('.xp-chip .mini');
+    const last = [...document.querySelectorAll('.topbar .icon-btn')].pop();
+    return { bar: bar ? Math.round(bar.getBoundingClientRect().width) : -1, right: Math.round(last.getBoundingClientRect().right), w: window.innerWidth };
+  });
+  if (top.bar < 24 || top.right > top.w) report['top bar'] = [top.bar < 24 ? `XP bar missing or too small (${top.bar}px wide)` : 'spills over the right edge'];
   const check = async (label) => {
     await p.waitForTimeout(450);
     const r = await p.evaluate(AUDIT, scale);

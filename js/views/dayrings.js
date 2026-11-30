@@ -1,4 +1,5 @@
-// Today's three rings: Eat (meals logged), Move (planned sessions and activities), Habits (today's habits).
+// Today's rings: Eat (meals logged), Move (planned sessions and activities), Habits (today's habits).
+// Without habit tracking there are two: Eat and Move.
 // Closing a ring is the small, visible daily win; closing all three is a perfect day.
 import * as store from '../store.js';
 import { mealsFor } from './shared.js';
@@ -36,14 +37,14 @@ export function dayRings(state, date = store.today()) {
   const full = habits.filter((a) => levelIndex(a.id, hlog[a.id]) === habitLevels(a.id).length - 1).length;
   const hab = { pct: habits.length ? hsum / habits.length : 0, text: habits.length ? `${full}/${habits.length} done` : 'Pick one' };
 
-  const rings = { eat, move, habits: hab };
+  const rings = store.habitTracking(state) ? { eat, move, habits: hab } : { eat, move };
   for (const r of Object.values(rings)) r.closed = r.pct >= 0.999;
   return rings;
 }
 
-/** Concentric rings SVG (outer → inner: eat, move, habits). */
+/** Concentric rings SVG (outer → inner: eat, move, habits — the ones this day has). */
 export function ringsSvg(rings, size = 132) {
-  const keys = ['eat', 'move', 'habits'];
+  const keys = ['eat', 'move', 'habits'].filter((k) => rings[k]);
   const sw = 13;
   const gap = 3;
   const c = size / 2;
