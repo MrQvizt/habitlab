@@ -54,6 +54,13 @@ function wrapsCard(state, date, weigh) {
 }
 
 let range = '3m';
+// The chart is folded away until you ask for it; once opened it stays open while you look around (changing the range redraws the card).
+let chartOpen = false;
+if (typeof document !== 'undefined') {
+  document.addEventListener('toggle', (ev) => {
+    if (ev.target.classList?.contains('w-chart')) chartOpen = ev.target.open;
+  }, true);
+}
 const RANGES = [['1m', '1M', 30], ['3m', '3M', 91], ['6m', '6M', 182], ['all', 'All', 0]];
 
 /** Where you are on the 5 → 7 → 10 → 15% road (from your starting weight). */
@@ -84,7 +91,7 @@ function changeChips(state, date, { trend, conv, unit }) {
   return chips.join('');
 }
 
-/** Your weight, at the bottom of Progress: trend weight, change, the chart, one-tap weigh-in and milestones. */
+/** Your weight, at the bottom of Progress: trend weight, change, one-tap weigh-in and milestones, with the chart folded away under them. */
 function weightHero(state, date) {
   const p = state.profile;
   const u = p.units === 'imperial' ? 'imperial' : 'metric';
@@ -123,8 +130,6 @@ function weightHero(state, date) {
       <div class="w-sub">${changeChips(state, date, { trend, conv, unit })}${maintain ? `<span class="w-chip">Keeping within ${conv(state.maintainKg - 2).toFixed(0)}–${conv(state.maintainKg + 2).toFixed(0)}</span>` : ''}</div>
     </div>
     <button class="w-weigh ${todays ? 'done' : ''}" data-action="openWeigh">${icon(todays ? 'check' : 'scale')}<span>${todays ? conv(todays.kg).toFixed(1) : 'Weigh in'}</span></button></div>
-    <div class="w-ranges" role="tablist" aria-label="Chart range">${RANGES.map(([k, l]) => `<button role="tab" class="${range === k ? 'on' : ''}" aria-selected="${range === k}" data-action="range" data-value="${k}">${l}</button>`).join('')}</div>
-    ${trendChart(shown, { target, projection, band, conv, unitLabel: unit, width: narrow ? 360 : 640, height: narrow ? 210 : 240 })}
     <div class="w-tiles">
       <div class="w-tile"><b>${rateText}</b><span>${rate == null ? 'a week (need more weigh-ins)' : `${unit} a week, last 3 weeks`}</span></div>
       <div class="w-tile"><b>${next ? `${conv(Math.max(0, trend - next.weightKg)).toFixed(1)} ${unit}` : '🎉'}</b><span>${next ? `to −${next.pct}%${eta ? ` · ~${eta}` : ''}` : 'every milestone reached'}</span></div>
@@ -132,7 +137,12 @@ function weightHero(state, date) {
     </div>
     ${maintain ? '' : `<div class="ms-strip">${ms.map((m) => `<div class="ms ${done.includes(m) ? 'done' : m === next ? 'next' : ''}"><b>${done.includes(m) ? '✓ ' : ''}${m.pct}%</b><span>${conv(m.weightKg).toFixed(1)}</span></div>`).join('')}</div>
     <p class="ms-info">${esc((next || ms[ms.length - 1]).info)}</p>`}
-    <p class="muted" style="font-size:var(--text-xs);margin:8px 2px 0">Dots are daily weigh-ins; the line is the smoothed trend — water and salt move a single day by 1–2 kg. BMI ${bmi(trend, p.heightCm).toFixed(1)} (${bmiCategory(bmi(trend, p.heightCm))}); waist and how you feel count too. <a href="#/journey">Your journey</a></p>
+    <details class="w-chart" ${chartOpen ? 'open' : ''}><summary>${icon('progress')}<span class="grow">Weight chart</span>${icon('chevron')}</summary>
+      <div class="w-ranges" role="tablist" aria-label="Chart range">${RANGES.map(([k, l]) => `<button role="tab" class="${range === k ? 'on' : ''}" aria-selected="${range === k}" data-action="range" data-value="${k}">${l}</button>`).join('')}</div>
+      ${trendChart(shown, { target, projection, band, conv, unitLabel: unit, width: narrow ? 360 : 640, height: narrow ? 210 : 240 })}
+      <p class="muted" style="font-size:var(--text-xs);margin:6px 2px 0">Dots are daily weigh-ins; the line is the smoothed trend — water and salt move a single day by 1–2 kg.</p>
+    </details>
+    <p class="muted" style="font-size:var(--text-xs);margin:8px 2px 0">BMI ${bmi(trend, p.heightCm).toFixed(1)} (${bmiCategory(bmi(trend, p.heightCm))}); waist and how you feel count too. <a href="#/journey">Your journey</a></p>
   </section>`;
 }
 
