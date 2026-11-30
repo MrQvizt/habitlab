@@ -37,6 +37,7 @@ public class AlarmReceiver extends BroadcastReceiver {
                 boolean chime = "gentle".equals(a.style);
                 Intent s = new Intent(ctx, AlarmService.class).setAction(chime ? AlarmService.ACTION_CHIME : AlarmService.ACTION_START).putExtra(AlarmScheduler.EXTRA_ID, a.id)
                     .putExtra("kind", a.kind).putExtra("label", a.label).putExtra("body", a.body).putExtra("route", a.route).putExtra("style", a.style)
+                    .putExtra("action", a.action)
                     .putExtra("spec", a.raw.toString());
                 try {
                     ContextCompat.startForegroundService(ctx, s);
@@ -74,10 +75,21 @@ public class AlarmReceiver extends BroadcastReceiver {
     }
 
     static PendingIntent openApp(Context ctx, String route, String message, int code) {
+        return openApp(ctx, route, message, code, false, 0);
+    }
+
+    /**
+     * Opens the app on `route`. For an alarm's own button ("Log it", "Plan tomorrow"): `stop` also stops
+     * an alarm that is ringing, and `cancelId` clears that notification (a button, unlike a tap on the
+     * notification itself, doesn't dismiss it). Each use needs its own `code`.
+     */
+    static PendingIntent openApp(Context ctx, String route, String message, int code, boolean stop, int cancelId) {
         Intent i = new Intent(ctx, MainActivity.class)
             .putExtra("habit_route", route)
             .putExtra("habit_message", message)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        if (stop) i.putExtra("habit_stop", true);
+        if (cancelId != 0) i.putExtra("habit_cancel", cancelId);
         return PendingIntent.getActivity(ctx, code, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
@@ -94,6 +106,8 @@ public class AlarmReceiver extends BroadcastReceiver {
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
             .setContentIntent(openApp(ctx, a.route, null, a.code()));
+        String action = AlarmStore.actionFor(a.kind, a.action);
+        if (!action.isEmpty()) b.addAction(0, action, openApp(ctx, a.route, null, a.code() + 0x200000, false, a.code()));
         try {
             nm.notify(a.code(), b.build());
         } catch (SecurityException ignored) {

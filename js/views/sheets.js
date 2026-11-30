@@ -13,6 +13,7 @@ import { habitById, streak, habitLevels, levelIndex, levelValue } from '../engin
 import { stepGoal } from '../engine/workouts.js';
 import { round, weekStart, isoDate, addDays } from '../engine/util.js';
 import { toHHMM } from '../engine/schedule.js';
+import { HOW, howOf, howLabel, dayPlan } from '../engine/prep.js';
 
 const SLOT_ICON = { breakfast: 'today', lunch: 'meals', dinner: 'meals', snack: 'star', snack2: 'star', snack3: 'star' };
 export const slotIcon = (slot) => SLOT_ICON[slot] || 'meals';
@@ -38,6 +39,10 @@ function mealSheetHtml(state, date, slot, mode = '') {
     ...(r.nocook ? ['no-cook'] : []),
   ];
   const fav = (state.prefs.favorites || []).includes(r.id);
+  // What you planned the evening before: a lunchbox, a prepped meal, or eating out (with your intention).
+  const how = howOf(state, date, slot);
+  const mindful = dayPlan(state, date).mindful[slot] || '';
+  const planNote = how === 'home' ? '' : `<div class="meal-plan-note"><span class="e" aria-hidden="true">${HOW[how].emoji}</span><div><strong>${how === 'out' ? 'Eating out' : how === 'packed' ? (slot.startsWith('snack') ? 'Packed to take along' : 'From your lunchbox') : 'Meal-prepped'}</strong>${how === 'out' ? (mindful ? `Your intention: “${esc(mindful)}”` : 'Choose something you’ll enjoy, and eat it slowly.') : how === 'packed' ? 'You planned to take this one with you.' : 'Made ahead — just heat and eat.'}</div></div>`;
   const statusLine = status === 'ate' ? 'Logged as eaten' : status === 'skip' ? 'Logged as skipped' : status === 'other' ? `Logged: ${state.mealLog[date][slot].label || 'something else'}${show ? ` (${fmtNum(state.mealLog[date][slot].kcal)} kcal)` : ''}` : '';
   const other = mode === 'other'
     ? `<form data-form="sheetMealOtherSave" data-date="${date}" data-slot="${slot}" class="card flat" style="margin:12px 0">
@@ -56,11 +61,16 @@ function mealSheetHtml(state, date, slot, mode = '') {
       <button class="icon-btn" data-action="sheetClose" aria-label="Close">${icon('x')}</button></div>
     <div class="facts">${facts.map((f) => `<span class="tag">${f}</span>`).join('')}</div>
     ${statusLine ? `<div class="notice ok" style="margin:14px 0 0">${icon('check')}<div class="grow">${esc(statusLine)}</div><button class="btn small ghost" data-action="sheetMealClear" data-date="${date}" data-slot="${slot}">Clear</button></div>` : ''}
-    ${other || (date <= store.today() ? `<div class="actions-grid">
+    ${other ? '' : planNote}
+    ${other || (date <= store.today() ? (how === 'out' ? `<div class="actions-grid">
+      <button class="btn primary full" data-action="sheetMealOther" data-date="${date}" data-slot="${slot}">${icon('check')}Log what I had</button>
+      <button class="btn" data-action="sheetMealAte" data-date="${date}" data-slot="${slot}">I ate the planned meal</button>
+      <button class="btn" data-action="sheetMealSkip" data-date="${date}" data-slot="${slot}">Skipped it</button>
+    </div>` : `<div class="actions-grid">
       <button class="btn primary full" data-action="sheetMealAte" data-date="${date}" data-slot="${slot}">${icon('check')}I ate this</button>
       <button class="btn" data-action="sheetMealOther" data-date="${date}" data-slot="${slot}">Something else</button>
       <button class="btn" data-action="sheetMealSkip" data-date="${date}" data-slot="${slot}">Skipped it</button>
-    </div>` : '<div style="height:12px"></div>')}
+    </div>`) : '<div style="height:12px"></div>')}
     <div class="row" style="gap:8px">
       <button class="btn tonal small" data-action="sheetMealSwap" data-date="${date}" data-slot="${slot}">${icon('swap')}Swap</button>
       <a class="btn tonal small" href="#/meals/recipes/${slot}/${dayIndex(date)}">Choose a recipe</a>
@@ -90,7 +100,10 @@ export function mealRowList(state, date) {
     const r = byId(m.recipeId);
     const n = scaledNutrition(r, m.scale);
     const st = log[m.slot]?.status;
-    const sub = st === 'skip' ? 'Skipped' : st === 'other' ? `${esc(log[m.slot].label || 'Something else')}${show ? ` · ${fmtNum(log[m.slot].kcal)} kcal` : ''}` : `${m.leftover ? 'Leftovers' : `${r.minutes} min`}${show ? ` · ${Math.round(n.p)} g protein` : ''}${r.batch && !m.leftover ? ' · batch' : ''}`;
+    const how = howOf(state, date, m.slot); // planned the evening before: lunchbox, prepped, eating out
+    const mindful = how === 'out' ? dayPlan(state, date).mindful[m.slot] : '';
+    const planned = how === 'home' ? '' : how === 'out' ? `${HOW.out.emoji} Eating out${mindful ? ` · “${esc(mindful)}”` : ''}` : `${HOW[how].emoji} ${esc(howLabel(how, m.slot))}`;
+    const sub = st === 'skip' ? 'Skipped' : st === 'other' ? `${esc(log[m.slot].label || 'Something else')}${show ? ` · ${fmtNum(log[m.slot].kcal)} kcal` : ''}` : how === 'out' ? planned : `${planned ? `${planned} · ` : ''}${m.leftover ? 'Leftovers' : `${r.minutes} min`}${show ? ` · ${Math.round(n.p)} g protein` : ''}${r.batch && !m.leftover ? ' · batch' : ''}`;
     const lead = canLog
       ? `<button class="check ${st === 'ate' || st === 'other' ? 'on' : st === 'skip' ? 'skip' : ''}" data-action="mealCheck" data-date="${date}" data-slot="${m.slot}" aria-pressed="${!!st}" aria-label="${st ? 'Clear log for' : 'Mark eaten:'} ${esc(r.name)}">${st === 'skip' ? icon('x') : icon('check')}</button>`
       : `<span class="slot-ico">${icon(slotIcon(m.slot))}</span>`;
@@ -102,6 +115,22 @@ export function mealRowList(state, date) {
 
 export function openMeal(ctx, date, slot) {
   openSheet(mealSheetHtml(ctx.state, date, slot), { label: 'Meal details' });
+}
+
+/** A planned meal's log with the food picker open ("something else"): what you had when eating out. */
+function openMealOther(ctx, date, slot) {
+  startPick(() => updateSheet(mealSheetHtml(ctx.state, date, slot, 'other')));
+  openSheet(mealSheetHtml(ctx.state, date, slot, 'other'), { label: 'Log a meal' });
+}
+
+/**
+ * "Log it" on a meal alarm or reminder (#/today/log/lunch): that meal's log for today — or, if the
+ * meal isn't in today's plan, the sheet for adding something you ate.
+ */
+export function openMealLog(ctx, slot) {
+  const date = store.today();
+  if (mealsFor(ctx.state, date).some((m) => m.slot === slot)) return openMeal(ctx, date, slot);
+  sheetActions.openExtra(null, null, ctx);
 }
 
 // ---------- Weigh-in ----------
@@ -206,6 +235,8 @@ export const sheetActions = {
     const slot = el.dataset.slot;
     const cur = ctx.state.mealLog[date]?.[slot];
     if (cur) ctx.undoable('Log cleared', (st) => setMealStatus(st, date, slot, () => null));
+    // Eating out: you didn't have the planned recipe, so the tick asks what you had instead.
+    else if (howOf(ctx.state, date, slot) === 'out') openMealOther(ctx, date, slot);
     else ctx.undoable('Meal logged', (st) => setMealStatus(st, date, slot, () => ({ status: 'ate' })));
   },
   sheetFav(el, ev, ctx) {

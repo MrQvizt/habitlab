@@ -33,9 +33,11 @@ public class AlarmService extends Service {
     public static final String ACTION_SNOOZE = "com.mrqvizt.habitlab.alarm.SNOOZE";
     public static final String ACTION_CHIME = "com.mrqvizt.habitlab.alarm.CHIME";
     public static final String ACTION_STOP_AUTO = "com.mrqvizt.habitlab.alarm.STOP_AUTO";
+    public static final String ACTION_CHIME_STOP = "com.mrqvizt.habitlab.alarm.CHIME_STOP";
     public static final int AUTO_ID = 6912;
     public static final int CHIME_ID = 6911;
     public static final int NOTIF_ID = 6901;
+    private static final int CHIME_ACTION_CODE = 6914;
     private static final long MAX_RING_MS = AlarmScheduler.AUTO_RING_MS;
 
     /** What is ringing now (read by AlarmActivity). */
@@ -45,6 +47,8 @@ public class AlarmService extends Service {
     public static volatile String ringingBody;
     public static volatile String ringingRoute;
     public static volatile String ringingMessage;
+    /** The main button when it opens the app ("Log it", "Plan tomorrow"); empty when it only stops the alarm. */
+    public static volatile String ringingAction = "";
 
     private volatile boolean playing;
     private final SoundPlayer sound = new SoundPlayer();
@@ -81,6 +85,17 @@ public class AlarmService extends Service {
             if (ringingId == null) stopSelf();
             return START_NOT_STICKY;
         }
+        if (ACTION_CHIME_STOP.equals(action)) {
+            // The chime's own button ("Log it", "Plan tomorrow") was used: stop its sound and clear it away.
+            chimeSound.stop();
+            if (ringingId == null) {
+                stopForeground(true);
+                stopSelf();
+            }
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(CHIME_ID);
+            return START_NOT_STICKY;
+        }
         if (ACTION_SNOOZE.equals(action)) {
             AlarmStore.Alarm a = current();
             stopRinging(false);
@@ -109,6 +124,7 @@ public class AlarmService extends Service {
         ringingLabel = intent.getStringExtra("label");
         ringingBody = intent.getStringExtra("body");
         ringingRoute = intent.getStringExtra("route");
+        ringingAction = AlarmStore.actionFor(ringingKind, intent.getStringExtra("action"));
         ringingMessage = "wake".equals(ringingKind) ? AlarmStore.messageFor(this, System.currentTimeMillis() / 86_400_000L) : ringingBody;
         AlarmReceiver.channels(this);
         Notification n = buildNotification();
@@ -138,6 +154,7 @@ public class AlarmService extends Service {
             a.label = ringingLabel;
             a.body = ringingBody;
             a.route = ringingRoute;
+            a.action = ringingAction;
             a.style = "ring";
         }
         return a;
@@ -151,7 +168,7 @@ public class AlarmService extends Service {
         PendingIntent snooze = PendingIntent.getService(this, 6904, new Intent(this, AlarmService.class).setAction(ACTION_SNOOZE),
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         String text = ringingMessage != null && !ringingMessage.isEmpty() ? ringingMessage : ringingBody;
-        return new NotificationCompat.Builder(this, AlarmReceiver.CH_ALARM)
+        NotificationCompat.Builder b = new NotificationCompat.Builder(this, AlarmReceiver.CH_ALARM)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(ringingLabel == null ? "Alarm" : ringingLabel)
             .setContentText(text)
@@ -162,9 +179,18 @@ public class AlarmService extends Service {
             .setOngoing(true)
             .setFullScreenIntent(full, true)
             .setContentIntent(full)
-            .addAction(0, "Snooze " + AlarmStore.snoozeMinutes(this) + " min", snooze)
-            .addAction(0, "I'm up", dismiss)
-            .build();
+            .addAction(0, "Snooze " + AlarmStore.snoozeMinutes(this) + " min", snooze);
+        String action = ringingAction == null ? "" : ringingAction;
+        if ("wake".equals(ringingKind)) {
+            b.addAction(0, "I'm up", dismiss);
+        } else if (!action.isEmpty()) {
+            // "Log it" / "Plan tomorrow": stops the alarm and opens the app where that happens.
+            b.addAction(0, action, AlarmReceiver.openApp(this, ringingRoute == null ? "#/today" : ringingRoute, null, 6907, true, 0));
+            b.addAction(0, "Not now", dismiss);
+        } else {
+            b.addAction(0, "Done", dismiss);
+        }
+        return b.build();
     }
 
     // ---------- sound (see SoundPlayer) ----------
@@ -184,7 +210,9 @@ public class AlarmService extends Service {
         String label = intent.getStringExtra("label");
         String body = intent.getStringExtra("body");
         String route = intent.getStringExtra("route");
-        Notification n = new NotificationCompat.Builder(this, AlarmReceiver.CH_CHIME)
+        if (route == null) route = "#/today";
+        String action = AlarmStore.actionFor(intent.getStringExtra("kind"), intent.getStringExtra("action"));
+        NotificationCompat.Builder nb = new NotificationCompat.Builder(this, AlarmReceiver.CH_CHIME)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(label == null ? "Reminder" : label)
             .setContentText(body)
@@ -192,8 +220,10 @@ public class AlarmService extends Service {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
-            .setContentIntent(AlarmReceiver.openApp(this, route == null ? "#/today" : route, null, CHIME_ID))
-            .build();
+            .setContentIntent(AlarmReceiver.openApp(this, route, null, CHIME_ID));
+        // A button that says where the tap leads: "Log it" on a meal chime, "Plan tomorrow" on the wind-down.
+        if (!action.isEmpty()) nb.addAction(0, action, AlarmReceiver.openApp(this, route, null, CHIME_ACTION_CODE, false, CHIME_ID));
+        Notification n = nb.build();
         if (ringingId != null) {
             // Something is already ringing: just show the reminder, silently.
             NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);

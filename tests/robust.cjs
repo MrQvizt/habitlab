@@ -3,7 +3,7 @@
 // in visible text, or horizontal scrolling. Usage: node tests/robust.cjs [baseUrl]
 const { chromium } = require('playwright');
 const base = process.argv[2] || 'http://localhost:8770/';
-const routes = ['today', 'meals', 'move', 'habits', 'progress', 'journey', 'body', 'rewards', 'learn', 'shopping', 'checkin', 'settings', 'settings/profile', 'settings/day', 'settings/food', 'settings/movement', 'settings/alarms', 'settings/reminders', 'settings/appearance', 'settings/data', 'wake', 'wrap'];
+const routes = ['today', 'meals', 'move', 'habits', 'progress', 'journey', 'body', 'rewards', 'learn', 'shopping', 'checkin', 'settings', 'settings/profile', 'settings/day', 'settings/food', 'settings/movement', 'settings/alarms', 'settings/reminders', 'settings/appearance', 'settings/data', 'wake', 'wrap', 'plan', 'plan/meals', 'plan/move', 'plan/wake'];
 async function onboard(p) {
   await p.click('text=Get started');
   await p.click('label.chip:has-text("Male")');
@@ -45,5 +45,5 @@ async function onboard(p) {
     console.error([...issues].join('\n'));
     process.exit(1);
   }
-  console.log('robust ok (22 screens × new and long-term user × 4 screen sizes)');
+  console.log(`robust ok (${routes.length} screens × new and long-term user × 4 screen sizes)`);
 })();

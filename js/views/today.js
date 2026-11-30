@@ -10,12 +10,14 @@ import { CARDIO } from '../data/exercises.js';
 import { daysBetween, addDays, weekdayOf } from '../engine/util.js';
 import { toHHMM, toMin } from '../engine/schedule.js';
 import { itemDone, logPlannedActivity } from './move.js';
-import { toggleHabit, mealRowList } from './sheets.js';
+import { toggleHabit, mealRowList, openMealLog } from './sheets.js';
 import { planDay, partOf, PARTS } from '../engine/dayplan.js';
 import { dayRings, ringsSvg, RING_META } from './dayrings.js';
 import { eventsOn, EVENT_KINDS, occId } from './calendar.js';
 import { itemKey, INTENSITY } from '../engine/workouts.js';
-import { isPlanned } from './plan.js';
+import { isPlanned, planningDate, planParts, takeAlong } from './plan.js';
+import { howOf, dayPlan } from '../engine/prep.js';
+import { XP } from '../engine/game.js';
 import * as share from '../share.js';
 import { journey, nextStops, recentTimeStop } from '../engine/journey.js';
 import { whenLabel } from './journey.js';
@@ -39,11 +41,28 @@ function journeyCard(state, date) {
 }
 
 const SLOT_HOUR = { breakfast: 7, snack: 10, lunch: 12, snack2: 15, dinner: 18, snack3: 20 };
+let logOpened = ''; // the "Log it" address already acted on
 
-/** Evening: a nudge to plan tomorrow (until it's done). */
+/** Evening: a nudge to plan tomorrow — and once it's planned, what is still to get ready before bed. */
 function planCard(state) {
-  if (new Date().getHours() < 18 || isPlanned(state)) return '';
-  return `<a class="card plan-card" href="#/plan"><span class="cal-emoji big" aria-hidden="true">🌙</span><span class="grow"><strong>Plan tomorrow</strong><small>Two minutes: when and where you’ll move, and a look at tomorrow’s meals</small></span>${icon('chevron')}</a>`;
+  const date = planningDate(state);
+  if (!isPlanned(state, date)) {
+    // From six in the evening (and after midnight, while you're still up).
+    if (new Date().getHours() < 18 && date !== store.today()) return '';
+    return `<a class="card plan-card" href="#/plan"><span class="cal-emoji big" aria-hidden="true">🌙</span><span class="grow"><strong>Plan tomorrow</strong><small>Two minutes: habits, meals, movement and your alarm · +${XP.plan} XP</small></span><span class="plan-go">${icon('chevron')}</span></a>`;
+  }
+  const left = planParts(state, date).tasks.filter((t) => !t.done);
+  if (!left.length) return '';
+  return `<a class="card plan-card ready" href="#/plan"><span class="cal-emoji big" aria-hidden="true">${left[0].emoji}</span><span class="grow"><strong>Get ready for tomorrow</strong><small>${left.length === 1 ? esc(left[0].text) : `${left.length} things before bed — first: ${esc(left[0].text)}`}</small></span><span class="plan-go">${icon('chevron')}</span></a>`;
+}
+
+/** Morning: what last night's plan said must leave the house with you (a lunchbox, a packed bag). */
+function takeCard(state, date) {
+  const h = new Date().getHours();
+  if (state.flags?.takeAck === date || h < 4 || h >= 17) return ''; // the morning and the working day, not the night before
+  const items = takeAlong(state, date);
+  if (!items.length) return '';
+  return `<div class="card take-card"><span class="cal-emoji big" aria-hidden="true">🎒</span><div class="grow"><strong>Don’t leave without</strong><ul>${items.map((t) => `<li><span aria-hidden="true">${t.emoji}</span> ${esc(t.take)}</li>`).join('')}</ul></div><button class="btn small" data-action="takeAck">Got it</button></div>`;
 }
 
 function dayLabel(date, today) {
@@ -100,6 +119,11 @@ function nextUp(state, date) {
   if (!hide && h < 12 && !state.weights.some((w) => w.date === date)) return card('Next up', 'Weigh in', 'Ten seconds · +5 XP', btn('Log', 'data-action="openWeigh"'));
   const nowMin = h * 60 + new Date().getMinutes();
   const due = meals.find((m) => !log[m.slot] && m.time <= nowMin + 30);
+  if (due && howOf(state, date, due.slot) === 'out') {
+    // You planned to eat out: lead with the intention you wrote last night.
+    const note = dayPlan(state, date).mindful[due.slot];
+    return card(`Next up · ${toHHMM(due.time)} ${slotLabel(due.slot)}`, 'Eating out', note ? `“${esc(note)}” · then log what you had` : 'Enjoy it, then log what you had · +10 XP', btn('Log', `data-action="openMeal" data-slot="${due.slot}" data-date="${date}"`));
+  }
   if (due) return card(`Next up · ${toHHMM(due.time)} ${slotLabel(due.slot)}`, esc(byId(due.recipeId).name), 'Log it, whatever you ate · +10 XP', btn('Log', `data-action="openMeal" data-slot="${due.slot}" data-date="${date}"`));
   const items = store.dayItems(state, date);
   const move = items.find((it) => it.kind !== 'rest' && !itemDone(state.workouts.log[date] || [], it));
@@ -309,12 +333,23 @@ export default {
     return `<header class="page-head"><div><div class="eyebrow">${fmtDate(date, { weekday: 'long', day: 'numeric', month: 'long' })} · Week ${store.weeksSinceStart(state, date) + 1}</div><h1>${past ? 'Fill in the gaps' : greeting()}</h1></div>${dayNav}</header>
       ${past ? `<div class="notice info past-day" style="align-items:center">${icon('calendar')}<div class="grow"><strong>${esc(dayLabel(date, today))}</strong> — anything you tick here is saved to that day.</div><a class="btn small" href="#/today">Back to today</a></div>` : banners(state, date)}
       <div class="today-grid">
-        <div class="tg-hero">${past ? '' : welcomeBack(state, date) + share.cheerCardHtml(state) + planCard(state) + wrapReadyCard(state, date)}${hero(state, date)}${past ? '' : bodyRingsCard(state, date) + nextUp(state, date)}${quickLog(state)}</div>
+        <div class="tg-hero">${past ? '' : welcomeBack(state, date) + share.cheerCardHtml(state) + takeCard(state, date) + planCard(state) + wrapReadyCard(state, date)}${hero(state, date)}${past ? '' : bodyRingsCard(state, date) + nextUp(state, date)}${quickLog(state)}</div>
         <div class="tg-day">${yourDay(state, date)}</div>
         <div class="tg-rest">${past ? '' : journeyCard(state, date) + firstWeek(state, date)}</div>
       </div>`;
   },
-  after(root, ctx) {
+  after(root, ctx, params = []) {
+    // "Log it" on a meal alarm or reminder lands here (#/today/log/lunch): open that meal's log, once.
+    if (params[0] !== 'log') logOpened = '';
+    else if (logOpened !== location.hash) {
+      logOpened = location.hash;
+      try {
+        history.replaceState(history.state, '', '#/today');
+      } catch (e) {
+        /* sandboxed: the address stays (logOpened keeps the sheet from opening again on every redraw) */
+      }
+      if (/^(breakfast|lunch|dinner|snack\d?)$/.test(params[1] || '')) openMealLog(ctx, params[1]);
+    }
     share.refresh(ctx); // cheers and sign-ups from your shared calendar (no-op if you haven't shared)
   },
   actions: {
@@ -332,6 +367,12 @@ export default {
     },
     activityDone(el, ev, ctx) {
       logPlannedActivity(ctx, el.dataset.id);
+    },
+    takeAck(el, ev, ctx) {
+      ctx.update((st) => {
+        st.flags = { ...(st.flags || {}), takeAck: store.today() };
+        return st;
+      }, { quiet: true });
     },
     dismissAlarmTip(el, ev, ctx) {
       ctx.update((st) => {

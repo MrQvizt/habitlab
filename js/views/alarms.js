@@ -1,6 +1,6 @@
 // Settings → Alarms & wake-up: a clock-app style page. Changes apply immediately.
 import { esc, icon } from '../ui/dom.js';
-import { alarmsOf, mealSlots, planMealTimes, STYLES, fmtTime, nextWake, nextDate, onceDate, morningOn, slotName, MAX_WAKE_ALARMS, FREE_CHOICES } from '../engine/alarms.js';
+import { alarmsOf, mealSlots, planMealTimes, STYLES, fmtTime, nextWake, nextDate, onceDate, morningOn, slotName, wakeDraft, MAX_WAKE_ALARMS, FREE_CHOICES } from '../engine/alarms.js';
 import { daySchedule, toMin } from '../engine/schedule.js';
 import { weekOrder, isoDate, addDays, parseDate, DAY_SHORT } from '../engine/util.js';
 import { VALUES, MESSAGE_SETS, DEFAULT_SETS, MAX_VALUES, MAX_OWN, VALUE_LEN, valueInfo, morningMessages, messageForDay, addReason, removeReason } from '../data/affirmations.js';
@@ -183,7 +183,7 @@ export function alarmsPage(state, params = []) {
     ${card(`<div class="row between nowrap"><div class="grow"><div class="al-kicker">Wind down</div><div class="al-time small">${fmtTime(t.wind)}</div></div>${sw('wind.on', a.wind.on, 'Wind-down reminder')}</div>
       <div class="row between" style="margin-top:8px"><label class="row nowrap" style="gap:8px;font-size:var(--text-sm)"><select data-change="alarmBefore" aria-label="Minutes before bed">${[30, 45, 60, 90].map((m) => `<option value="${m}" ${a.wind.before === m ? 'selected' : ''}>${m} min</option>`).join('')}</select> before bed</label>${styleSeg('wind.style', a.wind.style)}</div>
       ${soundRow(a, 'wind')}
-      <p class="al-note">Time to dim the lights and put screens away: bright screens before bed delay sleep and leave you groggier the next morning.</p>`, a.wind.on ? 'on' : '')}
+      <p class="al-note">Time to dim the lights and put screens away: bright screens before bed delay sleep and leave you groggier the next morning. Its button opens <a href="#/plan">Plan tomorrow</a>.</p>`, a.wind.on ? 'on' : '')}
     ${card(`<div class="row between nowrap"><div class="grow"><div class="al-kicker">Bedtime</div><div class="al-time small">${fmtTime(d.bed)}</div></div>${sw('bed.on', a.bed.on, 'Bedtime alarm')}</div>
       <div class="row between" style="margin-top:8px"><a href="#/settings/day" style="font-size:var(--text-sm)">Change your sleep window</a>${styleSeg('bed.style', a.bed.style)}</div>
       ${soundRow(a, 'bed')}
@@ -191,7 +191,7 @@ export function alarmsPage(state, params = []) {
     ${card(`<div class="row between nowrap"><div class="grow"><div class="al-kicker">Meals</div><div class="al-meals">${slots.filter((s) => mt[s] != null).map((s) => `<span>${fmtTime(mt[s])}</span>`).join('')}</div></div>${sw('meals.on', a.meals.on, 'Meal alarms')}</div>
       <div class="row between" style="margin-top:8px"><label class="row nowrap" style="gap:8px;font-size:var(--text-sm)"><input type="checkbox" data-change="alarmSet" data-path="meals.snacks" ${a.meals.snacks ? 'checked' : ''}> Snacks too</label>${styleSeg('meals.style', a.meals.style)}</div>
       ${soundRow(a, 'meals')}
-      <p class="al-note">From your day schedule, so meals come at regular times.${a.quiet.on && a.wake.list.length ? ' On a morning when you’re up later, the first chime waits for you.' : ''}</p>`, a.meals.on ? 'on' : '')}
+      <p class="al-note">From your day schedule, so meals come at regular times — or the times you set for a day when you planned it the evening before. “Log it” opens that meal’s log.${a.quiet.on && a.wake.list.length ? ' On a morning when you’re up later, the first chime waits for you.' : ''}</p>`, a.meals.on ? 'on' : '')}
     <p class="muted" style="font-size:var(--text-sm)">Times come from <a href="#/settings/day">Your day</a>. Quiet nudges to log meals and keep your streak are in <a href="#/settings/reminders">Reminders</a>.</p>
     <div class="card"><label class="row between nowrap" style="font-size:var(--text-sm)"><span>Snooze length <span class="hint" style="display:block">Change it with − and + on the alarm screen too</span></span><select data-change="alarmSnooze">${[...new Set([1, 3, 5, 10, 15, 20, a.snooze])].sort((x, y) => x - y).map((m) => `<option value="${m}" ${a.snooze === m ? 'selected' : ''}>${m} minutes</option>`).join('')}</select></label></div>
 
@@ -241,8 +241,6 @@ const setPath = (st, path, value) => {
   st.alarms[k] = { ...(st.alarms[k] || {}), [f]: value };
 };
 
-/** Your wake-up alarms as they are saved: [{id, time, days, on, date?, skip?}]. */
-const wakeDraft = (st) => alarmsOf(st).wake.list.map((w) => ({ id: w.id, time: w.time, days: [...w.days], on: w.on, ...(w.date ? { date: w.date } : {}), ...(w.skip ? { skip: w.skip } : {}) }));
 const putWakes = (st, list) => {
   st.alarms = { ...(st.alarms || {}) };
   st.alarms.wake = { ...(st.alarms.wake || {}), list };

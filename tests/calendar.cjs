@@ -81,9 +81,9 @@ const base = process.argv[2] || 'http://localhost:8771/';
   await page.reload();
   await page.waitForSelector('.k-event.is-done:has-text("Walk with friends")').catch(() => errors.push('done walk should stay done after reload'));
   // Plan tomorrow: give tomorrow's first planned session a time and place; it's linked, not duplicated
-  await page.goto(base + '#/plan');
+  await page.goto(base + '#/plan/move'); // the movement step of the evening plan
   await page.waitForSelector('main h1:has-text("Plan tomorrow")'); // not Today's evening "Plan tomorrow" card
-  const tmr = ymd(new Date(Date.now() + 864e5));
+  const tmr = await page.getAttribute('.pm', 'data-date'); // tomorrow (or, after midnight, the day just begun)
   if (await page.locator('form[data-form=planSetWhen]').count()) {
     const key = await page.getAttribute('form[data-form=planSetWhen] >> nth=0', 'data-key');
     await page.fill('form[data-form=planSetWhen] >> nth=0 >> input[name=time]', '07:15');
@@ -104,9 +104,9 @@ const base = process.argv[2] || 'http://localhost:8771/';
   } else {
     await page.waitForSelector('text=Rest day on the plan');
   }
-  await page.goto(base + '#/plan');
+  await page.goto(base + '#/plan/wake'); // the last step
   await page.click('button[data-action=planDone]');
-  await page.waitForSelector('text=Tomorrow is planned.');
+  await page.waitForSelector('.pm-done h1:has-text("Tomorrow is planned")');
   if ((await page.evaluate(() => JSON.parse(localStorage.getItem('habitlab.v1')).flags.planned)) !== tmr) errors.push('planned flag');
 
   // Share: create a link (publishes only open events)
@@ -219,7 +219,9 @@ const base = process.argv[2] || 'http://localhost:8771/';
     await page.mouse.up();
     await page.waitForTimeout(400);
   };
-  await page.locator(`.cal-day[data-drop-date="${wk1}"]`).scrollIntoViewIfNeeded();
+  // Bring the event into view clear of the sticky top bar, with the next day below it (a day can be tall:
+  // on the last day of your week, next week's meals are already in the list).
+  await page.locator(`.cal-day[data-drop-date="${wk}"] .cal-ev:has-text("Yoga")`).evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 160));
   await dragTo(`.cal-day[data-drop-date="${wk}"] .cal-ev:has-text("Yoga")`, `.cal-day[data-drop-date="${wk1}"]`);
   let evs = await page.evaluate(() => JSON.parse(localStorage.getItem('habitlab.v1')).events);
   const series = evs.find((e) => e.id === yoga.id);

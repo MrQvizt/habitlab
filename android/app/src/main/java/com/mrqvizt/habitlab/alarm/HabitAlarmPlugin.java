@@ -38,14 +38,14 @@ public class HabitAlarmPlugin extends Plugin {
 
     @Override
     public void load() {
-        if (getActivity() != null) capture(getActivity().getIntent());
+        if (getActivity() != null) capture(getContext(), getActivity().getIntent());
         AlarmReceiver.channels(getContext());
     }
 
     @Override
     protected void handleOnNewIntent(Intent intent) {
         super.handleOnNewIntent(intent);
-        if (capture(intent)) {
+        if (capture(getContext(), intent)) {
             JSObject o = new JSObject();
             o.put("route", pendingRoute);
             o.put("message", pendingMessage);
@@ -57,10 +57,33 @@ public class HabitAlarmPlugin extends Plugin {
         }
     }
 
-    private static boolean capture(Intent intent) {
+    private static boolean capture(Context ctx, Intent intent) {
         if (intent == null) return false;
         String r = intent.getStringExtra("habit_route");
         if (r == null) return false;
+        // Opened by an alarm's own button ("Log it", "Plan tomorrow"): stop the ringing and clear the chime.
+        if (intent.getBooleanExtra("habit_stop", false)) {
+            try {
+                ctx.startService(new Intent(ctx, AlarmService.class).setAction(AlarmService.ACTION_DISMISS));
+            } catch (Exception ignored) {
+                // not allowed to start the service right now: the alarm's own buttons still stop it
+            }
+        }
+        int cancel = intent.getIntExtra("habit_cancel", 0);
+        if (cancel != 0) {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(cancel);
+            if (cancel == AlarmService.CHIME_ID) {
+                // A chime that is still playing: its sound stops too.
+                try {
+                    ctx.startService(new Intent(ctx, AlarmService.class).setAction(AlarmService.ACTION_CHIME_STOP));
+                } catch (Exception ignored) {
+                    // the notification is gone; the chime ends by itself in a few seconds
+                }
+            }
+        }
+        intent.removeExtra("habit_stop");
+        intent.removeExtra("habit_cancel");
         pendingRoute = r;
         pendingMessage = intent.getStringExtra("habit_message");
         pendingWake = intent.getStringExtra("habit_wake");

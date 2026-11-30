@@ -82,7 +82,7 @@ function ownCard(full) {
 }
 
 /** All 3 slots in use: choose one to swap out for the new habit (its history is kept). */
-function swapSheet(state, id) {
+export function swapSheet(state, id) {
   const h = habitById(id);
   const date = store.today();
   return `<div class="sheet-head"><div><div class="over">All ${MAX_ACTIVE} slots are in use</div><h2>Swap in “${esc(h?.title || '')}”</h2></div><button class="icon-btn" data-action="sheetClose" aria-label="Close">${icon('x')}</button></div>
@@ -93,6 +93,40 @@ function swapSheet(state, id) {
       const days = daysBetween(a.started, date) + 1;
       return `<li><div class="lrow"><span class="body"><span class="title" style="display:block">${esc(x?.title || a.id)}</span><span class="sub" style="display:block">Day ${days}${est ? ' · sticking — ready to graduate' : ''}</span></span><button class="btn small ${est ? 'primary' : ''}" data-action="swapHabit" data-id="${esc(id)}" data-out="${esc(a.id)}" ${est ? 'data-grad="1"' : ''}>${est ? 'Graduate & swap' : 'Swap out'}</button></div></li>`;
     }).join('')}</ul>`;
+}
+
+// Adding, removing and swapping an active habit: shared with Plan tomorrow, where the evening starts
+// with "are these the habits you want to do tomorrow?".
+
+/** Start a habit (or, with all slots in use, ask which one to swap out). */
+export function addHabit(ctx, id) {
+  if (ctx.state.habits.active.length >= MAX_ACTIVE) return openSheet(swapSheet(ctx.state, id), { label: 'Swap a habit' });
+  ctx.undoable(`Added: ${habitById(id).title}`, (st) => {
+    if (st.habits.active.length >= MAX_ACTIVE || st.habits.active.some((a) => a.id === id)) return st;
+    st.habits.active.push({ id, cue: habitById(id).cue || 'After I…', started: store.today(), automaticity: null });
+    return st;
+  });
+}
+
+/** Stop tracking a habit (its history is kept, and Undo brings it back). */
+export function removeHabit(ctx, id) {
+  closeSheet();
+  ctx.undoable('Stopped tracking — history kept', (st) => {
+    st.habits.active = st.habits.active.filter((a) => a.id !== id);
+    return st;
+  });
+}
+
+/** Swap `out` for `id`; `graduate` moves the old one to your graduated habits. */
+export function swapHabitIn(ctx, id, out, graduate = false) {
+  const title = habitById(id)?.title;
+  closeSheet();
+  ctx.undoable(`Swapped in: ${title}`, (st) => {
+    st.habits.active = st.habits.active.filter((a) => a.id !== out);
+    if (graduate) st.habits.retired = [...st.habits.retired.filter((r) => r.id !== out), { id: out, date: store.today() }];
+    if (!st.habits.active.some((a) => a.id === id)) st.habits.active.push({ id, cue: habitById(id).cue || 'After I…', started: store.today(), automaticity: null });
+    return st;
+  });
 }
 
 export default {
@@ -217,32 +251,13 @@ export default {
       });
     },
     remove(el, ev, ctx) {
-      const id = el.dataset.id;
-      closeSheet();
-      ctx.undoable('Stopped tracking — history kept', (st) => {
-        st.habits.active = st.habits.active.filter((a) => a.id !== id);
-        return st;
-      });
+      removeHabit(ctx, el.dataset.id);
     },
     add(el, ev, ctx) {
-      const id = el.dataset.id;
-      if (ctx.state.habits.active.length >= MAX_ACTIVE) return openSheet(swapSheet(ctx.state, id), { label: 'Swap a habit' });
-      ctx.undoable(`Added: ${habitById(id).title}`, (st) => {
-        if (st.habits.active.length >= MAX_ACTIVE || st.habits.active.some((a) => a.id === id)) return st;
-        st.habits.active.push({ id, cue: habitById(id).cue, started: store.today(), automaticity: null });
-        return st;
-      });
+      addHabit(ctx, el.dataset.id);
     },
     swapHabit(el, ev, ctx) {
-      const { id, out } = el.dataset;
-      const title = habitById(id)?.title;
-      closeSheet();
-      ctx.undoable(`Swapped in: ${title}`, (st) => {
-        st.habits.active = st.habits.active.filter((a) => a.id !== out);
-        if (el.dataset.grad) st.habits.retired = [...st.habits.retired.filter((r) => r.id !== out), { id: out, date: store.today() }];
-        if (!st.habits.active.some((a) => a.id === id)) st.habits.active.push({ id, cue: habitById(id).cue || 'After I…', started: store.today(), automaticity: null });
-        return st;
-      });
+      swapHabitIn(ctx, el.dataset.id, el.dataset.out, !!el.dataset.grad);
     },
     filter(el, ev, ctx) {
       filter = el.dataset.value;

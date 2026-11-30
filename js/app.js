@@ -1,7 +1,7 @@
 // Habit Lab — app shell: routing, persistence and event delegation.
 import * as store from './store.js';
 import { icon, formData } from './ui/dom.js';
-import { setWeekStart } from './engine/util.js';
+import { setWeekStart, addDays, weekStart } from './engine/util.js';
 import onboarding from './views/onboarding.js';
 import { goalHint } from './views/onboarding.js';
 import todayView from './views/today.js';
@@ -264,7 +264,11 @@ function renderRoute() {
   // Make sure derived data (this week's plan, workout progress) exists before rendering.
   if (state.profile) {
     let s = store.ensureProgress(state);
-    const { state: s2 } = store.ensurePlan(s);
+    let { state: s2 } = store.ensurePlan(s);
+    // On the last day of your week, tomorrow's meals belong to a week that hasn't started: build it now,
+    // so Plan tomorrow, the meal alarms and the morning's reminders have something to go on.
+    const tomorrow = addDays(store.today(), 1);
+    if (weekStart(tomorrow) !== weekStart(store.today())) s2 = store.ensurePlan(s2, tomorrow).state;
     if (s2 !== state) {
       state = s2;
       store.save(state);

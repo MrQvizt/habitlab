@@ -29,6 +29,7 @@ export const XP = {
   badge: 50,
   wrap: 30, // opening last week's Body Wrap to the end
   wake: 10, // morning intention after the wake-up alarm
+  plan: 10, // planning tomorrow the evening before
 };
 
 // Level n starts at 50·n·(n−1) XP: 0, 100, 300, 600, 1000, 1500 …  A full, active day is ~150–200 XP.
@@ -96,6 +97,7 @@ export function dayAwards(state, date, { habitsOnly = false } = {}) {
   if (state.checkins?.some((c) => c.date === date)) add(`checkin:${date}`, 'checkin', 'Weekly check-in', XP.checkin);
   for (const [ws, seen] of Object.entries(state.wraps || {})) if (seen === date) add(`wrap:${ws}`, 'wrap', 'Body Wrap opened', XP.wrap);
   if (state.wakes?.[date]) add(`wake:${date}`, 'wake', 'Morning intention', XP.wake);
+  if (state.planned?.[date]) add(`plan:${date}`, 'plan', 'Planned tomorrow', XP.plan);
   if (quests(state, date, { habitsOnly }).every((q) => q.done)) add(`perfect:${date}`, 'perfect', 'Perfect day', XP.perfectDay);
   return out;
 }
@@ -188,6 +190,8 @@ export const BADGES = [
   { id: 'full_body', name: 'Full Body Week', icon: 'star', how: 'Close all body rings in one week', check: (s) => s.body.allClosed >= 1 },
   { id: 'morning_7', name: 'Rise & Shine', icon: 'clock', how: 'Start 7 days with a morning intention', check: (s) => s.wakes >= 7 },
   { id: 'morning_30', name: 'Morning Person', icon: 'clock', how: 'Start 30 days with a morning intention', check: (s) => s.wakes >= 30 },
+  { id: 'plan_7', name: 'Night-Before Planner', icon: 'calendar', how: 'Plan tomorrow on 7 evenings', check: (s) => s.plans >= 7 },
+  { id: 'plan_30', name: 'Master of Tomorrow', icon: 'calendar', how: 'Plan tomorrow on 30 evenings', check: (s) => s.plans >= 30 },
   { id: 'weigh_7', name: 'Trend Spotter', icon: 'scale', how: 'Log 7 weigh-ins', check: (s) => s.weighIns >= 7, weight: true },
   { id: 'milestone_5', name: '5% Health Win', icon: 'progress', how: 'Reach a 5% loss — real health benefits start here', check: (s) => s.lostPct >= 5, weight: true },
   { id: 'milestone_10', name: '10% Health Win', icon: 'progress', how: 'Reach a 10% loss', check: (s) => s.lostPct >= 10, weight: true },
@@ -206,7 +210,7 @@ function dayFingerprint(state, date, idx) {
   const plan = mealsFor(state, date).map((m) => m.slot + ':' + m.recipeId).join(',');
   return JSON.stringify([
     state.mealLog?.[date], plan, state.habits?.log?.[date], state.workouts?.log?.[date], state.steps?.[date] || 0,
-    idx.weighed.has(date), idx.checked.has(date), idx.wraps.get(date) || null, state.wakes?.[date] || null,
+    idx.weighed.has(date), idx.checked.has(date), idx.wraps.get(date) || null, state.wakes?.[date] || null, state.planned?.[date] || null,
   ]);
 }
 function dayIndexes(state) {
@@ -274,6 +278,7 @@ export function summary(state, today, { habitsOnly = false, trendKg = null } = {
   stats.bestWeekMinutes = bestWeek;
   stats.wraps = Object.keys(state.wraps || {}).length;
   stats.wakes = Object.keys(state.wakes || {}).length;
+  stats.plans = Object.keys(state.planned || {}).length;
   stats.body = bodyCollection(state, today, { habitsOnly });
   const trend = trendKg ?? p.weightKg;
   stats.lostPct = p.startWeightKg && trend ? ((p.startWeightKg - trend) / p.startWeightKg) * 100 : 0;
