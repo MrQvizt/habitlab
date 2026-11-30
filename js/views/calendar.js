@@ -14,9 +14,11 @@ import { CARDIO } from '../data/exercises.js';
 import { buzz } from '../ui/celebrate.js';
 import * as share from '../share.js';
 import { mealsFor, slotLabel } from './shared.js';
-import { byId } from '../engine/meals.js';
+import { byId, scaledNutrition } from '../engine/meals.js';
 import { daySchedule, toHHMM, toMin } from '../engine/schedule.js';
-import { alarmsOf, wakeAlarmOn } from '../engine/alarms.js';
+import { alarmsOf, alarmTimes, wakeAlarmOn } from '../engine/alarms.js';
+import { planDay } from '../engine/dayplan.js';
+import { habitById } from '../engine/habits.js';
 
 export const EVENT_KINDS = {
   walk: { label: 'Walk', emoji: '🚶', move: true },
@@ -26,22 +28,28 @@ export const EVENT_KINDS = {
   cooking: { label: 'Batch cooking', emoji: '🍲' },
   shopping: { label: 'Food shopping', emoji: '🛒' },
   habit: { label: 'Habit', emoji: '✅' },
+  work: { label: 'Work', emoji: '💼' },
+  appointment: { label: 'Appointment', emoji: '🩺' },
+  social: { label: 'Social', emoji: '🎉' },
+  family: { label: 'Family', emoji: '🏡' },
+  errand: { label: 'Errand', emoji: '🛍️' },
+  me: { label: 'Me time', emoji: '☕' },
   other: { label: 'Other', emoji: '📌' },
 };
-const QUICK = [['walk', 'Walk'], ['cooking', 'Batch cooking'], ['workout', 'Gym'], ['outdoors', 'Hike'], ['sport', 'Swim'], ['shopping', 'Food shopping'], ['cooking', 'Meal prep'], ['walk', 'Walk with friends']];
+const QUICK = [['walk', 'Walk'], ['workout', 'Gym'], ['work', 'Work'], ['appointment', 'Appointment'], ['social', 'Dinner with friends'], ['family', 'Family time'], ['errand', 'Errands'], ['me', 'Me time'], ['cooking', 'Meal prep'], ['shopping', 'Food shopping'], ['outdoors', 'Hike'], ['sport', 'Swim'], ['walk', 'Walk with friends']];
 const VIEWS = [['day', 'Day'], ['3day', '3 days'], ['week', 'Week'], ['month', 'Month'], ['list', 'Schedule']];
 const SHORT_VIEW = { '3day': '3 days', list: 'List' }; // fits a phone's toolbar
 const DAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 let H0 = 6; // first hour shown in the time grid (earlier if you wake before 6)
 const H1 = 24;
-const PX = 48; // pixels per hour
+let PX = 48; // pixels per hour (taller in the single-day view, so everything in your day fits)
 
 const loadView = () => {
   try {
     const v = localStorage.getItem('habitlab.calView');
-    return VIEWS.some(([k]) => k === v) ? v : '3day';
+    return VIEWS.some(([k]) => k === v) ? v : 'day';
   } catch (e) {
-    return '3day';
+    return 'day';
   }
 };
 const LAYERS = [['meals', '🍽 Meals'], ['sleep', '😴 Sleep']];
@@ -112,7 +120,7 @@ function chip(e) {
   const k = EVENT_KINDS[e.kind] || EVENT_KINDS.other;
   return `<button class="cal-chip k-${e.kind}" data-action="calEdit" ${dragAttrs(e)} title="${esc(e.title)}">${k.emoji} ${e.time ? `<b>${esc(e.time)}</b> ` : ''}${esc(e.title)}${e.series ? ' ↻' : ''}</button>`;
 }
-const planChip = (it, date) => `<button class="cal-chip plan" data-action="calFromPlan" ${planAttrs(it, date)}>${planEmoji(it)} ${esc(itemName(it))}</button>`;
+const planChip = (it, date) => `<button class="cal-chip plan" data-action="openPlanItem" ${planAttrs(it, date)}>${planEmoji(it)} ${esc(itemName(it))}</button>`;
 
 function eventRow(state, e) {
   const k = EVENT_KINDS[e.kind] || EVENT_KINDS.other;
@@ -132,7 +140,7 @@ function listView(state, from, days = 14) {
     out.push(`<section class="cal-day ${d === today ? 'today' : ''}" data-drop-date="${d}" aria-label="${esc(fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long' }))}">
       <div class="cal-date"><b>${esc(fmtDate(d, { weekday: 'short' }))}</b><span>${new Date(d + 'T12:00').getDate()}</span></div>
       <ul class="cal-items">
-        ${plan.map((it) => `<li><button class="cal-plan" data-action="calFromPlan" ${planAttrs(it, d)}><span class="cal-emoji" aria-hidden="true">${planEmoji(it)}</span><span class="grow">${esc(itemName(it))}<small>From your plan · tap to set a time and place</small></span></button></li>`).join('')}
+        ${plan.map((it) => `<li><button class="cal-plan" data-action="openPlanItem" ${planAttrs(it, d)}><span class="cal-emoji" aria-hidden="true">${planEmoji(it)}</span><span class="grow">${esc(itemName(it))}<small>From your plan · tap to start, move or set a time</small></span></button></li>`).join('')}
         ${evs.map((e) => eventRow(state, e)).join('')}
         ${rhythmRow(state, d)}
         <li><button class="cal-add" data-action="calAdd" data-date="${d}">${icon('plus')} Add</button></li>
@@ -148,7 +156,98 @@ function rhythmRow(state, d) {
   return `<li class="cal-rhythm">${sl ? `<a class="cal-sleep-link" href="#/settings/day">☀️ Up ${toHHMM(sl.wake)}</a>` : ''}${meals.map((m) => mealBtn(m, d)).join('')}${sl ? `<a class="cal-sleep-link" href="#/settings/day">🌙 Bed ${toHHMM(sl.bed % 1440)}</a>` : ''}</li>`;
 }
 
+// ---------- Your whole day (the Day view): meals, habits, weigh-in, what you ate, movement, events ----------
+const logged = (state, date, it) => (state.workouts.log[date] || []).some((x) => (it.kind === 'strength' ? x.kind === 'strength' && x.variant === it.variant : it.kind === 'activity' ? x.actId === it.id : x.kind === 'cardio'));
+/** Everything on a date that has a time, as blocks {s, f, html}, plus the untimed items and a count of what's done. */
+function wholeDay(state, d) {
+  const today = store.today();
+  const past = d <= today;
+  const hide = store.habitsOnly(state);
+  const meals = hide ? [] : mealsOn(state, d);
+  const habits = store.visibleHabits(state);
+  const plan = planDay(state.profile, { meals, habits, weigh: !hide && !habits.some((a) => a.id === 'weigh_daily') });
+  const hlog = state.habits.log[d] || {};
+  const out = [];
+  const any = [];
+  let done = 0;
+  let total = 0;
+  const count = (isDone) => {
+    total++;
+    if (isDone) done++;
+  };
+  const tick = (isDone) => (isDone ? '<span class="cgx-tick" aria-label="done">✓</span>' : '');
+  for (const it of plan.timed) {
+    if (it.kind === 'meal') {
+      const m = meals.find((x) => x.slot === it.slot);
+      if (!m) continue;
+      count(m.done);
+      const r = byId(m.recipeId);
+      const len = m.slot.startsWith('snack') ? 20 : 30;
+      out.push({ s: m.time, f: m.time + len, html: (style) => `<button class="cg-ev cgx k-meal${m.done ? ' done' : ''}" style="${style}" data-action="openMeal" data-slot="${esc(m.slot)}" data-date="${d}" data-drag="meal" data-id="${esc(m.slot)}" data-title="${esc(slotLabel(m.slot))}"><b>🍽 ${esc(slotLabel(m.slot))} · ${esc(m.name)}</b><small>${toHHMM(m.time)}${r ? ` · ${Math.round(scaledNutrition(r, m.scale).kcal / 10) * 10} kcal` : ''}</small>${tick(m.done)}</button>` });
+    } else if (it.kind === 'habit') {
+      const a = habits.find((x) => x.id === it.id);
+      const h = habitById(it.id);
+      if (!a || !h) continue;
+      const isDone = !!hlog[it.id];
+      count(isDone);
+      out.push({ s: it.time, f: it.time + 20, html: (style) => `<button class="cg-ev cgx k-habitx${isDone ? ' done' : ''}" style="${style}" data-action="calHabit" data-id="${esc(it.id)}" data-date="${d}" data-drag="habit" data-title="${esc(h.title)}"><b>✅ ${esc(h.title)}</b><small>${esc(it.label || toHHMM(it.time))}</small>${tick(isDone)}</button>` });
+    } else if (it.kind === 'weigh') {
+      const isDone = state.weights.some((w) => w.date === d);
+      count(isDone);
+      out.push({ s: it.time, f: it.time + 15, html: (style) => `<button class="cg-ev cgx k-weigh${isDone ? ' done' : ''}" style="${style}" data-action="calWeigh" data-date="${d}"><b>⚖️ Weigh-in</b>${tick(isDone)}</button>` });
+    }
+  }
+  for (const a of plan.anytime) {
+    const h = habitById(a.id);
+    if (!h) continue;
+    const isDone = !!hlog[a.id];
+    count(isDone);
+    any.push(`<button class="cal-chip k-habitx${isDone ? ' done' : ''}" data-action="calHabit" data-id="${esc(a.id)}" data-date="${d}">✅ ${esc(h.title)}${isDone ? ' ✓' : ''}</button>`);
+  }
+  // Food you added off the plan, where you ate it
+  for (const x of state.extras[d] || []) {
+    if (!x.at) continue;
+    const t = toMin(x.at);
+    out.push({ s: t, f: t + 15, html: (style) => `<div class="cg-ev cgx k-extra done" style="${style}"><b>🍴 ${esc(x.label || 'Something you ate')}</b>${hide ? '' : `<small>${x.at} · ${Math.round(x.kcal)} kcal</small>`}</div>` });
+  }
+  // Planned movement: done or not (timed ones are events, untimed sit in "any time")
+  for (const it of plannedOn(state, d)) {
+    const isDone = past && logged(state, d, it);
+    count(isDone);
+  }
+  return { blocks: out, any, done, total };
+}
+
 // ---------- Day / 3 days / Week (time grid) ----------
+const eventBlock = (e, style) => {
+  const k = EVENT_KINDS[e.kind] || EVENT_KINDS.other;
+  return `<button class="cg-ev k-${e.kind}" data-action="calEdit" ${dragAttrs(e)} style="${style}"><b>${k.emoji} ${esc(e.title)}${e.series ? ' ↻' : ''}</b><small>${esc(e.time)}${e.place ? ` · ${esc(e.place)}` : ''}</small></button>`;
+};
+/** Lanes for any blocks {s, f}: overlapping ones sit side by side. */
+function spanLanes(items) {
+  const sorted = items.map((it) => ({ it, s: it.s, f: it.f })).sort((a, b) => a.s - b.s || b.f - a.f);
+  const out = [];
+  let cluster = [];
+  let end = -1;
+  const flush = () => {
+    const lanesEnd = [];
+    for (const x of cluster) {
+      let l = lanesEnd.findIndex((e) => e <= x.s);
+      if (l < 0) l = lanesEnd.push(0) - 1;
+      lanesEnd[l] = x.f;
+      x.lane = l;
+    }
+    for (const x of cluster) out.push({ it: x.it, lane: x.lane, n: lanesEnd.length });
+    cluster = [];
+  };
+  for (const x of sorted) {
+    if (x.s >= end && cluster.length) flush();
+    cluster.push(x);
+    end = Math.max(end, x.f);
+  }
+  if (cluster.length) flush();
+  return out;
+}
 /** Side-by-side lanes for overlapping events in one day. */
 function lanes(evs) {
   const items = evs.map((e) => ({ e, s: toMin(e.time), f: toMin(e.time) + (e.dur || 60) })).sort((a, b) => a.s - b.s || b.f - a.f);
@@ -177,6 +276,9 @@ function lanes(evs) {
 
 function gridView(state, days) {
   const today = store.today();
+  const single = days.length === 1;
+  PX = single ? 64 : 48;
+  const whole = single ? wholeDay(state, days[0]) : null;
   const all = expand(state.events, days[0], days.at(-1));
   const sleeps = Object.fromEntries(days.map((d) => [d, sleepOn(state, d)]));
   H0 = Math.min(6, ...days.map((d) => (sleeps[d] ? Math.floor(sleeps[d].wake / 60) : 6)));
@@ -187,19 +289,33 @@ function gridView(state, days) {
   const head = days.map((d) => `<button class="cg-dayhead ${d === today ? 'today' : ''}" data-action="calGoDay" data-date="${d}" aria-label="${esc(fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long' }))}"><span>${DAY_SHORT[weekdayOf(d)]}</span><b>${new Date(d + 'T12:00').getDate()}</b></button>`).join('');
   const allday = days.map((d) => {
     const evs = all.filter((e) => e.date === d);
-    return `<div class="cg-adcell" data-drop-date="${d}">${looseplan(state, d, evs).map((it) => planChip(it, d)).join('')}${evs.filter((e) => !e.time).map(chip).join('')}</div>`;
+    return `<div class="cg-adcell" data-drop-date="${d}">${looseplan(state, d, evs).map((it) => planChip(it, d)).join('')}${evs.filter((e) => !e.time).map(chip).join('')}${whole ? whole.any.join('') : ''}</div>`;
   }).join('');
   const cols = days.map((d) => {
     const timed = all.filter((e) => e.date === d && e.time);
     // Meals sit as small tags on the right and never squeeze your activities; an activity at the same
     // time leaves them room on the right.
-    const meals = mealsOn(state, d);
+    const meals = single ? [] : mealsOn(state, d); // the Day view draws meals as full blocks instead
     const mealSpans = meals.map((m) => [m.time, m.time + (m.slot.startsWith('snack') ? 15 : 30)]);
     const mealTags = meals.map((m) => {
       const top = Math.max(0, (m.time - H0 * 60) / 60 * PX);
       // In the grid just the time fits; the meal's name is in the label and one tap away.
       return `<button class="cg-ev cg-meal${m.done ? ' done' : ''}" style="top:${top}px" data-action="openMeal" data-slot="${esc(m.slot)}" data-date="${d}" aria-label="${esc(`${slotLabel(m.slot)} at ${toHHMM(m.time)}: ${m.name}${m.done ? ' (logged)' : ''}`)}">${m.done ? '✓' : '🍽'} ${toHHMM(m.time)}</button>`;
     }).join('');
+    // Day view: your events and everything else in the day share lanes, so nothing hides another.
+    if (single) {
+      const items = [...timed.map((e) => ({ s: toMin(e.time), f: toMin(e.time) + (e.dur || 60), html: (style) => eventBlock(e, style) })), ...whole.blocks];
+      const sl = sleeps[d];
+      const y = (m) => (m - H0 * 60) / 60 * PX;
+      const sleep = sl ? `${sl.wake > H0 * 60 ? `<div class="cg-sleep am" style="top:0;height:${y(sl.wake)}px"><a href="#/settings/day">${sl.alarm ? '⏰' : '☀️'} Up ${toHHMM(sl.wake)}</a></div>` : ''}${sl.bed < H1 * 60 ? `<div class="cg-sleep pm" style="top:${y(sl.bed)}px;height:${(H1 * 60 - sl.bed) / 60 * PX}px"><a href="#/settings/day">🌙 Bed ${toHHMM(sl.bed % 1440)}</a></div>` : ''}` : '';
+      const nowLine = d === today && nowMin >= H0 * 60 ? `<span class="cg-now" style="top:${(nowMin - H0 * 60) / 60 * PX}px" aria-hidden="true"></span>` : '';
+      const html = spanLanes(items).map(({ it, lane, n }) => {
+        const top = Math.max(0, (it.s - H0 * 60) / 60 * PX);
+        const height = Math.max(26, (Math.min(it.f, H1 * 60) - Math.max(it.s, H0 * 60)) / 60 * PX - 2);
+        return it.html(`top:${top}px;height:${height}px;left:calc(${(lane / n) * 100}% + 1px);width:calc(${100 / n}% - 3px)`);
+      }).join('');
+      return `<div class="cg-col ${d === today ? 'today' : ''}" role="group" data-drop-date="${d}" data-grid="1" data-action="calSlot" data-date="${d}" aria-label="${esc(fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long' }))}: tap a time to add">${sleep}${nowLine}${html}</div>`;
+    }
     const blocks = lanes(timed).map(({ e, s, f, lane, n }) => {
       const top = Math.max(0, (s - H0 * 60) / 60 * PX);
       const height = Math.max(24, (Math.min(f, H1 * 60) - Math.max(s, H0 * 60)) / 60 * PX - 2);
@@ -214,7 +330,8 @@ function gridView(state, days) {
     const nowLine = d === today && nowMin >= H0 * 60 ? `<span class="cg-now" style="top:${(nowMin - H0 * 60) / 60 * PX}px" aria-hidden="true"></span>` : '';
     return `<div class="cg-col ${d === today ? 'today' : ''}" role="group" data-drop-date="${d}" data-grid="1" data-action="calSlot" data-date="${d}" aria-label="${esc(fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long' }))}: tap a time to add">${sleep}${nowLine}${mealTags}${blocks}</div>`;
   }).join('');
-  return `<div class="cg" style="--cols:${days.length}">
+  const sum = whole && whole.total ? `<div class="cg-sum"><span class="cg-sum-bar"><span style="width:${Math.round((whole.done / whole.total) * 100)}%"></span></span><span>${days[0] <= today ? `<b>${whole.done} of ${whole.total}</b> done` : `<b>${whole.total}</b> things planned`}</span><span class="muted">Hold and drag to move</span></div>` : '';
+  return `${sum}<div class="cg" style="--cols:${days.length}">
     <div class="cg-head"><span class="cg-gutter"></span>${head}</div>
     <div class="cg-allday"><span class="cg-gutter">All day</span>${allday}</div>
     <div class="cg-scroll" role="region" aria-label="Times of day" tabindex="0"><div class="cg-body" style="height:${(H1 - H0) * PX}px"><div class="cg-hours" aria-hidden="true">${hours.join('')}</div>${cols}</div></div>
@@ -237,7 +354,7 @@ function monthView(state, monthAnchor) {
     const plan = looseplan(state, d, evs);
     // Like a phone calendar's month: one line per item with its title (cut to fit); the full title is in the label.
     const mini = (e) => `<button class="cm-item k-${e.kind}" data-action="calEdit" ${dragAttrs(e)} aria-label="${esc(`${e.title}${e.time ? ` at ${e.time}` : ''}`)}">${esc(e.title)}</button>`;
-    const miniPlan = (it) => `<button class="cm-item plan" data-action="calFromPlan" ${planAttrs(it, d)} aria-label="${esc(itemName(it))} (planned)">${esc(planShort(it))}</button>`;
+    const miniPlan = (it) => `<button class="cm-item plan" data-action="openPlanItem" ${planAttrs(it, d)} aria-label="${esc(itemName(it))} (planned)">${esc(planShort(it))}</button>`;
     const items = [...evs.map(mini), ...plan.map(miniPlan)];
     const fit = items.length > 3 ? 2 : 3; // room for "N more"
     return `<div class="cm-cell ${d.slice(0, 7) !== month ? 'other' : ''} ${d === today ? 'today' : ''}" data-drop-date="${d}">
@@ -355,6 +472,24 @@ export function dropOn(ctx, d, toDate, time) {
       }, { quiet: true });
       ctx.toast(`Moved to ${fmtDate(toDate, { weekday: 'long' })}${time ? ` ${time}` : ''}`);
     }
+  } else if (d.kind === 'meal') {
+    // Meals stay on their day; drag one to the time you'll actually eat it (just this day).
+    if (toDate !== d.date) return ctx.toast('Meals stay on their day — drag up or down to change the time.');
+    if (!time) return;
+    ctx.update((st) => {
+      st.mealTimes = { ...(st.mealTimes || {}), [d.date]: { ...(st.mealTimes?.[d.date] || {}), [d.id]: time } };
+      return st;
+    }, { quiet: true });
+    ctx.toast(`${d.title} at ${time} on ${fmtDate(d.date, { weekday: 'long' })}`);
+    return;
+  } else if (d.kind === 'habit') {
+    if (!time) return;
+    ctx.update((st) => {
+      st.habits.active = st.habits.active.map((a) => (a.id === d.id ? { ...a, time } : a));
+      return st;
+    }, { quiet: true });
+    ctx.toast(`${d.title}: every day at ${time}`);
+    return;
   } else if (d.kind === 'plan') {
     if (weekStart(d.date) !== weekStart(toDate)) return ctx.toast('Planned sessions move within their own week. Add a walk or a session to another week with ＋.');
     ctx.update((st) => {
@@ -497,7 +632,7 @@ export default {
     const layerBtns = view === 'month' ? '' : LAYERS.filter(([k]) => k !== 'meals' || !store.habitsOnly(state)).map(([k, l]) => `<button class="cal-layer ${layers[k] ? 'on' : ''}" aria-pressed="${layers[k]}" data-action="calLayer" data-k="${k}" aria-label="${k === 'meals' ? 'Show meals' : 'Show sleep'}">${l}</button>`).join('');
     // Phone-first: one compact toolbar, the calendar edge to edge, a floating add button.
     return `<header class="cal-top"><h1 class="cal-title">${esc(titleOf(view, anchor))}</h1>
-        <div class="cal-tools">${showsToday ? '' : '<button class="btn small" data-action="calShift" data-d="0">Today</button>'}<button class="icon-btn cal-share-btn" data-action="calShareOpen" aria-label="Share your calendar${pub ? `, ${pub} open to friends` : ''}">${icon('share')}${joining ? `<span class="inbox-badge" aria-hidden="true">${joining > 9 ? '9+' : joining}</span>` : ''}</button></div></header>
+        <div class="cal-tools">${showsToday ? '' : '<button class="btn small" data-action="calShift" data-d="0">Today</button>'}<a class="icon-btn" href="#/plan" aria-label="Plan tomorrow">${icon('moon')}</a><button class="icon-btn cal-share-btn" data-action="calShareOpen" aria-label="Share your calendar${pub ? `, ${pub} open to friends` : ''}">${icon('share')}${joining ? `<span class="inbox-badge" aria-hidden="true">${joining > 9 ? '9+' : joining}</span>` : ''}</button></div></header>
       <div class="cal-bar">
         <button class="icon-btn cal-back" data-action="calShift" data-d="-1" aria-label="Earlier">${icon('chevron')}</button>
         <div class="segmented cal-views" role="tablist" aria-label="Calendar view">${VIEWS.map(([k, l]) => `<button role="tab" class="${view === k ? 'on' : ''}" aria-selected="${view === k}" data-action="calView" data-v="${k}">${SHORT_VIEW[k] || l}</button>`).join('')}</div>
@@ -571,6 +706,7 @@ export default {
 
 /** Global actions (also used from Today and evening planning). */
 export const calendarActions = {
+
   calAdd(el, ev, ctx) {
     openSheet(editorHtml(ctx.state, { id: '', title: '', date: el.dataset.date || store.today(), time: el.dataset.time || '', place: '', kind: el.dataset.kind || 'walk', notes: '', public: false }), { label: 'Add to calendar' });
   },

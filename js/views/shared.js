@@ -16,8 +16,12 @@ export function dayIndex(date) {
  */
 export function mealsFor(state, date) {
   const day = planDayFor(state, date);
+  // Times you moved: for every same weekday ("lunch at 13:00 on Saturdays"), then for just this date
+  // (from a meal's sheet, the calendar, or planning tomorrow). One rule, shared with alarms and reminders.
   const t = mealTimesOn(state, date, day.map((m) => m.slot));
-  return day.map((m) => ({ ...m, time: t[m.slot] ?? 0 })).sort((a, b) => a.time - b.time);
+  const weekly = state.prefs?.mealTimesByDay?.[weekdayOf(date)] || {};
+  const once = state.mealTimes?.[date] || {};
+  return day.map((m) => ({ ...m, time: t[m.slot] ?? 0, ...(once[m.slot] ? { moved: 'day' } : weekly[m.slot] ? { moved: 'weekday' } : {}) })).sort((a, b) => a.time - b.time);
 }
 
 /** Calories logged so far today (meal ticks + extras). */

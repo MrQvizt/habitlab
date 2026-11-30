@@ -11,6 +11,7 @@ import { daySchedule, toHHMM } from './engine/schedule.js';
 import { MAX_WAKE_ALARMS } from './engine/alarms.js';
 import { HABITS, HABIT_CATEGORIES } from './data/habits.js';
 import { setOwnHabits } from './engine/habits.js';
+import { setOwnFoods } from './data/fooddb.js';
 import { RECIPES } from './data/recipes.js';
 import { FOODS, DIETS, ALLERGENS } from './data/foods.js';
 import { CARDIO, CHAINS } from './data/exercises.js';
@@ -29,15 +30,15 @@ export function emptyState() {
     intake: {},
     mealLog: {},
     extras: {},
-    steps: {},
     daily: {},
     plans: {},
     workouts: { progress: {}, log: {} },
     habits: { active: [], log: {}, retired: [], own: [] },
+    foods: { own: [], meals: [] },
     checkins: [],
     wraps: {},
     wakes: {},
-    dayPlans: {}, // what you planned the evening before, per day: meal times, how you'll eat, prep reminders (js/engine/prep.js)
+    dayPlans: {}, // what you planned the evening before, per day: how you'll eat each meal, prep reminders (js/engine/prep.js)
     planned: {}, // evenings you planned the next day: { evening: day planned }
     alarms: {},
     affirm: { values: [], own: [], why: '', sets: null, custom: [], favs: [] },
@@ -139,6 +140,9 @@ const num = (v, lo, hi, dflt = null) => (Number.isFinite(Number(v)) && v !== '' 
 const oneOf = (v, allowed, dflt) => (allowed.includes(v) ? v : dflt);
 const subset = (arr, allowed) => (Array.isArray(arr) ? [...new Set(arr.filter((x) => allowed.includes(x)))] : []);
 const isoOr = (v, dflt) => (typeof v === 'string' && ISO.test(v) ? v : dflt);
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** { lunch: '13:00', … } — meal slots moved to another time. */
+const slotTimes = (v) => Object.fromEntries(Object.entries(v && typeof v === 'object' ? v : {}).filter(([k, t]) => /^(breakfast|lunch|dinner|snack\d?)$/.test(k) && typeof t === 'string' && HHMM.test(t)));
 const dateMap = (obj, fn) => Object.fromEntries(Object.entries(obj && typeof obj === 'object' ? obj : {}).filter(([k]) => ISO.test(k)).map(([k, v]) => [k, fn(v)]).filter(([, v]) => v != null));
 
 export function sanitize(s) {
@@ -146,7 +150,9 @@ export function sanitize(s) {
   const base = emptyState();
   for (const k of ['habits', 'workouts', 'prefs', 'reminders']) if (!s[k] || typeof s[k] !== 'object' || Array.isArray(s[k])) s[k] = structuredClone(base[k]);
   const p = s.profile;
-  if (p && typeof p === 'object') {
+  // A profile that isn't an object (a damaged file) is no profile: the app starts onboarding, nothing crashes.
+  if (p != null && (typeof p !== 'object' || Array.isArray(p))) s.profile = null;
+  if (p && typeof p === 'object' && !Array.isArray(p)) {
     s.profile = {
       ...p,
       units: oneOf(p.units, ['metric', 'imperial'], 'metric'),
@@ -168,10 +174,8 @@ export function sanitize(s) {
       daysAvailable: subset((p.daysAvailable || []).map(Number), [0, 1, 2, 3, 4, 5, 6]),
       sessionMinutes: num(p.sessionMinutes, 10, 90, 30),
       baselineCardioMin: num(p.baselineCardioMin, 0, 2000, 0),
-      baselineSteps: num(p.baselineSteps, 0, 50000, null),
       cardioPrefs: subset(p.cardioPrefs, Object.keys(CARDIO)).length ? subset(p.cardioPrefs, Object.keys(CARDIO)) : ['walk'],
       struggles: subset(p.struggles, ['evening', 'emotional', 'portions', 'drinks', 'time', 'sleep', 'motivation']),
-      stepLevel: num(p.stepLevel, 0, 40, 0),
       cardioBonus: num(p.cardioBonus, 0, 300, 0),
       activities: (Array.isArray(p.activities) ? p.activities : []).filter((a) => a && typeof a.name === 'string' && a.name.trim()).slice(0, 12).map((a, i) => ({
         id: typeof a.id === 'string' && /^[a-z0-9_-]{1,24}$/i.test(a.id) ? a.id : `act${i}`,
@@ -197,6 +201,7 @@ export function sanitize(s) {
     variety: oneOf(pr.variety, ['low', 'medium', 'high'], 'medium'),
     budget: oneOf(pr.budget, ['tight', 'normal', 'flexible'], 'normal'),
     mealsPerDay: num(pr.mealsPerDay, 3, 6, null),
+    mealTimesByDay: Object.fromEntries(Object.entries(pr.mealTimesByDay && typeof pr.mealTimesByDay === 'object' ? pr.mealTimesByDay : {}).filter(([k]) => /^[0-6]$/.test(k)).map(([k, v]) => [k, slotTimes(v)]).filter(([, v]) => Object.keys(v).length)),
     maxMinutesWeekday: num(pr.maxMinutesWeekday, 10, 120, 30),
     maxMinutesWeekend: num(pr.maxMinutesWeekend, 10, 120, 45),
     favorites: subset(pr.favorites, recipeIds),
@@ -207,17 +212,20 @@ export function sanitize(s) {
   s.weights = (Array.isArray(s.weights) ? s.weights : []).filter((w) => w && ISO.test(w.date) && num(w.kg, 30, 400) != null).map((w) => ({ date: w.date, kg: Number(w.kg) }));
   s.waist = (Array.isArray(s.waist) ? s.waist : []).filter((w) => w && ISO.test(w.date) && num(w.cm, 30, 300) != null).map((w) => ({ date: w.date, cm: Number(w.cm) }));
   s.intake = dateMap(s.intake, (v) => num(v, 0, 20000));
-  s.steps = dateMap(s.steps, (v) => num(v, 0, 200000));
+  delete s.steps; // steps aren't tracked: only movement you set out to do counts
   s.wraps = dateMap(s.wraps, (v) => (typeof v === 'string' && ISO.test(v) ? v : null));
   s.wakes = dateMap(s.wakes, (v) => (typeof v === 'string' && /^\d{2}:\d{2}$/.test(v) ? v : null));
   s.planned = dateMap(s.planned, (v) => (typeof v === 'string' && ISO.test(v) ? v : null));
   {
-    // Evening plans, per day (kept for the last few weeks): meal times for that day, how you'll eat each
-    // meal, what you'll be mindful of when eating out, and the prep reminders you ticked.
+    // Evening plans, per day (kept for the last few weeks): how you'll eat each meal, what you'll be
+    // mindful of when eating out, and the prep reminders you ticked.
     const SLOT = /^(breakfast|lunch|dinner|snack\d?)$/;
     const pick = (o, ok) => Object.fromEntries(Object.entries(o && typeof o === 'object' && !Array.isArray(o) ? o : {}).filter(([k, v]) => ok(k, v)).slice(0, 40));
+    // (One build kept a day's moved meal times in here too; they belong with the other moved times.)
+    for (const [d, v] of Object.entries(s.dayPlans && typeof s.dayPlans === 'object' ? s.dayPlans : {})) {
+      if (ISO.test(d) && v?.times && typeof v.times === 'object') s.mealTimes = { ...(s.mealTimes && typeof s.mealTimes === 'object' ? s.mealTimes : {}), [d]: { ...v.times, ...(s.mealTimes?.[d] || {}) } };
+    }
     const days = dateMap(s.dayPlans, (v) => (v && typeof v === 'object' && !Array.isArray(v) ? {
-      times: pick(v.times, (k, t) => SLOT.test(k) && typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t)),
       how: pick(v.how, (k, h) => SLOT.test(k) && ['prepped', 'packed', 'out'].includes(h)),
       mindful: Object.fromEntries(Object.entries(pick(v.mindful, (k, t) => SLOT.test(k) && typeof t === 'string' && t.trim())).map(([k, t]) => [k, t.trim().slice(0, 120)])),
       prep: pick(v.prep, (k, on) => /^[A-Za-z0-9:_-]{1,80}$/.test(k) && on === true),
@@ -265,7 +273,7 @@ export function sanitize(s) {
   else delete s.reasons;
   s.cravings = dateMap(s.cravings, (v) => (Array.isArray(v) ? v.filter((c) => c && typeof c === 'object').slice(-30).map((c) => ({ at: typeof c.at === 'string' && /^\d{2}:\d{2}$/.test(c.at) ? c.at : '', tool: typeof c.tool === 'string' ? c.tool.slice(0, 20) : '', result: ['gone', 'weaker', 'still'].includes(c.result) ? c.result : 'weaker' })) : null));
   // Your calendar events, and your shared-calendar link (id + secret key stay on this device).
-  const KINDS = ['walk', 'workout', 'sport', 'outdoors', 'cooking', 'shopping', 'habit', 'other'];
+  const KINDS = ['walk', 'workout', 'sport', 'outdoors', 'cooking', 'shopping', 'habit', 'work', 'appointment', 'social', 'family', 'errand', 'me', 'other'];
   s.events = (Array.isArray(s.events) ? s.events : []).filter((e) => e && typeof e.id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(e.id) && ISO.test(e.date) && typeof e.title === 'string' && e.title.trim()).slice(-500).map((e) => ({
     id: e.id, ...(typeof e.planKey === 'string' && /^(strength|activity|cardio):[\w-]{1,60}$/.test(e.planKey) ? { planKey: e.planKey } : {}), title: e.title.trim().slice(0, 60), date: e.date, time: typeof e.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(e.time) ? e.time : '',
     place: typeof e.place === 'string' ? e.place.slice(0, 80) : '', kind: KINDS.includes(e.kind) ? e.kind : 'other', notes: typeof e.notes === 'string' ? e.notes.slice(0, 140) : '', public: e.public === true,
@@ -275,6 +283,15 @@ export function sanitize(s) {
   const sh = s.share;
   if (sh && typeof sh === 'object' && /^[0-9a-f-]{36}$/i.test(sh.id || '') && /^[0-9a-f]{32,64}$/.test(sh.key || '')) s.share = { id: sh.id, key: sh.key, name: String(sh.name || '').slice(0, 40), ...(num(sh.seen, 1, 1e15, 0) ? { seen: num(sh.seen, 1, 1e15, 0) } : {}), ...(typeof sh.inboxSeen === 'string' && !Number.isNaN(Date.parse(sh.inboxSeen)) ? { inboxSeen: sh.inboxSeen } : {}) };
   else delete s.share;
+  // Plan tomorrow: how each day went, and the if-then plans made for the next one.
+  s.reflect = dateMap(s.reflect, (v) => (num(v?.rate, 1, 5, null) ? { rate: Math.round(num(v.rate, 1, 5, 3)), ...(typeof v.note === 'string' && v.note.trim() ? { note: v.note.trim().slice(0, 80) } : {}) } : null));
+  const SITS = ['out', 'late', 'social', 'travel', 'stress', 'tired', 'none'];
+  s.ritual = dateMap(s.ritual, (v) => {
+    if (!v || typeof v !== 'object') return null;
+    const plans = (Array.isArray(v.plans) ? v.plans : []).filter((p) => p && SITS.includes(p.sit) && typeof p.text === 'string' && p.text.trim()).slice(0, 7).map((p) => ({ sit: p.sit, text: p.text.trim().slice(0, 160) }));
+    return { situations: (Array.isArray(v.situations) ? v.situations : []).filter((x) => SITS.includes(x)).slice(0, 7), plans, ...(Array.isArray(v.kept) ? { kept: v.kept.filter((i) => Number.isInteger(i) && i >= 0 && i < plans.length) } : {}) };
+  });
+  s.mealTimes = dateMap(s.mealTimes, (v) => { const t = slotTimes(v); return Object.keys(t).length ? t : null; });
   s.extras = dateMap(s.extras, (v) => (Array.isArray(v) ? v.map((x) => ({ label: String(x?.label ?? '').slice(0, 120), kcal: num(x?.kcal, 0, 10000, 0), ...(num(x?.p, 0, 500, 0) ? { p: num(x?.p, 0, 500, 0) } : {}), ...(num(x?.fib, 0, 200, 0) ? { fib: num(x?.fib, 0, 200, 0) } : {}), ...(typeof x?.at === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(x.at) ? { at: x.at } : {}) })) : null));
   s.flags = s.flags && typeof s.flags === 'object' ? Object.fromEntries(Object.entries(s.flags).filter(([, v]) => typeof v === 'boolean' || (typeof v === 'string' && ISO.test(v)))) : {};
   const g = s.game && typeof s.game === 'object' ? s.game : {};
@@ -299,11 +316,31 @@ export function sanitize(s) {
     .slice(0, 30)
     .map((h) => ({ id: h.id, cat: HABIT_CATEGORIES[h.cat] ? h.cat : 'mind', title: txt(h.title, 80), tiny: txt(h.tiny, 80) || 'Do a two-minute version', cue: txt(h.cue, 160) }));
   setOwnHabits(s.habits.own);
+  // Your own foods and saved meals.
+  const nutr = (x, nameLen) => ({ name: txt(x?.name, nameLen), portion: txt(x?.portion, 30) || '1 portion', kcal: num(x?.kcal, 0, 5000, 0), p: num(x?.p, 0, 500, 0), c: num(x?.c, 0, 1000, 0), f: num(x?.f, 0, 500, 0), fib: num(x?.fib, 0, 200, 0) });
+  const fd = s.foods && typeof s.foods === 'object' ? s.foods : {};
+  const ownFood = (x) => ({ id: x.id, ...nutr(x, 60), ...(Number(x.g) > 0 ? { g: num(x.g, 1, 5000, 1) } : {}) });
+  const pickedItem = (it) => {
+    if (!it || typeof it !== 'object' || typeof it.id !== 'string' || it.id.length > 90) return null;
+    const out = { id: it.id, n: num(it.n, 0, 5000, 1), u: it.u === 'g' ? 'g' : num(it.u, 0, 5, 0) };
+    if (it.food && typeof it.food === 'object') {
+      const f = nutr(it.food, 110);
+      if (!f.name) return null;
+      out.food = { ...f, ...(typeof it.food.built === 'string' ? { built: txt(it.food.built, 20) } : {}) };
+    }
+    return out;
+  };
+  s.foods = {
+    own: (Array.isArray(fd.own) ? fd.own : []).filter((x) => x && typeof x.id === 'string' && /^food_[a-z0-9]{1,24}$/.test(x.id) && txt(x.name, 60)).slice(0, 300).map(ownFood),
+    meals: (Array.isArray(fd.meals) ? fd.meals : []).filter((m) => m && typeof m.id === 'string' && /^meal_[a-z0-9]{1,24}$/.test(m.id) && txt(m.name, 50) && Array.isArray(m.items))
+      .slice(0, 100).map((m) => ({ id: m.id, name: txt(m.name, 50), items: m.items.slice(0, 30).map(pickedItem).filter(Boolean) })).filter((m) => m.items.length),
+  };
+  setOwnFoods(s.foods.own);
   const habitIds = HABITS.map((h) => h.id).concat(s.habits.own.map((h) => h.id));
   s.habits.active = (Array.isArray(s.habits.active) ? s.habits.active : [])
     .filter((a) => a && habitIds.includes(a.id))
     .slice(0, 3)
-    .map((a) => ({ id: a.id, cue: String(a.cue ?? '').slice(0, 160), started: isoOr(a.started, isoDate()), automaticity: num(a.automaticity, 1, 5, null) }));
+    .map((a) => ({ id: a.id, cue: String(a.cue ?? '').slice(0, 160), started: isoOr(a.started, isoDate()), automaticity: num(a.automaticity, 1, 5, null), ...(typeof a.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(a.time) ? { time: a.time } : {}) }));
   s.habits.retired = (Array.isArray(s.habits.retired) ? s.habits.retired : []).filter((r) => r && habitIds.includes(r.id)).map((r) => ({ id: r.id, date: isoOr(r.date, isoDate()) }));
   // Habit log values: true (full habit) or a 1-based small-win level.
   s.habits.log = dateMap(s.habits.log, (v) => (v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k, x]) => habitIds.includes(k) && x).map(([k, x]) => [k, x === true ? true : Number.isInteger(x) && x >= 1 && x <= 3 ? x : true])) : null));
@@ -320,6 +357,7 @@ export function sanitize(s) {
     evId: x.kind === 'activity' && typeof x.evId === 'string' && /^[A-Za-z0-9_-]{1,60}$/.test(x.evId) ? x.evId : undefined,
     intensity: x.kind === 'activity' ? oneOf(x.intensity, ['easy', 'moderate', 'vigorous'], 'moderate') : x.kind === 'cardio' && ['easy', 'moderate', 'vigorous'].includes(x.intensity) ? x.intensity : undefined,
     minutes: num(x.minutes, 0, 600, 0),
+    sets: x.kind === 'strength' && num(x.sets, 0, 100, null) != null ? Math.round(num(x.sets, 0, 100, 0)) : undefined,
     ratings: x.ratings && typeof x.ratings === 'object' ? x.ratings : undefined,
   })) : null));
   // Your moves of planned sessions to other days, per week (kept for 8 weeks).

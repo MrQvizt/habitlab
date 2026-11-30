@@ -45,25 +45,23 @@ const shots = process.argv[3] || null;
   // Health
   await page.click('label.chip:has-text("Knees")');
   await page.click('button:has-text("Continue")');
-  // Food
+  // Food & movement (one step; the finer settings fold under "More options")
   await page.click('label.chip:has-text("Vegetarian")');
   await page.click('label.chip:has-text("Peanuts")');
-  await page.click('button:has-text("Continue")');
-  // Movement
+  await page.click('.more-opts summary');
   await page.click('label.chip:has-text("Resistance bands")');
   await page.click('button:has-text("Continue")');
-  // Habits
-  await page.click('label.chip:has-text("Evening snacking")');
-  await page.click('button:has-text("Continue")');
-  // Plan
+  // Plan, with your first habits
   await page.waitForSelector('text=Choose your pace');
+  await page.click('label.chip:has-text("Evening snacking")');
   await snap('03-plan');
   await page.click('button:has-text("Start my plan")');
   await page.waitForSelector('text=Add something else you ate');
   await snap('04-today');
 
   // Interact on Today: weigh-in sheet with stepper
-  await page.click('button[data-action=openWeigh] >> nth=0');
+  await page.click('.bottomnav .tab-log');
+  await page.click('.sheet .ql-tile[data-action=openWeigh]');
   await page.click('.sheet button[data-action=sheetStep][data-d^="-"]');
   await page.click('.sheet button:has-text("Save weigh-in")');
   await page.waitForSelector('text=Weigh-in saved');
@@ -77,7 +75,13 @@ const shots = process.argv[3] || null;
   await page.click('.tg-day button[data-action=openMeal] >> nth=1');
   await page.waitForSelector('.sheet.open');
   await page.click('.sheet button:has-text("Swap")');
+  // Swap shows a few choices side by side; you pick one
+  await page.waitForSelector('.sheet .swap-opt');
+  if ((await page.locator('.sheet .swap-opt').count()) < 3) errors.push('swap should offer several meals to choose from');
+  const pickedName = (await page.textContent('.sheet .swap-opt >> nth=1 >> strong')).replace('★ ', '').trim();
+  await page.click('.sheet .swap-opt >> nth=1');
   await page.waitForSelector('.toast.show >> text=Swapped for');
+  if (!(await page.textContent('.sheet h2')).includes(pickedName)) errors.push('the meal you chose should be the one planned');
   await page.click('.sheet button:has-text("Something else")');
   await page.click('.sheet .quick-chips button:has-text("700")');
   await page.click('.sheet button:has-text("Save")');
@@ -98,7 +102,10 @@ const shots = process.argv[3] || null;
   }
   await page.fill('.sheet [data-food-search]', 'sausages');
   await page.click('.sheet .food-hit:has-text("Sausages (2)")');
-  await page.click('.sheet .side-chip:has-text("Side salad (no dressing)")');
+  // Build the plate piece by piece: the side comes from search too
+  if (await page.locator('.sheet .food-sides, .sheet .side-chip:has-text("Side salad")').count()) errors.push('no fixed side chips — sides come from search');
+  await page.fill('.sheet [data-food-search]', 'side salad');
+  await page.click('.sheet .food-hit:has-text("Side salad (no dressing)")');
   await page.waitForSelector('.sheet .food-total');
   if (!/385 kcal/.test(await page.textContent('.sheet .food-total'))) errors.push('picked total: ' + (await page.textContent('.sheet .food-total')));
   if ((await page.inputValue('.sheet input[name=kcal]')) !== '385') errors.push('kcal not filled from picks');
@@ -108,7 +115,7 @@ const shots = process.argv[3] || null;
   await page.click('button[data-action=openExtra] >> nth=0');
   await page.fill('.sheet [data-food-search]', 'latte');
   await page.click('.sheet .food-hit:has-text("Latte")');
-  await page.click('.sheet button:has-text("Add")');
+  await page.click('.sheet form > button.primary:has-text("Add")');
   await page.waitForSelector('.tg-day .k-extra:has-text("Latte")');
   // A logged kiwi counts toward today's fibre
   const fibreNow = async () => Number(((await page.textContent('.meter-legend')).match(/Fibre (\d+)/) || [])[1]);
@@ -116,7 +123,7 @@ const shots = process.argv[3] || null;
   await page.click('button[data-action=openExtra] >> nth=0');
   await page.fill('.sheet [data-food-search]', 'kiwi');
   await page.click('.sheet .food-hit:has-text("Kiwi")');
-  await page.click('.sheet button:has-text("Add")');
+  await page.click('.sheet form > button.primary:has-text("Add")');
   await page.waitForSelector('.tg-day .k-extra:has-text("Kiwi")');
   if ((await fibreNow()) !== fibBefore + 2) errors.push(`kiwi should add 2 g fibre: ${fibBefore} → ${await fibreNow()}`);
   const fd = await page.evaluate(() => JSON.parse(localStorage.getItem('habitlab.v1')));
@@ -216,14 +223,16 @@ const shots = process.argv[3] || null;
   if (actLog?.minutes !== 45 || actLog?.intensity !== 'vigorous') errors.push('activity time/intensity not saved: ' + JSON.stringify(actLog));
   // Re-plan: move today's walk to another day from this week's sessions
   await page.goto(base + '#/move');
-  await page.click(`.session-list button[data-action=openMoveItem][data-key="activity:${savedActId = await page.evaluate(() => JSON.parse(localStorage.getItem('habitlab.v1')).profile.activities[0].id)}"]`);
+  await page.click(`.session-list button[data-action=openPlanItem][data-key="activity:${savedActId = await page.evaluate(() => JSON.parse(localStorage.getItem('habitlab.v1')).profile.activities[0].id)}"]`);
+  await page.click('.sheet button[data-action=openMoveItem]');
   await page.waitForSelector('.sheet .move-days');
   const target = (todayIdx + 1) % 7;
   await page.click(`.sheet .move-day[data-to="${target}"]`);
   await page.waitForSelector(`text=Moved to`);
   const moves = await page.evaluate(() => JSON.parse(localStorage.getItem('habitlab.v1')).workouts.moves);
   if (!Object.values(moves).flat().some((m) => m.to === target)) errors.push('move not saved: ' + JSON.stringify(moves));
-  await page.click(`.session-row:has-text("moved") button[data-action=openMoveItem]`);
+  await page.click(`.session-row:has-text("moved") button[data-action=openPlanItem]`);
+  await page.click('.sheet button[data-action=openMoveItem]');
   await page.click('.sheet button[data-action=moveItemReset]');
   await page.waitForSelector('text=Back on its planned day');
   await page.goto(base + '#/move');
@@ -265,13 +274,25 @@ const shots = process.argv[3] || null;
   }
   const firstTimed = page.locator('.set-row button[data-action=setStart]').first();
   if (await firstTimed.count()) {
+    const timedEx = page.locator('.exercise:has(.set-row button[data-action=setStart])').first();
+    const dotsBefore = await timedEx.locator('.st-dot.on').count();
     await firstTimed.click();
     await page.waitForSelector('.set-timer.work').catch(() => errors.push('a timed set should start counting down'));
     const c1 = await page.textContent('.st-clock');
     await page.waitForTimeout(1300);
     if ((await page.textContent('.st-clock')) === c1) errors.push('the set timer should count down');
-    await page.click('.set-timer button[data-action=timerSkip]');
+    // While a hold is timing you can't mark it done early — only cancel it, and then it doesn't count
+    if (await page.locator('.set-timer.work button:has-text("Done"), .set-timer.work button[data-action=timerSkip]').count()) errors.push('a timed set should not offer Done while timing');
+    await page.click('.set-timer.work button:has-text("Cancel")');
+    await page.waitForSelector('.toast.show >> text=Set cancelled');
+    if ((await timedEx.locator('.st-dot.on').count()) !== dotsBefore) errors.push('a cancelled timed set should not count');
+    // Let a hold run its full time: it counts, then rest starts
+    await page.clock.install();
+    await firstTimed.click();
+    await page.waitForSelector('.set-timer.work');
+    await page.clock.fastForward('01:30');
     await page.waitForSelector('.set-timer.rest').catch(() => errors.push('after a timed set, rest should start'));
+    if ((await timedEx.locator('.st-dot.on').count()) !== dotsBefore + 1) errors.push('a completed timed set should count');
     await page.click('.set-timer button[data-action=timerStop]');
   }
   if (await page.locator('.set-timer').count()) errors.push('stopping should hide the timer');
@@ -283,6 +304,9 @@ const shots = process.argv[3] || null;
   await page.click('button:has-text("Too easy") >> nth=0');
   await page.click('button:has-text("Finish session")');
   await page.waitForSelector('.session-list');
+  await page.waitForSelector('.sheet .sum-stats');
+  if (!/Warm-up: some/.test(await page.textContent('.sheet'))) errors.push('summary should show the warm-up status');
+  await page.click('.sheet button:has-text("Done")');
   const strengthLog = await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('habitlab.v1')).workouts.log).flat().filter((x) => x.kind === 'strength').pop());
   if (strengthLog?.warmup !== 'some' || strengthLog?.cooldown !== 'done') errors.push('warm-up / cool-down not saved with the session: ' + JSON.stringify(strengthLog));
   // The finished session is ticked off in this week's sessions, whichever day it was planned for

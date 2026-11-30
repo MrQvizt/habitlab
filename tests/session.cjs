@@ -63,12 +63,17 @@ const base = process.argv[2] || 'http://localhost:8771/';
   // "I'm done" from the leave prompt finishes and logs the session
   const before = await strengthLogs();
   await page.click('.exercise >> nth=0 >> button[data-action=rate][data-value=easy]');
-  await page.click('.bottomnav a[href="#/habits"]');
+  await page.click('.bottomnav a[href="#/you"]');
   await page.waitForSelector('.sheet button[data-action=leaveFinish]');
   await page.click('.sheet button[data-action=leaveFinish]');
   await page.waitForFunction(() => location.hash === '#/move');
   if ((await strengthLogs()) !== before + 1) errors.push('I’m done should log the session');
   if (await draft()) errors.push('finishing should clear the draft');
+  // A summary of what you did, then a history of sessions on Move
+  await page.waitForSelector('.sheet .sum-stats');
+  if (!/Strength session A/.test(await page.textContent('.sheet h2'))) errors.push('summary should name the session');
+  await page.click('.sheet button:has-text("Done")');
+  await page.waitForSelector('.hist-list li:has-text("Strength A")');
 
   await browser.close();
   if (errors.length) {

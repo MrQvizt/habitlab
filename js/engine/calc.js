@@ -4,8 +4,8 @@ import { clamp, round } from './util.js';
 
 // Physical activity level (PAL = TDEE / RMR), mapped from FAO/WHO/UNU 2004 categories (rule 2).
 export const ACTIVITY_LEVELS = {
-  sedentary: { factor: 1.4, label: 'Mostly sitting', hint: 'Desk job, little walking, under ~5,000 steps/day' },
-  light: { factor: 1.55, label: 'Lightly active', hint: 'Some walking most days, ~5,000–7,500 steps/day' },
+  sedentary: { factor: 1.4, label: 'Mostly sitting', hint: 'Desk job, little walking' },
+  light: { factor: 1.55, label: 'Lightly active', hint: 'Some walking most days' },
   moderate: { factor: 1.7, label: 'Active', hint: 'On your feet a lot, or exercise 3–5 days a week' },
   active: { factor: 1.85, label: 'Very active', hint: 'Physical job or hard training most days' },
 };

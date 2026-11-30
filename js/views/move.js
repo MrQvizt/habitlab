@@ -2,7 +2,7 @@
 import { html, esc, icon, progressBar, fmtNum } from '../ui/dom.js';
 import * as store from '../store.js';
 import { logDate, validLogDate } from '../viewdate.js';
-import { progressChain, stepOf, stepGoal, REP_RANGE, INTENSITY, creditedMinutes } from '../engine/workouts.js';
+import { progressChain, stepOf, REP_RANGE, INTENSITY, creditedMinutes } from '../engine/workouts.js';
 import { chips } from '../ui/dom.js';
 import { HOBBIES, HOBBY_CATEGORIES, intensityFromMet, hobbyByName, hobbySearchText, searchHobbies } from '../data/hobbies.js';
 import { CARDIO, WARMUP, COOLDOWN, CHAINS } from '../data/exercises.js';
@@ -27,6 +27,7 @@ const loadRest = () => {
   }
 };
 let setsDone = {}; // exercise index -> sets finished, for the session in progress
+let startedAt = 0; // when the session in progress really started (first set, rating or tick)
 
 // ---------- drafts: a session you started is kept, so leaving (or closing the app) loses nothing ----------
 const DRAFT_KEY = 'habitlab.sessionDraft';
@@ -50,8 +51,9 @@ function saveDraft() {
   if (!hasProgress()) return clearDraft();
   const variant = sessionKey.split('|')[1];
   const r = (p) => ({ done: [...routine[p].done], skipped: routine[p].skipped });
+  startedAt ||= Date.now();
   try {
-    localStorage.setItem(DRAFT_KEY, JSON.stringify({ variant, ratings, setsDone, routine: { warm: r('warm'), cool: r('cool') }, at: Date.now() }));
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ variant, ratings, setsDone, routine: { warm: r('warm'), cool: r('cool') }, at: Date.now(), startedAt }));
   } catch (e) {
     /* storage full or blocked: progress stays for this visit */
   }
@@ -66,6 +68,7 @@ function clearDraft() {
 function loadDraft(d) {
   ratings = { ...(d.ratings || {}) };
   setsDone = { ...(d.setsDone || {}) };
+  startedAt = Number(d.startedAt) || 0;
   for (const p of ['warm', 'cool']) routine[p] = { done: new Set(d.routine?.[p]?.done || []), skipped: !!d.routine?.[p]?.skipped };
 }
 const ago = (ms) => {
@@ -152,10 +155,10 @@ function barHtml() {
     : timer.phase === 'rest' ? `Rest · next: set ${(setsDone[timer.i] || 0) + 1} of ${esc(ex.name)}` : `Ready · set ${(setsDone[timer.i] || 0) + 1} of ${esc(ex.name)}`;
   const pct = timer.phase === 'ready' ? 100 : Math.min(100, (1 - left / timer.total) * 100);
   return `<div class="set-timer ${timer.phase}" role="timer" aria-label="${timer.phase === 'rest' ? 'Rest timer' : 'Set timer'}">
-    <div class="st-top"><span class="st-label">${label}</span><button class="st-x" data-action="timerStop" aria-label="Stop timer">${icon('x')}</button></div>
+    <div class="st-top"><span class="st-label">${label}</span><button class="st-x" data-action="timerStop" aria-label="${timer.phase === 'work' ? 'Cancel this set' : 'Stop timer'}">${icon('x')}</button></div>
     <div class="st-main"><b class="st-clock">${timer.phase === 'ready' ? 'Go' : mmss(left)}</b>
       ${timer.phase === 'rest' ? `<button class="btn small ghost" data-action="timerAdd" data-s="-15" aria-label="15 seconds less">−15</button><button class="btn small ghost" data-action="timerAdd" data-s="15" aria-label="15 seconds more">+15</button><button class="btn small" data-action="timerSkip">Skip</button>`
-        : timer.phase === 'ready' ? `<button class="btn small primary" data-action="setStart" data-i="${timer.i}">▶ Start ${ex.reps} s</button>` : `<button class="btn small" data-action="timerSkip">Done</button>`}</div>
+        : timer.phase === 'ready' ? `<button class="btn small primary" data-action="setStart" data-i="${timer.i}">▶ Start ${ex.reps} s</button>` : `<button class="btn small" data-action="timerStop">Cancel</button>`}</div>
     <span class="st-bar"><span style="width:${pct.toFixed(1)}%"></span></span></div>`;
 }
 
@@ -298,19 +301,24 @@ function dose(ex) {
  */
 function weekSessions(state, wk, schedule, ti) {
   const logs = [];
-  for (let i = 0; i < 7; i++) for (const x of state.workouts.log[addDays(wk, i)] || []) logs.push(x);
+  for (let i = 0; i < 7; i++) for (const x of state.workouts.log[addDays(wk, i)] || []) logs.push({ x, day: i });
   const used = new Set();
-  const take = (match) => {
-    const k = logs.findIndex((x, n) => !used.has(n) && match(x));
+  const take = (match, day) => {
+    const k = logs.findIndex((l, n) => !used.has(n) && (day == null || l.day === day) && match(l.x));
     if (k < 0) return null;
     used.add(k);
-    return logs[k];
+    return logs[k].x;
   };
+  const matcher = (it) => (it.kind === 'strength' ? (x) => x.kind === 'strength' && x.variant === it.variant : it.kind === 'activity' ? (x) => x.kind === 'activity' && x.actId === it.id : (x) => x.kind === 'cardio');
+  // A session done on a planned day counts for that day first; only then does it fill a missed one.
+  const doneOn = new Map();
+  for (const i of weekOrder()) for (const it of schedule[i].items) if (it.kind !== 'rest') doneOn.set(it, take(matcher(it), i));
+  for (const i of weekOrder()) for (const it of schedule[i].items) if (it.kind !== 'rest' && !doneOn.get(it)) doneOn.set(it, take(matcher(it)));
   const rows = [];
   for (const i of weekOrder()) {
     for (const it of schedule[i].items) {
       if (it.kind === 'rest') continue;
-      const done = take(it.kind === 'strength' ? (x) => x.kind === 'strength' && x.variant === it.variant : it.kind === 'activity' ? (x) => x.kind === 'activity' && x.actId === it.id : (x) => x.kind === 'cardio');
+      const done = doneOn.get(it);
       const day = i === ti ? 'Today' : schedule[i].name;
       const name = it.kind === 'strength' ? `Strength session ${it.variant}` : it.kind === 'activity' ? it.name : `${CARDIO[it.mode]?.label || 'Cardio'}`;
       const sub = it.kind === 'strength' ? `${it.exercises.length} exercises · about ${it.minutes} min` : `${it.minutes} min${it.kind === 'activity' ? ' · your regular activity' : ''}`;
@@ -319,8 +327,8 @@ function weekSessions(state, wk, schedule, ti) {
         : it.kind === 'activity' ? `<button class="btn small primary" data-action="activityDone" data-id="${esc(it.id)}">Done</button>`
         : `<button class="btn small primary" data-action="cardioDone" data-mode="${esc(it.mode)}" data-min="${it.minutes}">Done</button>`;
       rows.push(`<li class="session-row ${done ? 'is-done' : ''} ${i === ti ? 'today' : ''}"><span class="cal-emoji" aria-hidden="true">${planEmoji(it)}</span>
-        <div class="grow"><strong>${esc(name)}</strong><small class="muted">${esc(day)}${it.from != null ? ' · moved' : ''} · ${esc(sub)}</small></div>
-        ${go}${`<button class="btn small ghost" data-action="openMoveItem" data-key="${esc(itemKey(it))}" data-from="${i}" data-date="${dateInWeek(wk, i)}" aria-label="Move ${esc(name)} to another day">Move</button>`}</li>`);
+        <button class="grow session-open" data-action="openPlanItem" data-key="${esc(itemKey(it))}" data-date="${dateInWeek(wk, i)}"><strong>${esc(name)}</strong><small class="muted">${esc(day)}${it.from != null ? ' · moved' : ''} · ${esc(sub)}</small></button>
+        ${go}</li>`);
     }
   }
   return rows.join('') || '<li class="muted" style="padding:8px 0">Nothing planned this week — add a walk in the calendar.</li>';
@@ -336,17 +344,16 @@ function overview(state) {
   const sessions = weekSessions(state, wk, schedule, ti);
   const prog = state.workouts.progress;
   return html`<header class="page-head"><div><div class="eyebrow">Week ${store.weeksSinceStart(state, date) + 1}</div><h1>Move</h1></div></header>
-    <p class="muted" style="margin:-8px 0 14px">For health, mood and keeping weight off — not to earn food. Start low, go slow; the plan builds with you.</p>
-    <a class="card cal-link" href="#/calendar"><span class="cal-emoji big" aria-hidden="true">📅</span><span class="grow"><strong>Calendar</strong><small>Set when and where, add walks and batch cooking, invite friends</small></span>${icon('chevron')}</a>
     <div class="card"><h2 style="margin:0">This week’s sessions</h2>
       ${schedule[ti].items.every((it) => it.kind === 'rest') ? '<p class="muted" style="margin:6px 0 0">Today is a rest day — gentle walking is still great. You can still do any session below today.</p>' : ''}
       <ul class="session-list">${sessions}</ul>
-      <p class="muted" style="font-size:.84rem;margin:8px 0 0">Do a session on any day — it counts wherever it was planned. Set times and places in the calendar.</p></div>
+      <p class="muted" style="font-size:.84rem;margin:8px 0 0">Tap a session to see it, move it or give it a time.</p></div>
     <div class="card"><h2>This week</h2>
         <div class="macro"><span>Cardio</span>${progressBar(done.cardio, cardioMin, { label: 'Cardio minutes' })}<span>${done.cardio}/${cardioMin} min</span></div>
         <div class="macro"><span>Strength</span>${progressBar(done.strength, strengthPlanned, { label: 'Strength sessions' })}<span>${done.strength}/${strengthPlanned}</span></div>
         <p class="muted" style="font-size:.86rem;margin-top:8px">Target grows ~10% a week toward 150+ min.${activityMin ? ` Your regular activities cover about ${activityMin} min of it${strengthFromActivities ? ` and ${strengthFromActivities} strength session${strengthFromActivities > 1 ? 's' : ''}` : ''}.` : ''}</p>
     </div>
+    ${historyCard(state)}
     ${activitiesCard(state)}
     <div class="card"><div class="card-head"><h2>Log activity</h2></div>
       <form data-form="logCardio" class="row">
@@ -366,6 +373,50 @@ function overview(state) {
     ${stopSigns()}`;
 }
 
+/** The next strength session after this one (to look forward to). */
+function nextStrength(state, date, variant) {
+  for (let i = 1; i <= 7; i++) {
+    const d = addDays(date, i);
+    const it = store.dayItems(state, d).find((x) => x.kind === 'strength');
+    if (it) return { variant: it.variant, day: new Date(d + 'T12:00').toLocaleDateString(undefined, { weekday: 'long' }) };
+  }
+  return null;
+}
+
+/** After "Finish session": what you did, what levelled up, and what's next. */
+function summaryHtml(x) {
+  const part = (v, label) => (v ? `<span class="tag ${v === 'done' ? 'green' : ''}">${label}: ${v === 'done' ? 'done' : v === 'some' ? 'some' : 'skipped'}</span>` : '');
+  return `<div class="sum-head"><div class="sum-badge" aria-hidden="true">💪</div><div class="over">Session complete</div><h2>Strength session ${esc(x.variant)}</h2></div>
+    <div class="sum-stats">
+      <div><b>${x.minutes}</b><span>minutes</span></div>
+      <div><b>${x.setsN ? `${x.setsN}/${x.setsTotal}` : x.exercises}</b><span>${x.setsN ? 'sets' : 'exercises'}</span></div>
+      <div><b>+${x.xp}</b><span>XP</span></div>
+      <div><b>${x.streak}</b><span>day streak</span></div>
+    </div>
+    <div class="facts" style="justify-content:center">${part(x.warmup, 'Warm-up')}${part(x.cooldown, 'Cool-down')}</div>
+    ${x.pain ? `<div class="notice warn" style="margin-top:12px">${icon('alert')}<div>The exercise that hurt has been eased back. If pain persists, check with a physio or doctor.</div></div>` : ''}
+    ${x.changes.length ? `<div class="sum-level"><div class="over">Level up</div>${x.changes.map((c) => `<div>⬆️ ${esc(c)}</div>`).join('')}</div>` : '<p class="muted" style="text-align:center;margin:12px 0 0">Same exercises next time — keep the reps clean and slow.</p>'}
+    ${x.next ? `<p class="sum-next">Next: <strong>Strength ${esc(x.next.variant)}</strong> on ${esc(x.next.day)}</p>` : ''}
+    <button class="btn primary large block" data-action="sheetClose" style="margin-top:12px">Done</button>`;
+}
+
+/** Your last sessions and activities, newest first. */
+function historyCard(state) {
+  const rows = [];
+  const dates = Object.keys(state.workouts.log).sort().reverse();
+  for (const d of dates) {
+    for (const x of [...state.workouts.log[d]].reverse()) {
+      if (rows.length >= 8) break;
+      const name = x.kind === 'strength' ? `Strength ${x.variant}` : x.kind === 'cardio' ? CARDIO[x.mode]?.label || 'Cardio' : x.name || 'Activity';
+      const meta = [`${x.minutes} min`, x.sets ? `${x.sets} sets` : '', x.intensity ? INTENSITY[x.intensity]?.label.toLowerCase() : '', x.kind === 'strength' && x.warmup === 'done' && x.cooldown === 'done' ? 'warm-up + cool-down' : ''].filter(Boolean).join(' · ');
+      rows.push(`<li><span class="cal-emoji" aria-hidden="true">${x.kind === 'strength' ? '💪' : x.kind === 'cardio' ? '🚶' : '🏸'}</span><div class="grow"><strong>${esc(name)}</strong><small class="muted">${esc(meta)}</small></div><span class="muted hist-date">${esc(new Date(d + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }))}</span></li>`);
+    }
+    if (rows.length >= 8) break;
+  }
+  if (!rows.length) return `<div class="card empty-state">${icon('move')}<strong>No sessions yet</strong>Your workouts and walks will collect here — every one counts.</div>`;
+  return `<div class="card"><h2>Recent</h2><ul class="hist-list">${rows.join('')}</ul></div>`;
+}
+
 function stopSigns() {
   return `<div class="notice warn">${icon('alert')}<div><strong>Stop and seek help if you get:</strong> ${STOP_SIGNS.map(esc).join('; ')}. Muscle effort and being out of breath are normal; pain is not.</div></div>`;
 }
@@ -378,6 +429,7 @@ function session(state, variant) {
   if (sessionKey !== `${date}|${variant}`) {
     sessionKey = `${date}|${variant}`;
     setsDone = {};
+    startedAt = 0;
     routine = { warm: { done: new Set(), skipped: false }, cool: { done: new Set(), skipped: false } };
     draftAsked = '';
     timer = null;
@@ -386,7 +438,7 @@ function session(state, variant) {
   exList = item.exercises;
   const draft = draftAsked !== sessionKey && !hasProgress() ? readDraft(variant) : null;
   const rateBtn = (chain, value, label) => `<button type="button" class="btn small ${ratings[chain] === value ? 'on' : ''}" data-action="rate" data-chain="${chain}" data-value="${value}" aria-pressed="${ratings[chain] === value}">${label}</button>`;
-  return html`<a href="#/move" class="btn ghost small">${icon('back')}Move</a>
+  return html`<a href="#/move" class="btn ghost small">${icon('back')}Plan</a>
     <h1>Strength session ${esc(variant)}</h1>
     ${draft ? draftCard(draft) : ''}
     <p class="muted">Move slowly and with control; breathe out as you push. Stop 2–3 reps before you can’t do any more. Tap each set as you go — a rest timer starts between sets.</p>
@@ -477,7 +529,8 @@ export default {
       saveDraft();
     },
     timerSkip(el, ev, ctx) {
-      if (!timer) return;
+      // Only rest can be skipped: a timed set counts once its time is up (Cancel stops it uncounted).
+      if (!timer || timer.phase !== 'rest') return;
       timer.end = Date.now();
       finishPhase(ctx);
     },
@@ -495,6 +548,7 @@ export default {
       paintBar();
     },
     timerStop(el, ev, ctx) {
+      if (timer?.phase === 'work') ctx.toast('Set cancelled — it isn’t counted');
       timer = null;
       clearInterval(timerTick);
       ctx.rerender();
@@ -515,6 +569,12 @@ export default {
       const item = schedule.flatMap((d) => d.items).find((i) => i.kind === 'strength' && i.variant === variant);
       const changes = [];
       let pain = false;
+      // How long it really took (from the first set, rating or tick), when that's believable.
+      const took = startedAt ? Math.round((Date.now() - startedAt) / 60000) : 0;
+      const minutes = took >= 5 && took <= 180 ? took : item.minutes;
+      const setsTotal = item.exercises.reduce((a, ex) => a + ex.sets, 0);
+      const setsN = Math.min(setsTotal, Object.values(setsDone).reduce((a, n) => a + n, 0));
+      const before = store.game(s);
       ctx.update((st) => {
         for (const ex of item.exercises) {
           const rating = ratings[ex.chain] || 'right';
@@ -526,16 +586,19 @@ export default {
         }
         const warmup = routineStatus('warm');
         const cooldown = routineStatus('cool');
-        st.workouts.log[date] = [...(st.workouts.log[date] || []), { kind: 'strength', variant, ratings: { ...ratings }, minutes: item.minutes, ...(warmup ? { warmup } : {}), ...(cooldown ? { cooldown } : {}) }];
+        st.workouts.log[date] = [...(st.workouts.log[date] || []), { kind: 'strength', variant, ratings: { ...ratings }, minutes, ...(setsN ? { sets: setsN } : {}), ...(warmup ? { warmup } : {}), ...(cooldown ? { cooldown } : {}) }];
         if (st.habits.active.some((a) => a.id === 'strength_sessions')) st.habits.log[date] = { ...(st.habits.log[date] || {}), strength_sessions: true };
         return st;
       }, { render: false });
+      const after = store.game(ctx.state);
+      const summary = { variant, minutes, setsN, setsTotal, exercises: item.exercises.length, warmup: routineStatus('warm'), cooldown: routineStatus('cool'), changes, pain, xp: Math.max(0, (after?.xp || 0) - (before?.xp || 0)), streak: after?.streak || 0, next: nextStrength(ctx.state, date, variant) };
       ratings = {};
       setsDone = {};
+      startedAt = 0;
       sessionKey = '';
       clearDraft();
-      ctx.toast(pain ? 'Logged. The painful exercise has been eased back — if pain persists, check with a physio or doctor.' : changes.length ? `Level up! ${changes[0]}` : 'Session logged. Great work.');
       ctx.go('#/move');
+      setTimeout(() => openSheet(summaryHtml(summary), { label: 'Session summary' }), 380);
     },
     logCardio(form, ev, ctx, data) {
       const minutes = Number(data.minutes);
