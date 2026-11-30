@@ -32,8 +32,44 @@ const base = process.argv[2] || 'http://localhost:8771/';
   await page.waitForSelector('.tg-hero');
   await page.addLocatorHandler(page.locator('.modal-wrap'), async () => page.click('.modal-wrap button >> nth=-1'));
   await page.goto(base + '#/move');
-  await page.click('a.cal-link');
-  // Opens in the 3-day time grid; switch to Schedule (list) for the steps below
+  await page.click('.plan-tabs a[href="#/calendar"]');
+  // Opens on your whole day: meals by name, habits, the weigh-in and what's done, on one timeline
+  await page.waitForSelector('.cal-v-day .cg');
+  if ((await page.locator('.cg-col').count()) !== 1) errors.push('Schedule should open on the Day view');
+  if ((await page.locator('.cal-v-day .cgx.k-meal').count()) < 3) errors.push('the day should show every planned meal as a block');
+  if (!(await page.locator('.cal-v-day .cgx.k-meal >> text=Lunch').count())) errors.push('meal blocks should say which meal and what it is');
+  if (!(await page.locator('.cal-v-day .cgx.k-habitx, .cal-v-day .cal-chip.k-habitx').count())) errors.push('the day should show your habits');
+  if (!/of \d+ done|things planned/.test(await page.textContent('.cg-sum'))) errors.push('the day should say how much is done');
+  // Hold and drag lunch to 14:00: it moves for this day only
+  const dragToTime = async (sel, hhmm) => {
+    const el = page.locator(sel).first();
+    const box = await el.boundingBox();
+    const col = await page.locator('.cal-v-day .cg-col').boundingBox();
+    const h0 = await page.evaluate(() => { const t = document.querySelector('.cg-hours span'); return Number(t.textContent.slice(0, 2)); });
+    const [h, m] = hhmm.split(':').map(Number);
+    await page.mouse.move(box.x + 30, box.y + 6);
+    await page.mouse.down();
+    await page.waitForTimeout(550);
+    const y = col.y + ((h * 60 + m - h0 * 60) / 60) * 64 + 2;
+    await page.mouse.move(box.x + 30, (box.y + y) / 2, { steps: 4 });
+    await page.mouse.move(box.x + 30, y, { steps: 4 });
+    await page.mouse.up();
+  };
+  await page.evaluate(() => document.querySelector('.cg-scroll').scrollTo(0, 5 * 64));
+  await page.waitForFunction(() => !document.documentElement.matches(':active-view-transition')).catch(() => {});
+  await page.waitForTimeout(400);
+  await dragToTime('.cal-v-day .cgx.k-meal:has-text("Lunch")', '14:00');
+  await page.waitForSelector('.toast.show >> text=Lunch at 14:00');
+  const mt = await page.evaluate(() => JSON.parse(localStorage.getItem('habitlab.v1')).mealTimes);
+  if (!Object.values(mt || {}).some((x) => x.lunch === '14:00')) errors.push('dragging lunch should move it for this day: ' + JSON.stringify(mt));
+  if (!(await page.locator('.cal-v-day .cgx.k-meal:has-text("Lunch") >> text=14:00').count())) errors.push('lunch should now show at 14:00');
+  // Your everyday things can go in too (the tap that ends a drag is ignored for a moment)
+  await page.waitForTimeout(450);
+  await page.click('.cal-fab');
+  await page.waitForSelector('.sheet [data-action=calQuick]');
+  if (!(await page.locator('.sheet [data-action=calQuick][data-kind=work]').count()) || !(await page.locator('.sheet [data-action=calQuick][data-kind=appointment]').count())) errors.push('quick add should offer work and appointments');
+  await page.keyboard.press('Escape');
+  await page.click('.cal-views [data-v="3day"]');
   await page.waitForSelector('.cg');
   if ((await page.locator('.cg-col').count()) !== 3) errors.push('3-day view should show 3 columns');
   // Your meals and sleep are in the calendar too: tap a meal to open it; both can be hidden
@@ -81,9 +117,14 @@ const base = process.argv[2] || 'http://localhost:8771/';
   await page.reload();
   await page.waitForSelector('.k-event.is-done:has-text("Walk with friends")').catch(() => errors.push('done walk should stay done after reload'));
   // Plan tomorrow: give tomorrow's first planned session a time and place; it's linked, not duplicated
-  await page.goto(base + '#/plan/move'); // the movement step of the evening plan
+  await page.goto(base + '#/plan');
   await page.waitForSelector('main h1:has-text("Plan tomorrow")'); // not Today's evening "Plan tomorrow" card
+  // First step: how today went. Then on to movement: times and places
+  await page.click('button[data-action=ritRate][data-v="4"]');
+  await page.fill('[data-rit-note]', 'prepped lunch');
   const tmr = await page.getAttribute('.pm', 'data-date'); // tomorrow (or, after midnight, the day just begun)
+  await page.click('.pm-step[href="#/plan/move"]');
+  await page.waitForSelector('.pm-step.on[href="#/plan/move"]');
   if (await page.locator('form[data-form=planSetWhen]').count()) {
     const key = await page.getAttribute('form[data-form=planSetWhen] >> nth=0', 'data-key');
     await page.fill('form[data-form=planSetWhen] >> nth=0 >> input[name=time]', '07:15');
@@ -104,10 +145,38 @@ const base = process.argv[2] || 'http://localhost:8771/';
   } else {
     await page.waitForSelector('text=Rest day on the plan');
   }
-  await page.goto(base + '#/plan/wake'); // the last step
+  await page.goto(base + '#/plan');
+  // The plan in progress is kept: back on the movement step, with today's rating remembered
+  await page.waitForSelector('.pm-step.on[href="#/plan/move"]');
+  await page.click('.pm-step[href="#/plan/today"]');
+  await page.waitForSelector('.rit-face.on[data-v="4"]');
+  if ((await page.inputValue('[data-rit-note]')) !== 'prepped lunch') errors.push('today’s note should be remembered while planning');
+  // What's different tomorrow, and an if-then plan for each. (Eating out is planned with the meal itself.)
+  await page.click('.pm-step[href="#/plan/whatif"]');
+  await page.waitForSelector('button[data-action=ritSit]');
+  if (await page.locator('button[data-action=ritSit][data-k=out]').count()) errors.push('eating out belongs to the meals step, not “what if”');
+  await page.click('button[data-action=ritSit][data-k=social]');
+  await page.click('button[data-action=ritSit][data-k=tired]');
+  await page.click('button[data-action=ritPlan][data-k=social] >> nth=0');
+  await page.fill('[data-rit-own=tired]', 'If I’m tired, I’ll walk to work instead of the gym');
+  await page.click('.pm-step[href="#/plan/wake"]'); // the last step
   await page.click('button[data-action=planDone]');
   await page.waitForSelector('.pm-done h1:has-text("Tomorrow is planned")');
-  if ((await page.evaluate(() => JSON.parse(localStorage.getItem('habitlab.v1')).flags.planned)) !== tmr) errors.push('planned flag');
+  const rs = await page.evaluate(() => JSON.parse(localStorage.getItem('habitlab.v1')));
+  if (rs.flags.planned !== tmr) errors.push('planned flag');
+  const tday = ymd(new Date());
+  if (rs.reflect?.[tday]?.rate !== 4 || rs.reflect[tday].note !== 'prepped lunch') errors.push('today’s rating not saved: ' + JSON.stringify(rs.reflect));
+  const rp = rs.ritual?.[tmr]?.plans || [];
+  if (rp.length !== 2 || !/small plate/.test(rp[0].text) || !/walk to work/.test(rp[1].text)) errors.push('if-then plans not saved: ' + JSON.stringify(rs.ritual));
+  if (!(await page.locator('.pm .rit-list li:has-text("walk to work")').count())) errors.push('the summary should list the if-then plans');
+  // Tomorrow, Today shows the plan to tick off
+  await page.evaluate((t) => { const s = JSON.parse(localStorage.getItem('habitlab.v1')); s.ritual[t] = s.ritual[Object.keys(s.ritual)[0]]; localStorage.setItem('habitlab.v1', JSON.stringify(s)); }, tday);
+  await page.goto(base + '#/today');
+  await page.reload();
+  await page.waitForSelector('.rit-today .rit-keep');
+  await page.click('.rit-today .rit-keep >> nth=0');
+  await page.waitForSelector('.rit-today .rit-keep.on');
+  if (!(await page.evaluate((t) => JSON.parse(localStorage.getItem('habitlab.v1')).ritual[t].kept?.includes(0), today))) errors.push('kept plan not saved');
 
   // Share: create a link (publishes only open events)
   await page.goto(base + '#/calendar');

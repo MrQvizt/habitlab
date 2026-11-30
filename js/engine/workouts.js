@@ -115,15 +115,6 @@ export function cardioTarget(baselineMin, weeksIn, phase) {
   return round(Math.min(goal, m), 5);
 }
 
-/**
- * Daily step goal (rule 15): baseline + 500 now, +500 each time it is met on ≥5/7 days.
- * Capped where mortality benefits level off: ~10,000 under 60, ~8,000 at 60+ (Paluch 2022).
- */
-export function stepGoal(baseline, level = 0, age = 40) {
-  const cap = age >= 60 ? 8000 : 10000;
-  return round(clamp((baseline || 4000) + 500 * (1 + (level || 0)), 2500, Math.max(cap, (baseline || 0))), 250);
-}
-
 export const INTENSITY = {
   easy: { label: 'Easy', hint: 'Chatty pace, e.g. a stroll or gentle gardening', factor: 0.5 },
   moderate: { label: 'Moderate', hint: 'A bit out of breath, can still talk', factor: 1 },

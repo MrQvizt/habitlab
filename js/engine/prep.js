@@ -6,7 +6,7 @@
 // more likely to follow through (Gollwitzer & Sheeran 2006), and getting things ready the night
 // before removes friction at the moment you'd otherwise have to decide — the packed bag by the door
 // is the plan made visible. Pure functions: views and the alarm/reminder engines read from here.
-import { addDays, isoDate } from './util.js';
+import { addDays, isoDate, weekdayOf } from './util.js';
 import { daySchedule, mealTimes, toMin } from './schedule.js';
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -36,18 +36,20 @@ export function howLabel(how, slot) {
 export const MINDFUL_IDEAS = [
   'Start with the veg or salad',
   'Stop when I’m comfortably full',
+  'Choose a dish with protein and vegetables',
   'Water first, then decide on a drink',
   'Fork down between bites',
+  'Ask for a box and take half home',
   'Choose grilled over fried',
   'Share a dessert, or skip it',
   'Pick my meal before I arrive',
   'Enjoy it, and log it honestly',
 ];
 
-/** Your plan for one day, always the same shape: { times, how, mindful, prep }. */
+/** Your plan for one day, always the same shape: { how, mindful, prep }. (Meal times moved for a day live in state.mealTimes.) */
 export function dayPlan(state, date) {
   const p = state?.dayPlans?.[date];
-  return { times: { ...(p?.times || {}) }, how: { ...(p?.how || {}) }, mindful: { ...(p?.mindful || {}) }, prep: { ...(p?.prep || {}) } };
+  return { how: { ...(p?.how || {}) }, mindful: { ...(p?.mindful || {}) }, prep: { ...(p?.prep || {}) } };
 }
 
 /** How a meal will be eaten on a date ('home' unless you said otherwise). */
@@ -69,28 +71,33 @@ export function planDate(profile = {}, now = new Date()) {
 }
 
 /**
- * Meal times (minutes) for the slots of one day: your usual times, with the times you chose for
- * that day when you planned it. A time before 04:00 belongs to the night for people who are up
- * past midnight, like the rest of the day schedule.
+ * Meal times (minutes) for the slots of one day: your usual times; a time you gave a slot on that
+ * weekday ("lunch at 13:00 on Saturdays", prefs.mealTimesByDay); and a time you gave it for that one
+ * date (state.mealTimes — set from a meal's sheet, the calendar, or when planning tomorrow).
+ * `oneOff: false` leaves the one-date times out: the weekly pattern, as the repeating alarms need it.
+ * A time before 04:00 belongs to the night for people who are up past midnight, like the rest of
+ * the day schedule.
  */
-export function mealTimesOn(state, date, slots) {
+export function mealTimesOn(state, date, slots, { oneOff = true } = {}) {
   const profile = state?.profile || {};
   const base = mealTimes(profile, slots);
-  const over = state?.dayPlans?.[date]?.times;
-  if (!over) return base;
+  const weekly = state?.prefs?.mealTimesByDay?.[weekdayOf(date)];
+  const once = oneOff ? state?.mealTimes?.[date] : null;
+  if (!weekly && !once) return base;
   const late = daySchedule(profile).bed > 1440;
   const out = { ...base };
   for (const s of slots) {
-    if (!HHMM.test(over[s] || '')) continue;
-    const t = toMin(over[s]);
+    const hhmm = HHMM.test(once?.[s] || '') ? once[s] : HHMM.test(weekly?.[s] || '') ? weekly[s] : '';
+    if (!hhmm) continue;
+    const t = toMin(hhmm);
     out[s] = late && t < 240 ? t + 1440 : t;
   }
   return out;
 }
 
-/** Has this day got a time of its own for the slot? */
+/** Has this one date got a time of its own for the slot? */
 export function timeChanged(state, date, slot) {
-  return HHMM.test(state?.dayPlans?.[date]?.times?.[slot] || '');
+  return HHMM.test(state?.mealTimes?.[date]?.[slot] || '');
 }
 
 /**

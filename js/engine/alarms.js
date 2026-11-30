@@ -246,13 +246,14 @@ export const isHeld = (q, min) => !!q && min >= q.from && min < q.until;
  * The meal chimes of one day, after the quiet rule: [{slot, base, time, note?}] — `time` is null when the
  * chime is dropped. Of the meals that fall before you're up, the last one (a main meal if there is one)
  * moves to shortly after you get up, keeping your usual gap between waking and eating; the others are dropped.
- * A real day uses what you planned for it the evening before: its own meal times (`base`) and a `note`
- * about how you'll eat (lunchbox, eating out …). The weekly pattern (`wakeOf`) uses your usual times.
+ * Meal times follow the weekday ("lunch at 13:00 on Saturdays"). A real day also uses what you gave
+ * that one date — a time of its own (`base`) and a `note` about how you'll eat (lunchbox, eating out …);
+ * the weekly pattern (`wakeOf`) leaves those out.
  */
 export function mealChimesOn(state, date, now = new Date(), wakeOf = null) {
   const a = alarmsOf(state, now);
   const d = daySchedule(state.profile || {});
-  const times = wakeOf ? planMealTimes(state) : mealTimesOn(state, date, planSlots(state));
+  const times = mealTimesOn(state, date, planSlots(state), { oneOff: !wakeOf });
   const rows = mealSlots(state, a.meals.snacks).filter((s) => times[s] != null).map((slot) => {
     const note = wakeOf ? '' : mealNote(state, date, slot);
     return { slot, base: ((times[slot] % 1440) + 1440) % 1440, time: 0, ...(note ? { note } : {}) };

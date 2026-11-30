@@ -12,8 +12,8 @@ export function demoState() {
   s.profile = {
     units: 'metric', sex: 'female', age: 46, heightCm: 167, weightKg: 112, goalWeightKg: 90, activity: 'sedentary', pace: 'steady', phase: 'lose',
     medical: [], limitations: ['knee'], experience: 'none', equipment: ['bands'], daysAvailable: [0, 2, 4, 5], sessionMinutes: 30,
-    baselineCardioMin: 40, baselineSteps: 4200, cardioPrefs: ['walk', 'cycle'], struggles: ['evening', 'time'],
-    startDate: start, startWeightKg: 112, habitsOnly: false, stepLevel: 2, demo: true,
+    baselineCardioMin: 40, cardioPrefs: ['walk', 'cycle'], struggles: ['evening', 'time'],
+    startDate: start, startWeightKg: 112, habitsOnly: false, demo: true,
   };
   s.prefs = { ...s.prefs, diet: 'omnivore', variety: 'medium' };
   s.calcWeightKg = 108;
@@ -24,7 +24,6 @@ export function demoState() {
     kg += d < 42 ? -0.7 / 7 : 0.005;
     const water = (rand() - 0.5) * 1.4 + (new Date(date + 'T12:00').getDay() === 1 ? 0.4 : 0);
     if (rand() < 0.85 || d === 70) s.weights.push({ date, kg: round(kg + water, 0.1) });
-    if (rand() < 0.8) s.steps[date] = Math.round(4500 + d * 40 + rand() * 2500);
   }
   s.habits.active = ['weigh_daily', 'kitchen_closed', 'walk_after_meal'].map((id, i) => ({ id, cue: HABITS.find((h) => h.id === id).cue, started: addDays(start, i * 21), automaticity: i === 0 ? 4.25 : null }));
   s.habits.retired = [{ id: 'water_meals', date: addDays(start, 40) }];
@@ -40,7 +39,7 @@ export function demoState() {
     if (items.length) s.workouts.log[date] = items;
   }
   s.waist = [0, 21, 42, 63].map((d, i) => ({ date: addDays(start, d), cm: 118 - i * 2.5 }));
-  s.checkins = [7, 14, 21, 28, 35, 42, 49, 56].map((d) => ({ date: addDays(start, d), answers: {}, applied: d === 35 ? [{ type: 'steps' }] : [], rate: d < 14 ? null : -0.6 }));
+  s.checkins = [7, 14, 21, 28, 35, 42, 49, 56].map((d) => ({ date: addDays(start, d), answers: {}, applied: [], rate: d < 14 ? null : -0.6 }));
   s = ensureProgress(s);
   for (const k of ['squat', 'hinge', 'push']) s.workouts.progress[k].reps = 14;
   // Meal plans + logs for the last 2 weeks, so the app can learn energy needs.

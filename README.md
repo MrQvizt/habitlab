@@ -66,7 +66,13 @@ The app works like a native app:
 - **Undo snackbars** replace "are you sure?" dialogs for anything reversible.
 - **Today** starts with a single "Next up" action.
 - **Buttons are easy to reach:** touch targets are at least 44 px, and primary actions sit in sticky bars at the bottom of the screen.
-- **Navigation** uses five tabs, with page transitions that respect reduced-motion settings.
+- **Navigation**: Today · Plan · (+) · Progress · You. Plan holds the schedule, food and movement behind one
+  switcher; (+) opens one Log sheet for everything; alarms and the inbox sit in the top bar. Page transitions
+  respect reduced-motion settings.
+- **One sheet per planned session**, wherever you tap it: preview, start, move to another day, set a time.
+- **Plan tomorrow** is a four-step evening ritual (how today went, tomorrow at a glance, what's different,
+  an if-then plan), shown back on Today the next day.
+- **Visual style**: Inter, borderless soft cards, big tabular numbers, one icon set, light haptics on picks.
 
 Light and dark themes are designed separately. Text and icons meet WCAG AA contrast. `node tests/screens.cjs` takes a
 screenshot tour for design review.
@@ -91,16 +97,19 @@ screenshot tour for design review.
 
 ## Plan tomorrow
 
-Two minutes in the evening, one step at a time (`js/views/plan.js`, `js/engine/prep.js`):
+A couple of minutes in the evening, one step at a time (`js/views/plan.js`, `js/engine/prep.js`):
 
-1. **Habits:** are these the ones for tomorrow? Add one, swap one in, or take one off.
-2. **Meals:** the menu and the times, which can be changed for tomorrow only (Today, the calendar, the meal alarms
+1. **Today:** how did today go? Five faces and an optional note.
+2. **Habits:** are these the ones for tomorrow? Add one, swap one in, or take one off.
+3. **Meals:** the menu and the times, which can be changed for tomorrow only (Today, the calendar, the meal alarms
    and the reminders all follow). For each meal: at home, meal-prepped, lunchbox or eating out.
    - Lunchbox: "pack your lunchbox" and "put your bag next to the fridge".
    - Eating out: you write what you want to be mindful of, and it is waiting at that meal the next day.
-3. **Move:** when and where. A rest day is simply a rest day. Anything else comes with what to get ready
+4. **Move:** when and where. A rest day is simply a rest day. Anything else comes with what to get ready
    ("lay out your workout clothes", "pack your bag for squash").
-4. **Alarm:** when you'll wake up tomorrow. Only that morning changes; regular alarms stay as they are.
+5. **What if:** anything different tomorrow (a late day, a party, travel, stress, short on sleep)? An if-then plan
+   for each, from suggestions or in your own words. They show on Today the next day, to tick off when used.
+6. **Alarm:** when you'll wake up tomorrow. Only that morning changes; regular alarms stay as they are.
 
 Everything to get ready is a reminder you tick off, collected under **Before bed** on the summary, with tomorrow
 at a glance. Planning earns XP once per evening. The next morning Today lists what must leave the house with you.
@@ -135,8 +144,8 @@ tools/       build.mjs (bundler + security headers), serve.mjs, browser-tests.mj
 ## Tests
 
 ```bash
-npm test                      # 78 unit tests: engines, store, fuzzing, performance budgets, build/CSP check
-npm run build && npm run test:browser   # 15 browser suites against the production build + headers
+npm test                      # 85 unit tests: engines, store, fuzzing, performance budgets, build/CSP check
+npm run build && npm run test:browser   # 17 browser suites against the production build + headers
 cd android && ./gradlew testDebugUnitTest   # native alarm scheduling (incl. daylight saving)
 ```
 
@@ -151,10 +160,21 @@ Browser suites need Playwright and axe-core: `npm install --no-save playwright@1
 | `a11y` | axe-core WCAG 2.2 AA on 23 screens + a sheet, light and dark: 0 violations |
 | `robust` | 22 screens × new and long-term user × 320–1440 px: no errors, NaN or sideways scrolling |
 | `native`, `alarms` | The Android notification and alarm bridges, with mocked native plugins |
-| `plan` | Plan tomorrow step by step: habits, meals (lunchbox, eating out, times), movement, the alarm, tonight's checklist; where "Log it" and "Plan tomorrow" lead |
+| `calendar`, `account`, `session` | Calendar views and plan sheet; account sync; workout timers and drafts |
+| `food` | Grams and household units, build-it meals, your own foods, saved meals, swap chooser, moved meal times |
+| `textfit` | Every screen and sheet with Android's font size at 130% (360 px) and at 320 px: no cut-off, spilling or overlapping text |
+| `plan` | Plan tomorrow step by step: how today went, habits, meals (lunchbox, eating out, times), movement, if-then plans, the alarm, tonight's checklist; where "Log it" and "Plan tomorrow" lead |
 
 CI (`.github/workflows/android.yml`) runs all three layers on every push and pull request.
 Release, deployment and rollback: see [`RELEASE.md`](RELEASE.md).
+
+## Data and fonts
+
+- Food values: most foods come from the USDA National Nutrient Database for Standard Reference, Release 28
+  (US Department of Agriculture, Agricultural Research Service; public domain), imported by
+  `tools/usda-import.py` into `js/data/usda.js`. Everyday dishes, sides and build-it parts are typical
+  portions from food composition tables and published restaurant nutrition.
+- Font: Inter, SIL Open Font License 1.1 (`fonts/Inter-OFL.txt`).
 
 ## Disclaimer
 

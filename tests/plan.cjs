@@ -1,7 +1,7 @@
 // Plan tomorrow, step by step, with a mock of the native HabitAlarm plugin (as in alarms.cjs):
-// habits (remove, undo, add, swap) → meals (lunchbox, eating out + what to be mindful of, a time for
-// tomorrow only) → movement (when, where, what to get ready) → tomorrow's alarm → the summary with
-// tonight's checklist. Then: the alarms the phone was given, where "Log it" and "Plan tomorrow"
+// how today went → habits (remove, undo, add, swap) → meals (lunchbox, eating out + what to be mindful
+// of, a time for tomorrow only) → movement (when, where, what to get ready) → what if (an if-then
+// plan) → tomorrow's alarm → the summary with tonight's checklist. Then: the alarms the phone was given, where "Log it" and "Plan tomorrow"
 // lead, and how the plan shows up on the day itself.
 // Usage: node tests/plan.cjs [url-of-www/index.html] [screenshotDir]
 const { chromium } = require('playwright');
@@ -48,14 +48,23 @@ const shots = process.argv[3] || null;
   await page.waitForSelector('.tg-hero');
   const today = await page.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
 
-  // ---------- 1. Habits ----------
+  // ---------- 1. Today ----------
   await page.goto(url + '#/plan');
   await page.waitForSelector('.pm-steps');
   const date = await page.getAttribute('.pm', 'data-date'); // the day being planned
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < today) errors.push('plan date: ' + date);
-  if ((await page.locator('.pm-step').count()) !== 4) errors.push('four steps expected');
-  if (!/Step 1 of 4/i.test(await page.textContent('.pm-count'))) errors.push('step counter');
-  if ((await page.getAttribute('.pm-step.on', 'href')) !== '#/plan/habits') errors.push('the plan should open on habits');
+  if ((await page.locator('.pm-step').count()) !== 6) errors.push('six steps expected');
+  if (!/Step 1 of 6/i.test(await page.textContent('.pm-count'))) errors.push('step counter');
+  if ((await page.getAttribute('.pm-step.on', 'href')) !== '#/plan/today') errors.push('the plan should open on how today went');
+  await page.click('button[data-action=ritRate][data-v="4"]');
+  await page.waitForSelector('.rit-face.on[data-v="4"]');
+  await page.fill('[data-rit-note]', 'prepped lunch');
+  await snap('p0-today');
+  await page.click('.pm-bar .btn.primary');
+
+  // ---------- 2. Habits ----------
+  await page.waitForSelector('.pm-habit');
+  if (!/Step 2 of 6/i.test(await page.textContent('.pm-count'))) errors.push('habits should be step 2');
   const before = (await state()).habits.active.map((a) => a.id);
   if ((await page.locator('.pm-habit').count()) !== before.length || before.length !== 3) errors.push('habits listed: ' + before.join());
   await snap('p1-habits');
@@ -87,9 +96,9 @@ const shots = process.argv[3] || null;
   await page.waitForFunction(() => !document.querySelector('.sheet'));
   await page.click('.pm-bar .btn.primary');
 
-  // ---------- 2. Meals ----------
+  // ---------- 3. Meals ----------
   await page.waitForSelector('.pm-meal');
-  if (!/Step 2 of 4/i.test(await page.textContent('.pm-count'))) errors.push('meals should be step 2');
+  if (!/Step 3 of 6/i.test(await page.textContent('.pm-count'))) errors.push('meals should be step 3');
   if ((await page.locator('.pm-meal').count()) < 3) errors.push('tomorrow’s meals not listed');
   if (await page.locator('.prep-item').count()) errors.push('nothing to prepare before any choice is made');
   // Lunch from a lunchbox → reminders to pack it and to put the bag by the fridge
@@ -118,7 +127,7 @@ const shots = process.argv[3] || null;
   await page.waitForSelector('.pm-usual');
   await page.click('[data-action=planMealTimeReset]');
   await page.waitForFunction(() => !document.querySelector('.pm-usual'));
-  if ((await state()).dayPlans[date].times.lunch) errors.push('reset should clear the time for tomorrow');
+  if ((await state()).mealTimes?.[date]?.lunch) errors.push('reset should clear the time for tomorrow');
   await page.fill('#pm-time-lunch', '13:30');
   await page.locator('#pm-time-lunch').dispatchEvent('change');
   await page.waitForSelector('.pm-usual');
@@ -126,8 +135,11 @@ const shots = process.argv[3] || null;
   await page.click('.prep-item:has-text("Pack your lunchbox")');
   await page.waitForSelector('.prep-item.done:has-text("Pack your lunchbox")');
   {
-    const p = (await state()).dayPlans[date];
-    if (p.times.lunch !== '13:30' || p.how.lunch !== 'packed' || p.how.dinner !== 'out' || p.how.breakfast) errors.push('meal choices not saved: ' + JSON.stringify(p));
+    const st0 = await state();
+    const p = st0.dayPlans[date];
+    // The time is kept with the app's other moved meal times, so Today, the calendar and the alarms all follow it
+    if (st0.mealTimes?.[date]?.lunch !== '13:30') errors.push('lunch time for tomorrow not saved: ' + JSON.stringify(st0.mealTimes));
+    if (p.how.lunch !== 'packed' || p.how.dinner !== 'out' || p.how.breakfast) errors.push('meal choices not saved: ' + JSON.stringify(p));
     if (p.mindful.dinner !== 'Stop when I’m comfortably full') errors.push('mindful note not saved: ' + JSON.stringify(p.mindful));
     if (!p.prep['meal:lunch:pack']) errors.push('ticked reminder not saved');
     const order = await page.$$eval('input.pm-time', (els) => els.map((e) => e.value));
@@ -136,8 +148,8 @@ const shots = process.argv[3] || null;
   await snap('p2-meals');
   await page.click('.pm-bar .btn.primary');
 
-  // ---------- 3. Move ----------
-  await page.waitForFunction(() => /Step 3 of 4/i.test(document.querySelector('.pm-count')?.textContent || ''));
+  // ---------- 4. Move ----------
+  await page.waitForFunction(() => /Step 4 of 6/i.test(document.querySelector('.pm-count')?.textContent || ''));
   if (await page.locator('form[data-form=planSetWhen]').count()) {
     if (!(await page.locator('.pm-move .prep-item').count())) errors.push('a planned session should come with something to get ready');
     await page.fill('form[data-form=planSetWhen] >> nth=0 >> input[name=time]', '18:00');
@@ -154,7 +166,18 @@ const shots = process.argv[3] || null;
   await snap('p3-move');
   await page.click('.pm-bar .btn.primary');
 
-  // ---------- 4. Alarm ----------
+  // ---------- 5. What if ----------
+  await page.waitForSelector('button[data-action=ritSit]');
+  if (!/Step 5 of 6/i.test(await page.textContent('.pm-count'))) errors.push('what-if should be step 5');
+  // Eating out was planned with dinner itself, so it isn't asked again here
+  if (await page.locator('button[data-action=ritSit][data-k=out]').count()) errors.push('eating out should not be asked twice');
+  await page.click('button[data-action=ritSit][data-k=late]');
+  await page.click('button[data-action=ritPlan][data-k=late] >> nth=1');
+  await page.waitForSelector('.rit-plan.on');
+  await snap('p4-whatif');
+  await page.click('.pm-bar .btn.primary');
+
+  // ---------- 6. Alarm ----------
   await page.waitForSelector('.pm-night');
   if (!(await page.locator('.pm-night-off').count())) errors.push('no alarm is set yet: the step should say so');
   if (await page.locator('.pm-bar [href^="#/plan/"].btn.primary').count()) errors.push('the last step should end the plan, not lead to another step');
@@ -194,12 +217,16 @@ const shots = process.argv[3] || null;
     const s = await state();
     if (s.flags.planned !== date) errors.push('planned flag: ' + s.flags.planned);
     if (s.planned?.[today] !== date) errors.push('the evening should be recorded: ' + JSON.stringify(s.planned));
+    if (s.reflect?.[today]?.rate !== 4 || s.reflect[today].note !== 'prepped lunch') errors.push('how today went should be saved: ' + JSON.stringify(s.reflect));
+    const plans = s.ritual?.[date]?.plans || [];
+    if (plans.length !== 1 || plans[0].sit !== 'late' || !/freezer/.test(plans[0].text)) errors.push('the if-then plan should be saved: ' + JSON.stringify(s.ritual));
     const xpAfter = await page.evaluate(() => Number(document.querySelector('.xp-chip')?.getAttribute('aria-label').match(/(\d+) XP/)?.[1] || 0));
     if (xpAfter - xpBefore !== 10) errors.push(`planning should earn 10 XP, got ${xpAfter - xpBefore}`);
   }
   if (!(await page.locator('.pm-glance li:has-text("Wake up"):has-text("06:20")').count())) errors.push('summary: wake-up missing');
   if (!(await page.locator('.pm-glance li:has-text("Lunch"):has-text("13:30")').count())) errors.push('summary: lunch at its new time missing');
   if (!(await page.locator('.pm-glance li:has-text("eating out"):has-text("comfortably full")').count())) errors.push('summary: eating-out note missing');
+  if (!(await page.locator('.pm .rit-list li:has-text("freezer")').count())) errors.push('summary: the if-then plan is missing');
   await snap('p5-done');
   // Tonight's checklist: tick the rest → everything's ready
   const left = await page.locator('.prep-item:not(.done)').count();
@@ -259,6 +286,8 @@ const shots = process.argv[3] || null;
   await page.evaluate(([from, to]) => {
     const s = JSON.parse(localStorage.getItem('habitlab.v1'));
     s.dayPlans[to] = s.dayPlans[from];
+    s.mealTimes = { ...(s.mealTimes || {}), [to]: s.mealTimes?.[from] };
+    s.ritual = { ...(s.ritual || {}), [to]: s.ritual?.[from] };
     s.mealLog[to] = {};
     delete s.flags.takeAck;
     localStorage.setItem('habitlab.v1', JSON.stringify(s));
@@ -268,6 +297,7 @@ const shots = process.argv[3] || null;
   await page.waitForSelector('.tg-hero');
   if (!(await page.locator('.k-meal:has-text("13:30"):has-text("Lunchbox")').count())) errors.push('Today: lunch should sit at 13:30 and say Lunchbox');
   if (!(await page.locator('.k-meal:has-text("Eating out"):has-text("comfortably full")').count())) errors.push('Today: dinner should show the eating-out intention');
+  if (!(await page.locator('.rit-today .rit-keep:has-text("freezer")').count())) errors.push('Today: the if-then plan should be there to tick off');
   if (await page.evaluate(() => new Date().getHours() >= 4 && new Date().getHours() < 17)) {
     await page.waitForSelector('.take-card:has-text("Your lunchbox")');
     await page.click('[data-action=takeAck]');
@@ -293,7 +323,10 @@ const shots = process.argv[3] || null;
   await page.goto(url + '#/plan');
   await page.reload();
   await page.waitForSelector('.pm-steps');
-  if ((await page.locator('.pm-step').count()) !== 3 || (await page.locator('.pm-step[href="#/plan/meals"]').count())) errors.push('habits-only: three steps, no meals');
+  if ((await page.locator('.pm-step').count()) !== 5 || (await page.locator('.pm-step[href="#/plan/meals"]').count())) errors.push('habits-only: five steps, no meals');
+  // …and with no meals step, eating out is offered under "what if" again
+  await page.goto(url + '#/plan/whatif');
+  await page.waitForSelector('button[data-action=ritSit][data-k=out]');
 
   await browser.close();
   if (errors.length) {

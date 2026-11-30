@@ -201,7 +201,7 @@ export const LEARN = [
       'The plan works because the situation becomes the cue: when the time and place arrive, the action is already decided, so you need less willpower.',
       'Plans with someone else add a second cue — and a reason not to cancel.'],
     ['gollwitzer'],
-    'Plan tomorrow (from the wind-down alarm, an evening reminder or the card on Today) walks through tomorrow one step at a time: your habits, your meals (the times, and whether it’s a lunchbox, a prepped meal or eating out), when and where you’ll move, and your alarm. Each choice becomes a reminder to get ready tonight — the packed bag by the door is the plan made visible. The calendar lets friends join.'),
+    'Plan tomorrow (from the wind-down alarm, an evening reminder or the card on Today) walks through tomorrow one step at a time: how today went, your habits, your meals (the times, and whether it’s a lunchbox, a prepped meal or eating out), when and where you’ll move, an if-then plan for anything out of the ordinary, and your alarm. Each choice becomes a reminder to get ready tonight — the packed bag by the door is the plan made visible. The calendar lets friends join.'),
   C('self_compassion', 'Habits & mindset', 'Slips are data, not failure',
     'Being kind to yourself after a lapse makes it easier to get back on track.',
     ['Self-compassion interventions improved eating behaviour in 15 of 18 studies (though study quality varies).',

@@ -3,12 +3,12 @@
 // in visible text, or horizontal scrolling. Usage: node tests/robust.cjs [baseUrl]
 const { chromium } = require('playwright');
 const base = process.argv[2] || 'http://localhost:8770/';
-const routes = ['today', 'meals', 'move', 'habits', 'progress', 'journey', 'body', 'rewards', 'learn', 'shopping', 'checkin', 'settings', 'settings/profile', 'settings/day', 'settings/food', 'settings/movement', 'settings/alarms', 'settings/reminders', 'settings/appearance', 'settings/data', 'wake', 'wrap', 'plan', 'plan/meals', 'plan/move', 'plan/wake'];
+const routes = ['today', 'meals', 'move', 'habits', 'progress', 'journey', 'body', 'rewards', 'learn', 'shopping', 'checkin', 'settings', 'settings/profile', 'settings/day', 'settings/food', 'settings/movement', 'settings/alarms', 'settings/reminders', 'settings/appearance', 'settings/data', 'wake', 'wrap', 'you', 'plan', 'plan/habits', 'plan/meals', 'plan/move', 'plan/whatif', 'plan/wake'];
 async function onboard(p) {
   await p.click('text=Get started');
   await p.click('label.chip:has-text("Male")');
   await p.fill('input[name=age]', '35'); await p.fill('input[name=heightCm]', '182'); await p.fill('input[name=weight]', '185');
-  for (let i = 0; i < 5; i++) await p.click('button:has-text("Continue")');
+  for (let i = 0; i < 3; i++) await p.click('button:has-text("Continue")');
   await p.click('button:has-text("Start my plan")'); await p.waitForSelector('.tg-hero');
 }
 (async () => {

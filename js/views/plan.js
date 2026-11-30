@@ -1,16 +1,19 @@
-// Plan tomorrow (evening, ~2 minutes), one step at a time:
-//   1. Habits   — are these the ones for tomorrow? Add one, or take one off.
-//   2. Meals    — the menu, the times for tomorrow, and how you'll eat each meal (at home,
+// Plan tomorrow (evening, a couple of minutes), one step at a time:
+//   1. Today    — how did today go? Five faces and an optional note: noticing, not judging.
+//   2. Habits   — are these the ones for tomorrow? Add one, or take one off.
+//   3. Meals    — the menu, the times for tomorrow, and how you'll eat each meal (at home,
 //                 meal-prepped, from a lunchbox, eating out — with what you want to be mindful of).
-//   3. Move     — when and where; a rest day is simply a rest day.
-//   4. Alarm    — when you'll wake up tomorrow.
+//   4. Move     — when and where; a rest day is simply a rest day.
+//   5. What if  — anything different tomorrow (a late day, a party, travel …)? An if-then plan for it.
+//   6. Alarm    — when you'll wake up tomorrow.
 // Every choice that needs something done tonight becomes a reminder you can tick off ("pack your
 // lunchbox", "lay out your workout clothes"), collected under "Before bed" on the last screen.
 //
 // Deciding "when, where, how" in advance — implementation intentions — made people markedly more
 // likely to follow through (meta-analysis of 94 studies, d ≈ 0.65: Gollwitzer & Sheeran 2006), and
 // preparing the night before takes the friction out of the moment itself.
-// Opened by the wind-down alarm ("Plan tomorrow"), an evening reminder, or the card on Today.
+// Opened by the wind-down alarm ("Plan tomorrow"), an evening reminder, the card on Today, the Log
+// sheet or the moon in the calendar.
 import { esc, icon, fmtDate } from '../ui/dom.js';
 import * as store from '../store.js';
 import { weekdayOf, daysBetween, parseDate, planDayFor } from '../engine/util.js';
@@ -20,31 +23,56 @@ import { habitById, streak, suggestNext, ownHabits, MAX_ACTIVE } from '../engine
 import { itemName, planEmoji, planKind } from './planmove.js';
 import { eventsOn, EVENT_KINDS } from './calendar.js';
 import { mealsFor, slotLabel } from './shared.js';
-import { toHHMM, daySchedule, mealTimes } from '../engine/schedule.js';
+import { toHHMM, daySchedule } from '../engine/schedule.js';
 import { confetti, buzz } from '../ui/celebrate.js';
 import * as share from '../share.js';
-import { HOW, howChoices, howLabel, howOf, dayPlan, planDate, prepTasks, planStreak, timeChanged, MINDFUL_IDEAS } from '../engine/prep.js';
+import { HOW, howChoices, howLabel, howOf, dayPlan, planDate, prepTasks, planStreak, timeChanged, mealTimesOn, MINDFUL_IDEAS } from '../engine/prep.js';
 import { wakePlanOn, wakeListFor, MAX_WAKE_ALARMS } from '../engine/alarms.js';
 import * as alarmNative from '../alarm-native.js';
 import { XP } from '../engine/game.js';
 import { openSheet, closeSheet, updateSheet } from '../ui/sheet.js';
 import { cueText, addHabit, removeHabit, swapHabitIn, swapSheet } from './habits.js';
 import { toggleHabit } from './sheets.js';
+import { SITUATIONS } from '../data/situations.js';
+
+export { SITUATIONS };
 
 const STEPS = {
+  today: { emoji: '🙂', label: 'Today' },
   habits: { emoji: '✅', label: 'Habits' },
   meals: { emoji: '🍽️', label: 'Meals' },
   move: { emoji: '🏃', label: 'Move' },
+  whatif: { emoji: '🤔', label: 'What if' },
   wake: { emoji: '⏰', label: 'Alarm' },
 };
+const FACES = [['😣', 'Hard'], ['😕', 'Meh'], ['😐', 'Okay'], ['🙂', 'Good'], ['😄', 'Great']];
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const HABIT_ICON = { monitor: 'scale', food: 'meals', move: 'move', sleep: 'clock', env: 'today', mind: 'star' };
 
 // What you're typing under "What will you be mindful of?" (saved when you leave the field).
 const drafts = {};
+// How today went and your if-then plans, in progress: kept while you move between the steps (and if
+// you leave and come back), saved when you finish.
+let draft = null;
+function draftFor(state, date) {
+  if (draft?.date === date) return draft;
+  const saved = state.ritual?.[date];
+  const r = state.reflect?.[store.today()];
+  draft = { date, rate: r?.rate || 0, note: r?.note || '', situations: saved?.situations?.slice() || [], plans: Object.fromEntries((saved?.plans || []).map((p) => [p.sit, p.text])) };
+  return draft;
+}
 document.addEventListener('input', (ev) => {
-  const slot = ev.target.dataset?.planMindful;
-  if (slot) drafts[slot] = ev.target.value;
+  const d = ev.target.dataset || {};
+  if (d.planMindful) drafts[d.planMindful] = ev.target.value;
+  if (!draft) return;
+  if ('ritNote' in d) draft.note = ev.target.value.trim().slice(0, 80);
+  if (d.ritOwn) {
+    // Your own words win over a suggestion; emptied, the field leaves a picked suggestion alone.
+    const text = ev.target.value.trim().slice(0, 140);
+    const k = d.ritOwn;
+    if (text) draft.plans[k] = text;
+    else if (!SITUATIONS[k]?.plans.includes(draft.plans[k])) delete draft.plans[k];
+  }
 });
 let resume = { date: '', step: '' }; // where you were, so coming back mid-plan carries on from there
 
@@ -59,7 +87,16 @@ export function isPlanned(state, date = planningDate(state)) {
 
 /** The steps of the evening plan. Habits-only mode leaves the food out, as planning always has. */
 function stepsFor(state) {
-  return store.habitsOnly(state) ? ['habits', 'move', 'wake'] : ['habits', 'meals', 'move', 'wake'];
+  return store.habitsOnly(state) ? ['today', 'habits', 'move', 'whatif', 'wake'] : ['today', 'habits', 'meals', 'move', 'whatif', 'wake'];
+}
+
+/**
+ * The situations offered under "Anything different tomorrow?". Eating out is planned with the meal
+ * itself (the meals step asks what you want to be mindful of), so it is only offered here when
+ * there is no meals step.
+ */
+function situationsFor(state) {
+  return Object.keys(SITUATIONS).filter((k) => k !== 'out' || store.habitsOnly(state));
 }
 
 /**
@@ -105,9 +142,9 @@ const hm = (min) => `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : 
 function header(state, date, step, steps) {
   const i = steps.indexOf(step);
   return `<header class="page-head"><div><div class="eyebrow">${esc(fmtDate(date, { weekday: 'long', day: 'numeric', month: 'long' }))}</div><h1>Plan tomorrow</h1></div></header>
-    <nav class="pm-steps" aria-label="Steps of tonight’s plan">${steps.map((s, j) => {
+    <nav class="pm-steps" aria-label="Steps of tonight’s plan" style="grid-template-columns:${steps.map((s) => (s === step ? 'auto' : 'minmax(0,1fr)')).join(' ')}">${steps.map((s, j) => {
       const done = j < i;
-      return `<a class="pm-step ${s === step ? 'on' : done ? 'done' : ''}" href="#/plan/${s}" ${s === step ? 'aria-current="step"' : ''}><span class="pm-step-ico" aria-hidden="true">${done ? '✓' : STEPS[s].emoji}</span><span>${STEPS[s].label}</span></a>`;
+      return `<a class="pm-step ${s === step ? 'on' : done ? 'done' : ''}" href="#/plan/${s}" aria-label="Step ${j + 1}: ${STEPS[s].label}${done ? ' (done)' : ''}" ${s === step ? 'aria-current="step"' : ''}><span class="pm-step-ico" aria-hidden="true">${done ? '✓' : STEPS[s].emoji}</span><span class="pm-step-label">${STEPS[s].label}</span></a>`;
     }).join('')}</nav>`;
 }
 
@@ -139,7 +176,17 @@ function cueHabit(state, ids, why) {
     <div class="grow"><div class="pm-cue-over">Your habit · this is its moment</div><strong>${esc(habitById(a.id).title)}</strong><small>${esc(why)}</small></div></div>`;
 }
 
-// ---------- 1. Habits ----------
+// ---------- 1. Today ----------
+
+function todayStep(d, n, total) {
+  return `${lead(n, total, 'How did today go?', 'No judging, just noticing. It helps you see what works for you.')}
+    <div class="card rit-card">
+      <div class="rit-faces" role="radiogroup" aria-label="How today went">${FACES.map(([e, l], i) => `<button role="radio" aria-checked="${d.rate === i + 1}" class="rit-face ${d.rate === i + 1 ? 'on' : ''}" data-action="ritRate" data-v="${i + 1}"><span aria-hidden="true">${e}</span><small>${l}</small></button>`).join('')}</div>
+      <label class="field" style="margin:14px 0 0"><span>One thing that helped (or got in the way) <span class="hint">optional</span></span><input type="text" maxlength="80" data-rit-note value="${esc(d.note)}" placeholder="e.g. prepped lunch, skipped the afternoon snack"></label>
+    </div>`;
+}
+
+// ---------- 2. Habits ----------
 
 function habitsStep(state, n, total) {
   const today = store.today();
@@ -180,12 +227,12 @@ function addHabitSheet(state) {
     <a class="btn block" href="#/habits" style="margin-top:12px">Browse all habits, or make your own</a>`;
 }
 
-// ---------- 2. Meals ----------
+// ---------- 3. Meals ----------
 
 function mealsStep(state, date, n, total) {
   const { plan, meals, tasks } = planParts(state, date);
   if (!meals.length) return `${lead(n, total, 'Tomorrow’s meals', 'Your meal plan for tomorrow isn’t ready yet.')}<div class="card empty-state">${icon('meals')}<strong>No meals planned</strong><a href="#/meals">Open your meal plan</a></div>`;
-  const usual = mealTimes(state.profile, meals.map((m) => m.slot));
+  const usual = mealTimesOn(state, date, meals.map((m) => m.slot), { oneOff: false }); // what that weekday usually looks like
   const d = daySchedule(state.profile);
   const bagTask = tasks.find((t) => t.id === 'meal:bag');
   const lastPacked = [...meals].reverse().find((m) => m.how === 'packed')?.slot;
@@ -222,7 +269,7 @@ function mealsStep(state, date, n, total) {
     <p class="muted pm-note">Times change for tomorrow only. Your usual times are in <a href="#/settings/day">Your day</a>.</p>`;
 }
 
-// ---------- 3. Move ----------
+// ---------- 4. Move ----------
 
 function sessionSub(it) {
   if (it.kind === 'strength') return `${it.exercises?.length || 0} exercises · about ${it.minutes} min`;
@@ -268,7 +315,37 @@ function moveStep(state, date, n, total) {
     ${cueHabit(state, ['clothes_ready'], 'Laying your things out tonight is the habit. Tick it when it’s done.')}`;
 }
 
-// ---------- 4. Alarm ----------
+// ---------- 5. What if ----------
+
+function whatIfStep(state, d, n, total) {
+  const keys = situationsFor(state);
+  const picked = d.situations.filter((k) => keys.includes(k));
+  const sits = picked.length ? picked : ['none'];
+  return `${lead(n, total, 'Anything different tomorrow?', 'Plans go wrong in the moments we didn’t see coming. Pick what applies, and decide now what you’ll do.')}
+    <div class="card rit-card">
+      <div class="rit-sits">${keys.map((k) => `<button class="rit-sit ${picked.includes(k) ? 'on' : ''}" aria-pressed="${picked.includes(k)}" data-action="ritSit" data-k="${k}"><span aria-hidden="true">${SITUATIONS[k].emoji}</span>${esc(SITUATIONS[k].label)}</button>`).join('')}</div>
+    </div>
+    <div class="card rit-card"><h2>Your if-then plan</h2>
+      <p class="muted">Decide now, so tomorrow you don’t have to. Pick one for each, or write your own.</p>
+      ${sits.map((k) => {
+        const x = SITUATIONS[k];
+        const cur = d.plans[k] || '';
+        const own = cur && !x.plans.includes(cur);
+        return `<div class="rit-group"><div class="over">${x.emoji} ${esc(x.label)}</div>
+          ${x.plans.map((t) => `<button class="rit-plan ${cur === t ? 'on' : ''}" aria-pressed="${cur === t}" data-action="ritPlan" data-k="${k}" data-t="${esc(t)}">${esc(t)}</button>`).join('')}
+          <input type="text" class="rit-own ${own ? 'on' : ''}" maxlength="140" data-rit-own="${k}" value="${own ? esc(cur) : ''}" placeholder="Or in your words: If …, I’ll …" aria-label="Your own plan for ${esc(x.label)}">
+        </div>`;
+      }).join('')}
+    </div>`;
+}
+
+/** The if-then plans as they will be saved: one per situation picked (or the "nothing special" one). */
+function ritualPlans(state, d) {
+  const picked = d.situations.filter((k) => situationsFor(state).includes(k));
+  return (picked.length ? picked : ['none']).map((k) => ({ sit: k, text: d.plans[k] })).filter((p) => p.text);
+}
+
+// ---------- 6. Alarm ----------
 
 /** Sleep you'd get before an alarm at `wakeMin` on `date`: from your usual bedtime, or from now if that has passed. */
 function sleepBefore(profile, date, wakeMin, now = new Date()) {
@@ -338,6 +415,7 @@ function doneStep(state, date) {
   const left = tasks.filter((t) => !t.done).length;
   const run = planStreak(state.planned, store.today());
   const day = dayName(date);
+  const plans = state.ritual?.[date]?.plans || [];
   return `<section class="pm-night pm-done" aria-label="Tomorrow is planned">
       <div class="pm-stars" aria-hidden="true"></div>
       <div class="pm-moon" aria-hidden="true">🌙</div>
@@ -347,7 +425,9 @@ function doneStep(state, date) {
     </section>
     ${tasks.length ? `<div class="section-head"><h2>Before bed</h2><span class="meta">${tasks.length - left} of ${tasks.length} done</span></div>
       <div class="card pm-card">${left ? '' : `<div class="notice ok" style="margin-bottom:10px">${icon('check')}<div><strong>All set.</strong> Future you says thanks.</div></div>`}${prepList(tasks)}</div>` : ''}
-    <div class="section-head"><h2>${esc(day)} at a glance</h2><a href="#/plan/habits">Change something</a></div>
+    ${plans.length ? `<div class="section-head"><h2>Your if-then plans</h2><a href="#/plan/whatif">Change</a></div>
+      <div class="card pm-card"><ul class="rit-list">${plans.map((p) => `<li>${esc(p.text)}</li>`).join('')}</ul><p class="muted pm-note" style="margin:0 0 12px">You’ll see them on Today tomorrow, to tick off when you use one.</p></div>` : ''}
+    <div class="section-head"><h2>${esc(day)} at a glance</h2><a href="#/plan/today">Change something</a></div>
     <div class="card pm-card">${glance(state, date)}</div>
     <a class="btn primary large block" href="#/today">Back to today</a>
     <p class="muted pm-note" style="text-align:center">Why planning works: <a href="#/learn/plan_ahead">the evidence</a></p>`;
@@ -377,9 +457,11 @@ export default {
     resume = { date, step: step === 'done' ? '' : step };
     if (step === 'done') return `<div class="pm" data-date="${date}">${doneStep(state, date)}</div>`;
     const n = steps.indexOf(step) + 1;
-    const body = step === 'habits' ? habitsStep(state, n, steps.length) : step === 'meals' ? mealsStep(state, date, n, steps.length) : step === 'move' ? moveStep(state, date, n, steps.length) : wakeStep(state, date, n, steps.length);
+    const d = draftFor(state, date);
+    const body = step === 'today' ? todayStep(d, n, steps.length) : step === 'habits' ? habitsStep(state, n, steps.length) : step === 'meals' ? mealsStep(state, date, n, steps.length)
+      : step === 'move' ? moveStep(state, date, n, steps.length) : step === 'whatif' ? whatIfStep(state, d, n, steps.length) : wakeStep(state, date, n, steps.length);
     const next = steps[n];
-    const nextLabel = step === 'habits' ? (store.visibleHabits(state).length ? 'Yes, these' : 'Next') : next ? `Next: ${STEPS[next].label.toLowerCase()}` : '';
+    const nextLabel = step === 'habits' && store.visibleHabits(state).length ? 'Yes, these' : next ? `Next: ${STEPS[next].label.toLowerCase()}` : '';
     return `<div class="pm" data-date="${date}">${header(state, date, step, steps)}${body}${footer(step, steps, nextLabel)}</div>`;
   },
   async after(root) {
@@ -391,6 +473,25 @@ export default {
     el.innerHTML = `<div class="notice warn">${icon('alert')}<div class="grow">${s.notifications ? 'Exact alarms aren’t allowed, so the alarm may be late.' : 'Notifications are off for Habit Lab, so the alarm can’t ring.'}</div><a class="btn small" href="#/settings/alarms">Fix</a></div>`;
   },
   actions: {
+    // --- today, and what if ---
+    ritRate(el, ev, ctx) {
+      const v = Number(el.dataset.v);
+      draft.rate = draft.rate === v ? 0 : v;
+      ctx.rerender();
+    },
+    ritSit(el, ev, ctx) {
+      const k = el.dataset.k;
+      const has = draft.situations.includes(k);
+      if (k === 'none') draft.situations = has ? [] : ['none'];
+      else draft.situations = has ? draft.situations.filter((x) => x !== k) : [...draft.situations.filter((x) => x !== 'none'), k];
+      ctx.rerender();
+    },
+    ritPlan(el, ev, ctx) {
+      const k = el.dataset.k;
+      if (draft.plans[k] === el.dataset.t) delete draft.plans[k];
+      else draft.plans[k] = el.dataset.t;
+      ctx.rerender();
+    },
     // --- habits ---
     planHabitOpen(el, ev, ctx) {
       openSheet(addHabitSheet(ctx.state), { label: 'Add a habit' });
@@ -416,17 +517,25 @@ export default {
       const slot = el.dataset.slot;
       if (!HHMM.test(el.value)) return;
       const date = planningDate(ctx.state);
-      const usual = toHHMM(mealTimes(ctx.state.profile, planDayFor(ctx.state, date).map((m) => m.slot))[slot] ?? 0);
-      savePlan(ctx, date, (p) => {
-        if (el.value === usual) delete p.times[slot];
-        else p.times[slot] = el.value;
-      });
+      // The usual time for that weekday; choosing it again clears the one-day change.
+      const usual = toHHMM(mealTimesOn(ctx.state, date, planDayFor(ctx.state, date).map((m) => m.slot), { oneOff: false })[slot] ?? 0);
+      ctx.update((st) => {
+        const day = { ...(st.mealTimes?.[date] || {}) };
+        if (el.value === usual) delete day[slot];
+        else day[slot] = el.value;
+        st.mealTimes = { ...(st.mealTimes || {}), [date]: day };
+        return st;
+      }, { quiet: true });
       ctx.toast(`${slotLabel(slot)} at ${el.value} tomorrow`);
     },
     planMealTimeReset(el, ev, ctx) {
-      savePlan(ctx, planningDate(ctx.state), (p) => {
-        delete p.times[el.dataset.slot];
-      });
+      const date = planningDate(ctx.state);
+      ctx.update((st) => {
+        const day = { ...(st.mealTimes?.[date] || {}) };
+        delete day[el.dataset.slot];
+        st.mealTimes = { ...(st.mealTimes || {}), [date]: day };
+        return st;
+      }, { quiet: true });
     },
     planHow(el, ev, ctx) {
       const { slot, how } = el.dataset;
@@ -512,9 +621,15 @@ export default {
     planDone(el, ev, ctx) {
       const date = planningDate(ctx.state);
       const first = ctx.state.planned?.[store.today()] == null;
+      const d = draftFor(ctx.state, date);
+      const plans = ritualPlans(ctx.state, d);
       ctx.update((st) => {
         st.flags = { ...(st.flags || {}), planned: date };
         st.planned = { ...(st.planned || {}), [store.today()]: date };
+        // How today went, and the if-then plans for tomorrow (ticked off on Today when you use one).
+        const kept = st.ritual?.[date]?.kept;
+        st.ritual = { ...(st.ritual || {}), [date]: { situations: d.situations.slice(), plans, ...(kept && JSON.stringify(st.ritual[date].plans) === JSON.stringify(plans) ? { kept } : {}) } };
+        if (d.rate) st.reflect = { ...(st.reflect || {}), [store.today()]: { rate: d.rate, ...(d.note ? { note: d.note } : {}) } };
         // Ticks for reminders that no longer apply (you changed your mind about a meal) are dropped.
         const p = dayPlan(st, date);
         const live = new Set(planParts(st, date).tasks.map((t) => t.id));
@@ -525,5 +640,30 @@ export default {
       confetti(first ? 0.8 : 0.4);
       ctx.go('#/plan/done');
     },
+  },
+};
+
+/** On the day: the if-then plans you made last night, to tick off when you used one. */
+export function ritualCard(state, date) {
+  const r = state.ritual?.[date];
+  if (!r?.plans?.length) return '';
+  const kept = new Set(r.kept || []);
+  return `<section class="card rit-today" aria-label="Your plan for today"><div class="over">🌙 Your plan for today</div>
+    <ul>${r.plans.map((p, i) => `<li><button class="rit-keep ${kept.has(i) ? 'on' : ''}" aria-pressed="${kept.has(i)}" data-action="ritKept" data-i="${i}" data-date="${date}"><span class="check ${kept.has(i) ? 'on' : ''}" aria-hidden="true">${kept.has(i) ? icon('check') : ''}</span><span class="grow">${esc(p.text)}</span></button></li>`).join('')}</ul></section>`;
+}
+
+export const ritualActions = {
+  ritKept(el, ev, ctx) {
+    const i = Number(el.dataset.i);
+    const date = el.dataset.date;
+    ctx.update((st) => {
+      const r = st.ritual?.[date];
+      if (!r) return st;
+      const k = new Set(r.kept || []);
+      k.has(i) ? k.delete(i) : k.add(i);
+      r.kept = [...k].sort();
+      return st;
+    }, { quiet: true });
+    if (!el.classList.contains('on')) ctx.toast('Plan kept — that’s how habits are built');
   },
 };

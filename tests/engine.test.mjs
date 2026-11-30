@@ -6,7 +6,7 @@ import { trendSeries, weeklyRate, observedTdee, blendTdee } from '../js/engine/t
 import { planWeek, dayTotals, allowed, recipeNutrition, shoppingList, swapMeal, byId } from '../js/engine/meals.js';
 import { RECIPES } from '../js/data/recipes.js';
 import { FOODS } from '../js/data/foods.js';
-import { initialProgress, progressChain, weekSchedule, cardioTarget, stepGoal, availableSteps } from '../js/engine/workouts.js';
+import { initialProgress, progressChain, weekSchedule, cardioTarget, availableSteps } from '../js/engine/workouts.js';
 import { streak, isEstablished } from '../js/engine/habits.js';
 import { screen } from '../js/engine/safety.js';
 import { weeklyReview, applyRecs } from '../js/engine/adjust.js';
@@ -179,9 +179,6 @@ test('weekly schedule: strength on non-consecutive days, cardio ramps ≤20 min/
   }
   assert.equal(prev, 200);
   assert.equal(cardioTarget(30, 60, 'maintain'), 250);
-  assert.equal(stepGoal(9500, 5, 65), 9500);
-  assert.equal(stepGoal(4000, 0, 40), 4500);
-  assert.equal(stepGoal(4000, 50, 40), 10000);
 });
 
 test('forgiving streak survives one missed day, not two', () => {
@@ -494,9 +491,10 @@ test('body wrap: organ rings from logged behaviour, knee maths, XP and medals', 
     assert.ok(o.head && o.big && o.sub && o.fact && o.src, o.id);
   }
   assert.ok(w.earned.length >= 3, `demo week earns thanks: ${w.earned.map((o) => o.id)}`);
-  // Knee maths: kg lost × 4 × steps
+  // Knee maths: kg lost × 4 off each step (no step counting — the ring fills with days of movement)
   const st = w.stats;
-  if (st.lostKg > 0 && st.steps) assert.ok(Math.abs(st.kneeTonnes - (st.lostKg * KNEE_FACTOR * st.steps) / 1000) < 1e-9);
+  if (st.lostKg > 0) assert.ok(Math.abs(st.kneeKgPerStep - st.lostKg * KNEE_FACTOR) < 1e-9);
+  assert.equal(st.steps, undefined);
 
   // A blank week: no thanks, nudge present, nothing NaN.
   const blank = { ...s, workouts: { ...s.workouts, log: {} }, steps: {}, mealLog: {}, habits: { ...s.habits, log: {} }, weights: [] };
@@ -1137,15 +1135,22 @@ test('plan tomorrow: the day you plan, its own meal times, and what there is to 
   // Meal times: your usual ones, except where you chose a time for that one day
   const slots = ['breakfast', 'lunch', 'snack', 'dinner'];
   const usual = mealTimes(profile, slots);
-  const st = { profile, dayPlans: { '2026-11-30': { times: { lunch: '13:30', snack: 'nope' }, how: { lunch: 'packed', dinner: 'out', snack: 'out', breakfast: 'bogus' }, mindful: { dinner: 'Stop when I’m comfortably full.' }, prep: { 'meal:lunch:pack': true } } } };
+  const st = { profile, mealTimes: { '2026-11-30': { lunch: '13:30', snack: 'nope' } }, dayPlans: { '2026-11-30': { how: { lunch: 'packed', dinner: 'out', snack: 'out', breakfast: 'bogus' }, mindful: { dinner: 'Stop when I’m comfortably full.' }, prep: { 'meal:lunch:pack': true } } } };
   const t = mealTimesOn(st, '2026-11-30', slots);
   assert.equal(t.lunch, 13 * 60 + 30);
   assert.equal(t.breakfast, usual.breakfast);
   assert.equal(t.snack, usual.snack, 'a time that isn’t a time is ignored');
   assert.deepEqual(mealTimesOn(st, '2026-12-01', slots), usual, 'only that day changes');
   assert.ok(timeChanged(st, '2026-11-30', 'lunch') && !timeChanged(st, '2026-11-30', 'dinner'));
+  // A time for every Monday ("lunch at 13:00 on Mondays") is the usual one that day; the one date still wins
+  const mondays = { ...st, prefs: { mealTimesByDay: { 0: { lunch: '13:00', dinner: '19:00' } } } };
+  assert.equal(mealTimesOn(mondays, '2026-11-30', slots).lunch, 13 * 60 + 30);
+  assert.equal(mealTimesOn(mondays, '2026-11-30', slots).dinner, 19 * 60);
+  assert.equal(mealTimesOn(mondays, '2026-11-30', slots, { oneOff: false }).lunch, 13 * 60, 'the weekly pattern leaves the one date out');
+  assert.equal(mealTimesOn(mondays, '2026-12-07', slots).lunch, 13 * 60, 'the Monday after');
+  assert.equal(mealTimesOn(mondays, '2026-12-01', slots).lunch, usual.lunch, 'Tuesday is untouched');
   // After midnight belongs to the night, for people whose day runs past it
-  const owl = { profile: { schedule: { wake: '10:00', bed: '02:00' } }, dayPlans: { '2026-11-30': { times: { dinner: '00:30' } } } };
+  const owl = { profile: { schedule: { wake: '10:00', bed: '02:00' } }, mealTimes: { '2026-11-30': { dinner: '00:30' } } };
   assert.equal(mealTimesOn(owl, '2026-11-30', slots).dinner, 1440 + 30);
 
   // How you'll eat: at home unless you said otherwise; a snack is at home or taken along
@@ -1219,7 +1224,7 @@ test('meal alarms: honest wording, “Log it” opens the meal’s log, and they
   assert.equal(alarmSpecs({ ...base, alarms: { bed: { on: true } } }, now).find((x) => x.id === 'bed').action, undefined);
 
   // Tomorrow planned with lunch at 13:30 from a lunchbox and dinner out: that day gets its own alarms
-  const planned = { ...base, dayPlans: { '2026-11-30': { times: { lunch: '13:30' }, how: { lunch: 'packed', dinner: 'out' }, mindful: { dinner: 'Fork down between bites' } } } };
+  const planned = { ...base, mealTimes: { '2026-11-30': { lunch: '13:30' } }, dayPlans: { '2026-11-30': { how: { lunch: 'packed', dinner: 'out' }, mindful: { dinner: 'Fork down between bites' } } } };
   const by = Object.fromEntries(alarmSpecs(planned, now).map((x) => [x.id, x]));
   assert.equal(hhmm(by.meal_lunch), '12:45', 'the weekly lunch alarm keeps its time');
   assert.deepEqual(by.meal_lunch.skip, ['2026-11-30'], '…and sits that one day out');
@@ -1230,6 +1235,12 @@ test('meal alarms: honest wording, “Log it” opens the meal’s log, and they
   assert.equal(hhmm(by['meal_breakfast@2026-11-30']), '07:30', 'the rest of that day rings as usual');
   assert.equal(by['meal_lunch@2026-11-30'].route, '#/today/log/lunch');
   assert.deepEqual(mealChimesOn(planned, '2026-12-01', now).map((r) => r.time), [7 * 60 + 30, 12 * 60 + 45, 20 * 60], 'the day after is untouched');
+  // A meal moved on certain weekdays ("lunch at 14:00 on Saturdays") rings then on those days, every week
+  const sat = Object.fromEntries(alarmSpecs({ ...base, prefs: { ...prefs, mealTimesByDay: { 5: { lunch: '14:00' } } } }, now).map((x) => [x.id, x]));
+  assert.deepEqual(sat.meal_lunch.days, [0, 1, 2, 3, 4, 6]);
+  assert.deepEqual(sat.meal_lunch_1400.days, [5]);
+  assert.equal(hhmm(sat.meal_lunch_1400), '14:00');
+  assert.equal(sat.meal_lunch.skip, undefined, 'a weekly change needs no dated alarms');
   // With a later alarm that morning, the quiet rule still holds for the planned times
   const lieIn = { ...planned, alarms: { ...planned.alarms, wake: { list: [{ id: 'x', time: '09:00', days: [], date: '2026-11-30', on: true }] } } };
   assert.deepEqual(mealChimesOn(lieIn, '2026-11-30', now).map((r) => r.time), [9 * 60 + 30, 13 * 60 + 30, 20 * 60]);
@@ -1317,7 +1328,9 @@ test('planning tomorrow earns XP once per evening; saved plans are checked like 
   assert.deepEqual(dirty.planned, { '2026-11-29': '2026-11-30' });
   assert.deepEqual(Object.keys(dirty.dayPlans), ['2026-11-30']);
   const p = dirty.dayPlans['2026-11-30'];
-  assert.deepEqual(p.times, { lunch: '13:30' });
+  // (One build kept a day's moved meal times inside its plan: they join the other moved times.)
+  assert.equal(p.times, undefined);
+  assert.deepEqual(dirty.mealTimes, { '2026-11-30': { lunch: '13:30' } });
   assert.deepEqual(p.how, { lunch: 'packed' });
   assert.equal(p.mindful.dinner.length, 120);
   assert.equal(p.mindful.lunch, undefined);
@@ -1327,4 +1340,133 @@ test('planning tomorrow earns XP once per evening; saved plans are checked like 
   const many = sanitize({ ...emptyState(), dayPlans: Object.fromEntries(Array.from({ length: 40 }, (_, i) => [addDays('2026-10-01', i), { how: { lunch: 'out' } }])) });
   assert.equal(Object.keys(many.dayPlans).length, 21);
   assert.equal(Object.keys(many.dayPlans).at(-1), addDays('2026-10-01', 39));
+});
+
+test('food search: USDA foods with real portions, your own foods first, British words work', async () => {
+  const { searchFoods, foodById, nutritionOf, gramsOf, totalOf, describe, setOwnFoods, FOOD_COUNT } = await import('../js/data/fooddb.js');
+  assert.ok(FOOD_COUNT > 3500, `only ${FOOD_COUNT} foods`);
+  const kiwi = searchFoods('kiwi').find((x) => x.src === 'usda' && /green, raw/.test(x.name));
+  assert.ok(kiwi, 'USDA kiwi found');
+  assert.equal(kiwi.per100.kcal, 61);
+  assert.ok(kiwi.units.some(([l]) => l === '1 fruit'), 'kiwi has a 1-fruit portion');
+  // 150 g of kiwi = 1.5 × per 100 g
+  const it = { id: kiwi.id, n: 150, u: 'g' };
+  assert.equal(gramsOf(it), 150);
+  assert.equal(Math.round(nutritionOf(it).kcal), 92);
+  assert.equal(describe([it]), 'Kiwi, green, raw (150 g)');
+  // A chosen household unit: 2 × 1 fruit
+  const fruitU = kiwi.units.findIndex(([l]) => l === '1 fruit');
+  assert.equal(gramsOf({ id: kiwi.id, n: 2, u: fruitU }), 2 * kiwi.units[fruitU][1]);
+  // Plain portions still multiply like before
+  assert.equal(totalOf([{ id: 'sausages_2', n: 1 }, { id: 'side_salad', n: 1 }]).kcal, 385);
+  // British words find US names
+  for (const q of ['aubergine', 'courgette', 'prawn']) assert.ok(searchFoods(q).length, `${q} finds nothing`);
+  // Your own foods come first and round-trip by id
+  setOwnFoods([{ id: 'food_abc', name: 'Kiwi smoothie from work', portion: '1 cup', kcal: 180, p: 4, c: 35, f: 1, fib: 3 }]);
+  assert.equal(searchFoods('kiwi')[0].id, 'food_abc');
+  assert.equal(foodById('food_abc').kcal, 180);
+  setOwnFoods([]);
+  assert.equal(foodById('food_abc'), undefined);
+});
+
+test('build it: a burrito adds up its parts; extra counts 1.5×; searching "chipotle" offers the builder', async () => {
+  const { templateById, buildFood, matchTemplates } = await import('../js/data/builder.js');
+  const t = templateById('burrito');
+  const f = buildFood(t, { 'base.tortilla': 1, 'protein.chicken': 1, 'rice.white_rice': 1, 'extras.guac': 1.5 });
+  assert.equal(f.kcal, 320 + 180 + 210 + Math.round(230 * 1.5));
+  assert.ok(f.name.startsWith('Burrito with chicken, white rice, extra guacamole'), f.name);
+  assert.ok(f.fib > 9);
+  assert.deepEqual(matchTemplates('chipotle').map((x) => x.id), ['burrito']);
+  assert.deepEqual(matchTemplates('subway').map((x) => x.id), ['sub']);
+  const pizza = buildFood(templateById('pizza'), { 'slices.margherita': 3 });
+  assert.equal(pizza.kcal, 600);
+});
+
+test('own foods, saved meals and moved meal times survive saving and loading (and junk is dropped)', async () => {
+  const { sanitize, emptyState } = await import('../js/store.js');
+  const s = sanitize({
+    ...emptyState(),
+    foods: {
+      own: [{ id: 'food_x1', name: 'Wrap', portion: '1 wrap', kcal: 450, p: 25, fib: 4, g: 0 }, { id: 'bad id', name: 'x', kcal: 1 }, { id: 'food_x2', name: '', kcal: 5 }],
+      meals: [{ id: 'meal_m1', name: 'Lunch box', items: [{ id: 'food_x1', n: 1, u: 0 }, { id: 'b1', n: 1, food: { name: 'Burrito with chicken', kcal: 900, p: 50, built: 'burrito' } }, { id: 7 }] }, { id: 'meal_m2', name: 'Empty', items: [] }],
+    },
+    mealTimes: { '2026-11-28': { lunch: '13:00', dinner: '25:00', nope: '10:00' }, bad: { lunch: '12:00' } },
+    prefs: { ...emptyState().prefs, mealTimesByDay: { 5: { lunch: '13:30' }, 9: { lunch: '12:00' } } },
+  });
+  assert.deepEqual(s.foods.own.map((x) => x.id), ['food_x1']);
+  assert.equal(s.foods.own[0].g, undefined, 'a zero weight is no weight');
+  assert.equal(s.foods.meals.length, 1);
+  assert.equal(s.foods.meals[0].items.length, 2);
+  assert.equal(s.foods.meals[0].items[1].food.kcal, 900);
+  assert.deepEqual(s.mealTimes, { '2026-11-28': { lunch: '13:00' } });
+  assert.deepEqual(s.prefs.mealTimesByDay, { 5: { lunch: '13:30' } });
+});
+
+test('meal times: a moved meal sits at its new time (this date beats every-weekday), in eating order', async () => {
+  const { mealsFor } = await import('../js/views/shared.js');
+  const { orderMeals } = await import('../js/engine/schedule.js');
+  const profile = { schedule: { wake: '07:00', bed: '23:00' } };
+  const day = [{ slot: 'breakfast', recipeId: 'x', scale: 1 }, { slot: 'lunch', recipeId: 'y', scale: 1 }, { slot: 'snack', recipeId: 'z', scale: 1 }, { slot: 'dinner', recipeId: 'w', scale: 1 }];
+  const base = orderMeals(profile, day);
+  const date = '2026-11-28'; // a Saturday (weekday index 5)
+  const { weekStart, weekdayOf } = await import('../js/engine/util.js');
+  const days = [];
+  days[weekdayOf(date)] = day;
+  const state = { profile, prefs: { mealTimesByDay: { [weekdayOf(date)]: { lunch: '13:30' } } }, mealTimes: { [date]: { snack: '11:00' } }, plans: { [weekStart(date)]: { days } } };
+  const got = mealsFor(state, date);
+  const lunch = got.find((m) => m.slot === 'lunch');
+  const snack = got.find((m) => m.slot === 'snack');
+  assert.equal(lunch.time, 13 * 60 + 30);
+  assert.equal(lunch.moved, 'weekday');
+  assert.equal(snack.time, 11 * 60);
+  assert.equal(snack.moved, 'day');
+  assert.deepEqual(got.map((m) => m.slot), ['breakfast', 'snack', 'lunch', 'dinner']);
+  // Nothing moved: the usual times, untouched
+  assert.deepEqual(mealsFor({ ...state, prefs: {}, mealTimes: {} }, date).map((m) => m.time), base.map((m) => m.time));
+  assert.ok(base.find((m) => m.slot === 'lunch').time !== 13 * 60 + 30);
+});
+
+test('meal reminders follow a meal you moved on certain weekdays', async () => {
+  const { alarmSpecs } = await import('../js/engine/alarms.js');
+  const s = { profile: { schedule: { wake: '06:30', bed: '22:30' } }, prefs: { mealsPerDay: 4, mealTimesByDay: { 5: { lunch: '13:15' }, 6: { lunch: '13:15' } } }, alarms: { meals: { on: true } } };
+  const lunch = alarmSpecs(s).filter((x) => x.id.startsWith('meal_lunch'));
+  assert.equal(lunch.length, 2);
+  const weekend = lunch.find((x) => x.id === 'meal_lunch_1315');
+  assert.deepEqual(weekend.days, [5, 6]);
+  assert.equal(`${weekend.hour}:${weekend.minute}`, '13:15');
+  assert.deepEqual(lunch.find((x) => x.id === 'meal_lunch').days, [0, 1, 2, 3, 4]);
+});
+
+test('plan tomorrow: ratings and if-then plans are kept; junk and unknown situations are dropped', async () => {
+  const { sanitize, emptyState } = await import('../js/store.js');
+  const { SITUATIONS } = await import('../js/data/situations.js');
+  for (const x of Object.values(SITUATIONS)) {
+    assert.equal(x.plans.length, 3);
+    for (const t of x.plans) assert.match(t, /I’ll/, `plans say what to do: ${t}`);
+  }
+  const s = sanitize({
+    ...emptyState(),
+    reflect: { '2026-11-28': { rate: 4, note: ' prepped lunch ' }, '2026-11-27': { rate: 9 }, bad: { rate: 3 } },
+    ritual: { '2026-11-29': { situations: ['out', 'aliens'], plans: [{ sit: 'out', text: 'If I eat out, I’ll pick fish' }, { sit: 'x', text: 'no' }, { sit: 'tired', text: '  ' }], kept: [0, 5] } },
+  });
+  assert.deepEqual(s.reflect, { '2026-11-28': { rate: 4, note: 'prepped lunch' }, '2026-11-27': { rate: 5 } });
+  assert.deepEqual(s.ritual['2026-11-29'], { situations: ['out'], plans: [{ sit: 'out', text: 'If I eat out, I’ll pick fish' }], kept: [0] });
+});
+
+test('a habit you moved in your schedule sits at that time every day; others follow their cue', async () => {
+  const { planDay } = await import('../js/engine/dayplan.js');
+  const profile = { schedule: { wake: '07:00', bed: '23:00' } };
+  const meals = [{ slot: 'lunch', time: 12 * 60 + 30 }];
+  const { timed } = planDay(profile, { meals, habits: [{ id: 'walk_after_meal', cue: 'After I finish lunch', time: '18:15' }, { id: 'veg_half', cue: 'After I finish lunch' }] });
+  const moved = timed.find((t) => t.id === 'walk_after_meal');
+  const cue = timed.find((t) => t.id === 'veg_half');
+  assert.equal(moved.time, 18 * 60 + 15);
+  assert.equal(cue.time, 13 * 60);
+  const { sanitize, emptyState } = await import('../js/store.js');
+  const s = sanitize({ ...emptyState(), habits: { ...emptyState().habits, active: [{ id: 'walk_after_meal', cue: 'x', time: '18:15' }, { id: 'veg_half', cue: 'y', time: '99:00' }] } });
+  assert.equal(s.habits.active[0].time, '18:15');
+  assert.equal(s.habits.active[1].time, undefined);
+  // Everyday event types survive saving
+  const e = sanitize({ ...emptyState(), events: [{ id: 'ev_a', title: 'Dentist', date: '2026-11-30', time: '09:00', kind: 'appointment' }, { id: 'ev_b', title: 'Work', date: '2026-11-30', kind: 'work' }] });
+  assert.deepEqual(e.events.map((x) => x.kind), ['appointment', 'work']);
 });
