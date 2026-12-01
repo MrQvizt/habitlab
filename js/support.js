@@ -3,7 +3,6 @@
 // (hl_following) and kept on this phone only so the screen isn't empty while it loads; logging out
 // forgets it. Server side: supabase/supporters.sql.
 import * as account from './account.js';
-import { rpc as open } from './share.js';
 import { cleanPeople, linkId } from './engine/support.js';
 
 const KEY = 'habitlab.following'; // the last list, for a quick start
@@ -94,9 +93,9 @@ export async function leave(id, eventId) {
   patchEvent(id, eventId, (e) => ({ mine: false, going: Number.isFinite(Number(r?.going)) ? Number(r.going) : Math.max(0, e.going - 1) }));
 }
 
-/** A cheer lands in their inbox, like one sent from the link. */
-export function cheer(id, name, message) {
-  return open('hl_cheer', { p_id: id, p_name: String(name || '').trim().slice(0, 40), p_message: String(message || '').trim().slice(0, 200) });
+/** A cheer lands in their inbox, under the name they know you by. */
+export function cheer(id, message) {
+  return account.rpc('hl_cheer_me', { p_id: id, p_message: String(message || '').trim().slice(0, 200) });
 }
 
 /** A link opened before there was an account: remembered here, and with the account when it is created. */

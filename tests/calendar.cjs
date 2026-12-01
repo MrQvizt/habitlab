@@ -1,5 +1,6 @@
 // Calendar + sharing: add an event (shows on Today at its time), open it to friends, create a share
-// link (Supabase calls are mocked — no real data), see who's joining; the friend's join page.
+// link (Supabase calls are mocked — no real data), see who's joining; the invitation a friend sees
+// (joining itself needs a supporter account: tests/support.cjs).
 // Usage: node tests/calendar.cjs [baseUrl]
 const { chromium } = require('playwright');
 const base = process.argv[2] || 'http://localhost:8771/';
@@ -339,31 +340,22 @@ const base = process.argv[2] || 'http://localhost:8771/';
   const calId = link.split('/').pop();
   await mock(fctx, {
     hl_calendar: (b) => (b.p_id === calId ? { name: 'Alex', events: [{ id: 'ev1', title: 'Walk with friends', date: today, time: '23:58', place: 'Lake loop', kind: 'walk', notes: '', going: 0 }] } : null),
-    hl_join: (b) => (b.p_name ? { going: 1 } : null),
-    hl_cheer: null,
   });
   const fp = await fctx.newPage();
   fp.on('pageerror', (e) => errors.push('friend pageerror: ' + e.message));
   await fp.goto(base + '#/join/' + calId);
   await fp.waitForSelector('.join-ev');
   if (!/Alex has asked for your support/.test(await fp.textContent('h1'))) errors.push('join heading: ' + (await fp.textContent('h1')));
-  if (!/No app, no account/.test(await fp.textContent('main'))) errors.push('should say no app or account is needed');
+  if (!/Create a supporter account/.test(await fp.textContent('main'))) errors.push('the invitation should lead to a supporter account');
+  if (!/Walk with friends/.test(await fp.textContent('.join-ev')) || !/Lake loop/.test(await fp.textContent('.join-ev'))) errors.push('the invitation should show what there is to join');
+  if (await fp.locator('button[data-action=joinAsk], form[data-form=joinSave], form[data-form=joinCheer], .join-ev button').count()) errors.push('joining or cheering with just a first name should be gone');
   if (await fp.locator('text=Get started').count()) errors.push('friend sent to the get-started page');
   if (await fp.locator('.bottomnav a').count()) errors.push('join page should not show the app navigation');
-  await fp.click('button[data-action=joinAsk]');
-  await fp.fill('form[data-form=joinSave] input[name=name]', 'Sam');
-  await fp.click('form[data-form=joinSave] button');
-  await fp.waitForSelector('text=You’re in!');
-  // Add to my calendar: an .ics file with the activity
-  const [dl] = await Promise.all([fp.waitForEvent('download'), fp.click('button[data-action=joinIcs]')]);
-  const ics = require('fs').readFileSync(await dl.path(), 'utf8');
-  if (!/BEGIN:VEVENT/.test(ics) || !/SUMMARY:Walk with friends with Alex/.test(ics) || !/LOCATION:Lake loop/.test(ics) || !new RegExp(`DTSTART:${today.replace(/-/g, '')}T235800`).test(ics)) errors.push('ics: ' + ics);
-  // Send a cheer
-  await fp.click('form[data-form=joinCheer] button[data-action=joinCheerQuick] >> nth=0');
-  await fp.click('form[data-form=joinCheer] button:has-text("Send cheer")');
-  await fp.waitForSelector('text=Sent!');
-  if (!calls.some((c) => c.fn === 'hl_cheer' && c.body.p_name === 'Sam' && c.body.p_message === 'So proud of you!')) errors.push('cheer call');
-  if (!calls.some((c) => c.fn === 'hl_join' && c.body.p_name === 'Sam' && c.body.p_event === 'ev1')) errors.push('join call');
+  // The way in is the supporter sign-up, with this link remembered for when the account exists
+  await fp.click('button[data-action=joinFollow]');
+  await fp.waitForSelector('form[data-form=accountSubmit] input[name=name]');
+  if ((await fp.evaluate(() => localStorage.getItem('habitlab.follow'))) !== calId) errors.push('the link should be remembered for after sign-up');
+  if (calls.some((c) => c.fn === 'hl_join' || c.fn === 'hl_cheer')) errors.push('nothing joins or cheers without an account');
   // XSS: hostile event text from the server is shown as text
   await fp.unroute('https://jwjabhcebwnzhfphsuwg.supabase.co/rest/v1/rpc/*');
   await mock(fctx, { hl_calendar: { name: '<img src=x onerror=window.__x=1>', events: [{ id: 'e2', title: '<script>window.__x=1</script>', date: today, time: '', place: '<b>p</b>', kind: 'walk', notes: '', going: 0 }] } });

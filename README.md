@@ -147,19 +147,28 @@ Changing habits is easier with someone in your corner. So there are two kinds of
 **How two people connect.** The person with the plan has a link (You → Supporters, the same link as their shared
 calendar). A supporter pastes it into their app, or opens it and taps *Create a supporter account* — the link
 is then followed as soon as the account exists, even if the confirmation email opens in another browser.
-Without an account the link still works as before: join an activity or send a cheer with just a first name.
+The link itself is an invitation: it says who asked for support and what there is to join, and leads to
+*Create a supporter account*. Joining and cheering need that account, so the person always knows who is in their
+corner (a first name alone used to be enough; it no longer is).
 
-**The person chooses what each supporter sees** (You → Supporters → tap a name). A new supporter sees only the
-activities marked *Open to friends*. Four things can be switched on, per supporter:
+**The person chooses what supporters see** (You → Supporters): a **default** for everyone, adjusted for one
+person where they like.
+- *By default:* what anyone who follows the link sees from the start, and everyone who hasn't been adjusted.
+  Until it is chosen, a supporter sees only the activities marked *Open to friends*.
+- *One person:* tap a name and change the switches for them alone. From then on the default no longer changes
+  what they see; *Use my default* puts them back.
+
+Four things can be switched on:
 
 | Switch | What the supporter sees |
 | --- | --- |
 | Streak and level | Day streak, level, days since the start |
-| Habits | The habits being built and the last seven days of each (done, a smaller version, not done) |
+| Habits | The habits being built and the last seven days of each (done, a smaller version, not done). Each habit has its own *Share with supporters* switch (Habits → the habit), so one can be kept private |
 | Movement | This week's active minutes and strength sessions against the plan |
+| Health rings | This week's seven body rings (heart, muscles, brain, knees, gut, blood sugar, kidneys) as percentages — how full, not the amounts behind them, and without the boost a ring gets from weight lost |
 | Weight change | The trend's change since the start — never the weight itself. Not offered while "Weight check" is off |
 
-Never shared: what you eat, calories, your weight, your diary, your health answers.
+Never shared: what you eat, calories, your weight, your diary, your health answers, or a habit you switched off.
 
 How it's kept private:
 - The phone publishes a short summary holding **only the parts at least one supporter may see**, and nothing at
@@ -167,7 +176,7 @@ How it's kept private:
 - Each supporter is given only their own parts. Switching something off, removing a supporter, or a supporter
   leaving removes it from what is stored, not just from what is shown.
 - A supporter is removed with one tap; their joins go with them. If they follow the link again they start
-  with nothing.
+  on the default, like anyone new.
 - Sample (demo) data is never shown to supporters.
 
 Someone with a plan of their own can support a friend too (You → Support someone), and a supporter can start a
@@ -211,7 +220,7 @@ tools/       build.mjs (bundler + security headers), serve.mjs, browser-tests.mj
 ## Tests
 
 ```bash
-npm test                      # 106 unit tests: engines, store, fuzzing, performance budgets, build/CSP check
+npm test                      # 108 unit tests: engines, store, fuzzing, performance budgets, build/CSP check
 npm run build && npm run test:browser   # 18 browser suites against the production build + headers
 cd android && ./gradlew testDebugUnitTest   # native alarm scheduling (incl. daylight saving)
 tools/sql-tests.sh --browser  # supporters: the SQL in a scratch Postgres, then the app against it (PGHOST/PGUSER…)
@@ -232,7 +241,7 @@ Browser suites need Playwright and axe-core: `npm install --no-save playwright@1
 | `food` | Grams and household units, build-it meals, your own foods, saved meals, swap chooser, moved meal times |
 | `textfit` | Every screen and sheet with Android's font size at 130% (360 px) and at 320 px: no cut-off, spilling or overlapping text |
 | `plan` | Plan tomorrow step by step: how today went, habits, meals (lunchbox, eating out, times), movement, if-then plans, the alarm, tonight's checklist; where "Log it" and "Plan tomorrow" lead |
-| `support` | The two kinds of account: sign up as a supporter, follow a link, see only what was switched on, join, leave, cheer; access taken back, a supporter removed, a new phone, following from the link page and from the confirmation email. `tests/supporters.sql` proves the same rules in the database, and `tools/sql-tests.sh --browser` runs this walkthrough against that real SQL |
+| `support` | The two kinds of account: sign up as a supporter, follow a link, see only what was switched on, join, leave, cheer; a default for everyone and an adjustment for one person; health rings; a habit kept private; a supporter removed, a new phone, the link page as an invitation that needs an account, and the confirmation email. `tests/supporters.sql` proves the same rules in the database, and `tools/sql-tests.sh --browser` runs this walkthrough against that real SQL |
 
 CI (`.github/workflows/android.yml`) runs all of it on every push and pull request.
 Release, deployment and rollback: see [`RELEASE.md`](RELEASE.md).

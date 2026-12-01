@@ -102,9 +102,21 @@ do $$ declare r jsonb; begin
   assert r->0->'progress' = '{}'::jsonb and r->0->'progress_at' = 'null'::jsonb, 'Bea sees no progress: ' || r::text;
 end $$;
 
--- Joining as yourself, and leaving again.
+-- Joining as yourself, and leaving again. A first name alone is no longer enough.
 select pg_temp.as_anon();
-select public.hl_join(:cal, 'ev1', 'bea'); -- Bea joined from the link earlier, without logging in
+do $$ begin
+  assert pg_temp.fails($q$select public.hl_join('11111111-1111-4111-8111-111111111111', 'ev1', 'Mallory')$q$) ~ 'permission denied', 'joining needs an account';
+  assert pg_temp.fails($q$select public.hl_cheer('11111111-1111-4111-8111-111111111111', 'Mallory', 'hi')$q$) ~ 'permission denied', 'so does cheering';
+  assert pg_temp.fails($q$select public.hl_cheer_me('11111111-1111-4111-8111-111111111111', 'hi')$q$) ~ 'permission denied', 'in the new way too';
+  assert public.hl_calendar('11111111-1111-4111-8111-111111111111')->>'name' = 'Alex', 'the invitation still says whose link it is';
+end $$;
+select pg_temp.as_user('c');
+do $$ begin
+  assert pg_temp.fails($q$select public.hl_join('11111111-1111-4111-8111-111111111111', 'ev1', 'Sam')$q$) ~ 'permission denied', 'an account can''t join under a name it types either';
+  assert pg_temp.fails($q$select public.hl_cheer_me('11111111-1111-4111-8111-111111111111', 'hi')$q$) ~ 'not supporting', 'only a supporter of this person can cheer them';
+end $$;
+select pg_temp.as_admin();
+insert into hl.signups (calendar_id, event_id, name) values (:cal, 'ev1', 'bea'); -- Bea joined from the link, back when a first name was enough
 select pg_temp.as_user('a');
 do $$ declare r jsonb; begin
   assert pg_temp.fails($q$select public.hl_join_me('11111111-1111-4111-8111-111111111111', 'nope')$q$) ~ 'no longer', 'an unknown activity';
@@ -123,6 +135,16 @@ do $$ declare r jsonb; begin
   r := public.hl_leave('11111111-1111-4111-8111-111111111111', 'ev1');
   assert (r->>'going')::int = 1, 'Bea leaves: ' || r::text;
   perform public.hl_join_me('11111111-1111-4111-8111-111111111111', 'ev1');
+end $$;
+select pg_temp.as_user('a');
+do $$ begin
+  perform public.hl_cheer_me('11111111-1111-4111-8111-111111111111', '  So proud of you!  ');
+  assert pg_temp.fails($q$select public.hl_cheer_me('11111111-1111-4111-8111-111111111111', '   ')$q$) ~ 'short message', 'a cheer needs words';
+end $$;
+select pg_temp.as_anon();
+do $$ declare ch jsonb; begin
+  ch := public.hl_cheers('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+  assert jsonb_array_length(ch) = 1 and ch->0->>'name' = 'Sam' and ch->0->>'message' = 'So proud of you!', 'the cheer arrives under the supporter''s name: ' || ch::text;
 end $$;
 select pg_temp.as_user('c');
 do $$ begin
@@ -156,6 +178,114 @@ end $$;
 select pg_temp.as_admin();
 do $$ begin
   assert (select progress = '{"move":{"minutes":95}}'::jsonb from hl.calendars where id = '11111111-1111-4111-8111-111111111111'), 'and no longer stored';
+end $$;
+
+-- A default for everyone who supports you, adjusted for one person.
+-- (Here: Sam was given movement himself; Bea was never given anything, so she follows the default.)
+select pg_temp.as_anon();
+do $$ declare st jsonb; begin
+  assert public.hl_supporter_settings('11111111-1111-4111-8111-111111111111', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb') is null, 'a wrong key shows no settings';
+  assert pg_temp.fails($q$select public.hl_set_default_access('11111111-1111-4111-8111-111111111111', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', array['weight'])$q$) ~ 'not allowed', 'a wrong key can''t set the default';
+  assert pg_temp.fails($q$select public.hl_set_default_access('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', array['diary'])$q$) ~ 'bad access', 'the default takes only the four known things';
+  st := public.hl_supporter_settings('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+  assert st->'default' = '[]'::jsonb, 'no default until one is chosen: ' || st::text;
+  perform public.hl_set_default_access('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', array['streak', 'habits', 'streak']);
+  st := public.hl_supporter_settings('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+  assert st->'default' = '["habits","streak"]'::jsonb, 'the default is kept: ' || st::text;
+  assert st->'supporters'->0->>'name' = 'Sam' and (st->'supporters'->0->>'own')::boolean and st->'supporters'->0->'access' = '["move"]'::jsonb, 'Sam keeps what was chosen for him: ' || st::text;
+  assert st->'supporters'->1->>'name' = 'Bea' and not (st->'supporters'->1->>'own')::boolean and st->'supporters'->1->'access' = '["habits","streak"]'::jsonb, 'Bea follows the default: ' || st::text;
+  assert public.hl_supporters('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa') = st->'supporters', 'an app from before defaults gets the same list (what each one sees)';
+  -- The phone publishes again: now the default's parts are kept too.
+  perform public.hl_publish_progress('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    '{"streak":{"days":12,"level":5},"habits":{"list":[{"title":"Walk after dinner"}]},"move":{"minutes":95},"weight":{"change":-2.3}}');
+end $$;
+select pg_temp.as_user('b');
+do $$ declare r jsonb; begin
+  r := public.hl_following();
+  assert r->0->'access' = '["habits","streak"]'::jsonb and r->0->'progress' ? 'streak' and r->0->'progress' ? 'habits' and not r->0->'progress' ? 'move' and not r->0->'progress' ? 'weight', 'Bea sees the default: ' || r::text;
+end $$;
+select pg_temp.as_user('a');
+do $$ begin
+  assert public.hl_following()->0->'progress' = '{"move":{"minutes":95}}'::jsonb, 'Sam sees what was chosen for him, not the default: ' || public.hl_following()::text;
+end $$;
+-- Someone new starts with the default.
+select pg_temp.as_user('c');
+do $$ declare r jsonb; begin
+  perform public.hl_follow('11111111-1111-4111-8111-111111111111', 'Cy');
+  r := public.hl_following();
+  assert r->0->'access' = '["habits","streak"]'::jsonb and r->0->'progress' ? 'streak' and not r->0->'progress' ? 'move', 'a new supporter sees the default straight away: ' || r::text;
+  perform public.hl_unfollow('11111111-1111-4111-8111-111111111111');
+end $$;
+-- Sam is put back on the default; then the default itself changes.
+select pg_temp.as_anon();
+do $$ declare sam bigint; begin
+  sam := (public.hl_supporters('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')->0->>'id')::bigint;
+  perform public.hl_set_supporter('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', sam, null);
+  assert not (public.hl_supporters('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')->0->>'own')::boolean, 'Sam follows the default again';
+end $$;
+select pg_temp.as_user('a');
+do $$ declare r jsonb; begin
+  r := public.hl_following();
+  assert r->0->'progress' ? 'streak' and r->0->'progress' ? 'habits' and not r->0->'progress' ? 'move', 'back on the default, Sam sees what everyone sees: ' || r::text;
+end $$;
+select pg_temp.as_admin();
+do $$ begin
+  assert (select not progress ? 'move' and progress ? 'streak' from hl.calendars where id = '11111111-1111-4111-8111-111111111111'), 'movement, which nobody may see now, is no longer stored';
+end $$;
+select pg_temp.as_anon();
+select public.hl_set_default_access(:cal, :key, array['streak']);
+select pg_temp.as_user('b');
+do $$ begin
+  assert public.hl_following()->0->'progress' = '{"streak":{"days":12,"level":5}}'::jsonb, 'a narrower default narrows it for everyone on it: ' || public.hl_following()::text;
+end $$;
+select pg_temp.as_admin();
+do $$ begin
+  assert (select progress = '{"streak":{"days":12,"level":5}}'::jsonb from hl.calendars where id = '11111111-1111-4111-8111-111111111111'), 'and what the default no longer shows is not stored';
+end $$;
+-- Health rings are a part like the others: shown only where they were switched on.
+select pg_temp.as_anon();
+do $$ declare bea bigint; begin
+  bea := (public.hl_supporters('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')->1->>'id')::bigint;
+  perform public.hl_set_supporter('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', bea, array['rings']);
+  perform public.hl_publish_progress('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    '{"streak":{"days":12,"level":5},"rings":{"week":"2026-11-30","list":[{"id":"heart","pct":63}]},"weight":{"change":-2.3}}');
+end $$;
+select pg_temp.as_user('b');
+do $$ begin
+  assert public.hl_following()->0->'progress' = '{"rings":{"week":"2026-11-30","list":[{"id":"heart","pct":63}]}}'::jsonb, 'Bea sees the rings and nothing else: ' || public.hl_following()::text;
+end $$;
+select pg_temp.as_user('a');
+do $$ begin
+  assert public.hl_following()->0->'progress' = '{"streak":{"days":12,"level":5}}'::jsonb, 'Sam, on a default without rings, doesn''t: ' || public.hl_following()::text;
+end $$;
+select pg_temp.as_anon();
+do $$ declare bea bigint; begin
+  bea := (public.hl_supporters('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')->1->>'id')::bigint;
+  perform public.hl_set_supporter('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', bea, null);
+end $$;
+select pg_temp.as_admin();
+do $$ begin
+  assert (select not progress ? 'rings' from hl.calendars where id = '11111111-1111-4111-8111-111111111111'), 'rings nobody may see are no longer stored';
+end $$;
+
+-- An explicit "nothing" for one person holds, whatever the default says.
+select pg_temp.as_anon();
+do $$ declare bea bigint; begin
+  bea := (public.hl_supporters('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')->1->>'id')::bigint;
+  perform public.hl_set_supporter('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', bea, '{}');
+end $$;
+select pg_temp.as_user('b');
+do $$ begin
+  assert public.hl_following()->0->'progress' = '{}'::jsonb and public.hl_following()->0->'access' = '[]'::jsonb, 'Bea was given nothing, on purpose: ' || public.hl_following()::text;
+end $$;
+-- (Back to how it was for the rest of this file: no default, movement for Sam, Bea on the default.)
+select pg_temp.as_anon();
+do $$ declare list jsonb; begin
+  list := public.hl_supporters('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+  perform public.hl_set_default_access('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', '{}');
+  perform public.hl_set_supporter('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', (list->0->>'id')::bigint, array['move']);
+  perform public.hl_set_supporter('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', (list->1->>'id')::bigint, null);
+  perform public.hl_publish_progress('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', '{"streak":{"days":12,"level":5},"move":{"minutes":95}}');
 end $$;
 
 -- Removing a supporter: nothing left for them, their join goes too.

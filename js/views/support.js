@@ -6,8 +6,10 @@ import * as account from '../account.js';
 import * as support from '../support.js';
 import { headline, linkId } from '../engine/support.js';
 import { addDays, weekdayOf, DAY_SHORT } from '../engine/util.js';
+import { organById } from '../engine/body.js';
 import { EVENT_KINDS } from './calendar.js';
 import { icsFor } from './join.js';
+import { ring } from './wrap.js';
 
 let error = ''; // the list couldn't be refreshed
 let busy = false;
@@ -92,6 +94,20 @@ function moveBlock(g) {
     ${!m.minutes && !m.sessions ? '<p class="muted" style="font-size:var(--text-sm);margin:4px 0 0">Nothing logged yet this week — a good moment to suggest a walk together.</p>' : ''}`;
 }
 
+/** Their health rings this week: one per body part, as full as what they logged makes it. */
+function ringsBlock(g) {
+  const r = g.rings;
+  if (!r) return '';
+  const closed = r.list.filter((x) => x.pct >= 100).length;
+  const one = (x) => {
+    const o = organById(x.id);
+    return o ? `<li class="sup-ring" aria-label="${esc(o.name)}: ${x.pct}%">${ring(x.pct / 100, o.color, { size: 48, stroke: 6, label: o.emoji })}<small>${esc(o.name)}</small><b>${x.pct}%</b></li>` : '';
+  };
+  return `<h3 class="sup-h">Health rings <span class="muted">this week${closed ? ` · ${closed} closed` : ''}</span></h3>
+    <ul class="sup-rings">${r.list.map(one).join('')}</ul>
+    <p class="muted" style="font-size:var(--text-xs);margin:8px 0 0">Each ring fills with what was logged this week: movement, strength, fibre and small habits.</p>`;
+}
+
 function weightBlock(g) {
   const w = g.weight;
   if (!w) return '';
@@ -104,10 +120,10 @@ function progressCard(p) {
   const name = esc(p.name);
   if (!Object.keys(g).length) {
     return `<div class="card sup-wait"><span class="cal-emoji big" aria-hidden="true">🌱</span><div><strong>${p.access.length ? 'Nothing to show yet' : `${name} hasn’t chosen what to show you yet`}</strong>
-      <p class="muted" style="margin:4px 0 0;font-size:var(--text-sm)">${p.access.length ? `It appears here the next time ${name} opens the app.` : `${name} decides what you see — a streak, habits, movement. You can already join activities and send a cheer.`}</p></div></div>`;
+      <p class="muted" style="margin:4px 0 0;font-size:var(--text-sm)">${p.access.length ? `It appears here the next time ${name} opens the app.` : `${name} decides what you see — a streak, habits, movement, health rings. You can already join activities and send a cheer.`}</p></div></div>`;
   }
   return `<div class="card sup-progress"><div class="card-head"><h2>How it’s going</h2>${p.progressAt ? `<span class="muted" style="font-size:var(--text-xs)">Updated ${esc(ago(p.progressAt))}</span>` : ''}</div>
-    ${streakBlock(g)}${habitsBlock(g)}${moveBlock(g)}${weightBlock(g)}
+    ${streakBlock(g)}${habitsBlock(g)}${moveBlock(g)}${ringsBlock(g)}${weightBlock(g)}
     <p class="muted sup-note">You see what ${name} has chosen to show you.</p></div>`;
 }
 
@@ -283,11 +299,9 @@ export default {
     async supportCheer(form, ev, ctx, data) {
       const p = support.person(form.dataset.id);
       const message = String(data.message || '').trim().slice(0, 200);
-      const name = myName(ctx.state, p);
       if (!p || !message) return;
-      if (!name) return ctx.toast('Add your first name under your account first.');
       try {
-        await support.cheer(p.id, name, message);
+        await support.cheer(p.id, message);
         cheered.add(p.id);
         ctx.rerender();
       } catch (e) {

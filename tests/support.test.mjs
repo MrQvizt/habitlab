@@ -32,7 +32,7 @@ test('the summary holds only the parts asked for', () => {
   assert.deepEqual(progressSummary(s, [], derived(s)), {});
   assert.deepEqual(Object.keys(progressSummary(s, ['streak'], derived(s))), ['streak']);
   assert.deepEqual(Object.keys(progressSummary(s, ['move', 'habits'], derived(s))).sort(), ['habits', 'move']);
-  assert.deepEqual(Object.keys(progressSummary(s, [...SECTION_IDS, 'diary', 'meals'], derived(s))).sort(), ['habits', 'move', 'streak', 'weight']);
+  assert.deepEqual(Object.keys(progressSummary(s, [...SECTION_IDS, 'diary', 'meals'], derived(s))).sort(), ['habits', 'move', 'rings', 'streak', 'weight']);
 });
 
 test('streak, habits and movement say what happened', () => {
@@ -66,6 +66,41 @@ test('weight is a change since the start — never the weight, and not at all wi
   assert.equal(progressSummary(young, SECTION_IDS, derived(young)).weight, undefined);
 });
 
+test('a habit you keep to yourself is left out; the others stay', () => {
+  const s = person();
+  const water = HABITS.find((h) => h.id === 'water_meals');
+  s.habits.active.push({ id: water.id, cue: water.cue, started: '2026-11-02', automaticity: null, share: false });
+  s.habits.log[TODAY] = { ...s.habits.log[TODAY], [water.id]: true };
+  const kept = migrate(structuredClone(s));
+  assert.equal(kept.habits.active.find((a) => a.id === water.id).share, false, 'the store keeps the choice');
+  assert.equal('share' in kept.habits.active[0], false, 'and adds nothing to a habit that is shared');
+  const p = progressSummary(kept, ['habits'], derived(kept));
+  assert.deepEqual(p.habits.list.map((h) => h.title), [HABITS.find((h) => h.id === 'walk_after_meal').title]);
+  assert.ok(!JSON.stringify(p).includes(water.title), 'nothing about the private habit leaves the phone');
+  // Every habit private: no habits part at all.
+  const none = { ...kept, habits: { ...kept.habits, active: kept.habits.active.map((a) => ({ ...a, share: false })) } };
+  assert.equal(progressSummary(none, ['habits'], derived(none)).habits, undefined);
+});
+
+test('health rings are seven percentages — without the boost that comes from weight lost', async () => {
+  const { weekBody } = await import('../js/engine/body.js');
+  const { weekStart } = await import('../js/engine/util.js');
+  const s = person();
+  // A lot lost and plenty of movement this week, so the person's own kidneys ring gets its 5%-lost boost.
+  s.weights = [{ date: '2026-11-02', kg: 100 }];
+  for (let i = 14; i >= 0; i--) s.weights.push({ date: addDays(TODAY, -i), kg: 85 }); // a steady 85: the trend is well past 5% lost
+  for (let i = 0; i < 3; i++) s.workouts.log[addDays(TODAY, -i)] = [{ kind: 'cardio', mode: 'walk', minutes: 30, intensity: 'moderate' }];
+  const p = progressSummary(s, ['rings'], derived(s));
+  assert.deepEqual(Object.keys(p), ['rings']);
+  assert.equal(p.rings.week, weekStart(TODAY));
+  assert.deepEqual(p.rings.list.map((r) => r.id), ['heart', 'muscle', 'brain', 'knees', 'gut', 'sugar', 'kidneys']);
+  for (const r of p.rings.list) assert.ok(Number.isInteger(r.pct) && r.pct >= 0 && r.pct <= 100 && Object.keys(r).length === 2, JSON.stringify(r));
+  const own = weekBody(s, weekStart(TODAY), { asOf: TODAY, weighing: true }).organs.find((o) => o.id === 'kidneys').pct;
+  const shown = p.rings.list.find((r) => r.id === 'kidneys').pct / 100;
+  assert.ok(own - shown > 0.2, `the person's own ring counts weight lost (${own.toFixed(2)}), the one supporters see doesn't (${shown.toFixed(2)})`);
+  assert.ok(!/kg|lost|fibre|min/.test(JSON.stringify(p)), 'no amounts, only how full each ring is');
+});
+
 test('sample data and habits that are switched off are not shown', () => {
   const s = person();
   const demo = { ...s, profile: { ...s.profile, demo: true } };
@@ -81,11 +116,13 @@ test('a summary from the service is cleaned: known parts, expected types, bounde
     habits: { day: '2026-11-19', list: [{ title: 'A'.repeat(200), week: [2, 9, -1, 'x', 1], streak: -4 }, { title: '' }, 'nope', { title: 'b' }, { title: 'c' }, { title: 'd' }] },
     move: { minutes: 1e9, goal: 'lots', sessions: 3.6, strength: null },
     weight: { change: -9999, units: 'stone', kg: 97.4 },
+    rings: { week: 'soon', list: [{ id: 'heart', pct: 250, minutes: 95 }, { id: 'heart', pct: 10 }, { id: 'liver', pct: 50 }, { id: 'gut', pct: '72' }, 'x'] },
     diary: { text: 'private' },
     meals: [1, 2, 3],
   };
   const p = cleanProgress(dirty);
-  assert.deepEqual(Object.keys(p).sort(), ['habits', 'move', 'streak', 'weight']);
+  assert.deepEqual(Object.keys(p).sort(), ['habits', 'move', 'rings', 'streak', 'weight']);
+  assert.deepEqual(p.rings, { week: '', list: [{ id: 'heart', pct: 100 }, { id: 'gut', pct: 72 }] }, 'known rings once each, as a percentage, nothing else');
   assert.deepEqual(p.streak, { days: 12, level: 999, title: '<b>'.repeat(40).slice(0, 30), since: '' });
   assert.equal(p.habits.list.length, 3, 'at most three habits, none without a title');
   assert.equal(p.habits.list[0].title.length, 80);
@@ -93,7 +130,7 @@ test('a summary from the service is cleaned: known parts, expected types, bounde
   assert.equal(p.habits.list[0].streak, 0);
   assert.deepEqual(p.move, { minutes: 20000, goal: 0, sessions: 4, strength: 0, strengthGoal: 0 });
   assert.deepEqual(p.weight, { change: -300, units: 'metric' });
-  for (const junk of [null, 'x', 7, [], { streak: 'no', habits: { list: 'no' }, move: [], weight: { change: 'heavy' } }]) assert.deepEqual(cleanProgress(junk), {});
+  for (const junk of [null, 'x', 7, [], { streak: 'no', habits: { list: 'no' }, move: [], rings: { list: [{ id: 'nope' }] }, weight: { change: 'heavy' } }]) assert.deepEqual(cleanProgress(junk), {});
 });
 
 test('the people you support are cleaned the same way', () => {
@@ -126,7 +163,7 @@ test('a pasted link gives the calendar id', () => {
   assert.equal(linkId('https://habitlab-eight.vercel.app/'), '');
   assert.equal(linkId(''), '');
   assert.equal(linkId(null), '');
-  assert.deepEqual(cleanAccess(['weight', 'streak', 'x', 'streak']), ['streak', 'weight']);
+  assert.deepEqual(cleanAccess(['weight', 'streak', 'x', 'streak', 'rings']), ['streak', 'rings', 'weight']);
   assert.deepEqual(cleanAccess('streak'), []);
 });
 

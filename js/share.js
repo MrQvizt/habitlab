@@ -1,11 +1,12 @@
 // Sharing your calendar: the activities you open to friends are published to a small Supabase
-// database (project "habitlab"); friends open your link and tap "I'll join". Only what, when and
-// where is shared, plus the names people type when they join. Nothing else leaves the device.
-// Server side: four functions (hl_publish / hl_calendar / hl_join / hl_signups) over locked tables.
+// database (project "habitlab"); friends open your link, make a supporter account and tap "I'll
+// join". Only what, when and where is shared, plus the names of the people who join.
+// Server side: functions (hl_publish / hl_calendar / hl_signups …) over locked tables.
 //
-// Supporters: someone with a supporter account can follow your link. You choose, person by person,
-// what else they see (streak, habits, movement, weight change); your phone then publishes a short
-// summary of exactly those parts, and nothing while nobody may see anything (js/engine/support.js).
+// Supporters: someone with a supporter account can follow your link. You choose what your
+// supporters see besides that (streak, habits, movement, weight change): a default for everyone,
+// adjusted for one person where you like. Your phone then publishes a short summary of exactly
+// those parts, and nothing while nobody may see anything (js/engine/support.js).
 import { esc, icon } from './ui/dom.js';
 import * as store from './store.js';
 import { addDays } from './engine/util.js';
@@ -19,7 +20,8 @@ export const SHARE_BASE = 'https://habitlab-eight.vercel.app/';
 
 let signups = []; // [{event, name, at}] for your calendar
 let cheers = []; // [{id, name, message, at}] newest first
-let supporters = []; // [{id, name, access, at}] people with a supporter account who follow you
+let supporters = []; // [{id, name, access, own, at}] people with a supporter account who follow you (own: adjusted for them)
+let defaultAccess = []; // what everyone who supports you sees, unless you adjusted it for them
 let lastFetch = 0;
 
 export async function rpc(fn, args) {
@@ -46,6 +48,7 @@ export const shareLink = (state) => (state.share?.id ? `${SHARE_BASE}#/join/${st
 export const signupsFor = (eventId) => signups.filter((s) => s.event === eventId);
 export const cheersList = () => cheers;
 export const supportersList = () => supporters;
+export const defaultAccessList = () => defaultAccess;
 /** Supporters you haven't looked at yet. */
 export const newSupporters = (state) => supporters.filter((s) => s.id > (state.share?.supSeen || 0));
 /** Cheers you haven't seen yet (newer than the last one you dismissed). */
@@ -61,7 +64,7 @@ export function inboxItems(state) {
   const items = [
     ...cheers.map((c) => ({ kind: 'cheer', at: c.at, name: c.name, text: c.message, unread: seenAt == null ? c.id > (state.share?.seen || 0) : Date.parse(c.at) > seenAt })),
     ...signups.map((x) => ({ kind: 'join', at: x.at, name: x.name, text: titles[x.event] || 'one of your activities', unread: seenAt != null && Date.parse(x.at) > seenAt })),
-    ...supporters.map((x) => ({ kind: 'supporter', at: x.at, name: x.name, text: x.access.length ? 'Supports you' : 'Wants to support you — choose what they can see', unread: x.id > (state.share?.supSeen || 0) })),
+    ...supporters.map((x) => ({ kind: 'supporter', at: x.at, name: x.name, text: x.access.length ? (x.own ? 'Supports you' : 'Supports you — sees what you show by default') : 'Wants to support you — choose what they can see', unread: x.id > (state.share?.supSeen || 0), waiting: !x.access.length })),
   ];
   return items.sort((a, b) => String(b.at).localeCompare(String(a.at)));
 }
@@ -72,7 +75,10 @@ export function cheerCardHtml(state) {
   const fresh = inboxItems(state).filter((x) => x.unread);
   if (!fresh.length) return '';
   const first = fresh[0];
-  if (fresh.length === 1 && first.kind === 'supporter') return `<a class="card cheer-card inbox-note" href="#/supporters"><span class="cal-emoji" aria-hidden="true">🤝</span><span class="grow"><strong>${esc(first.name)} wants to support you</strong><small class="muted">Choose what they can see</small></span>${icon('chevron')}</a>`;
+  if (fresh.length === 1 && first.kind === 'supporter') {
+    const waiting = first.waiting; // they see nothing yet: you haven't chosen a default
+    return `<a class="card cheer-card inbox-note" href="#/supporters"><span class="cal-emoji" aria-hidden="true">🤝</span><span class="grow"><strong>${esc(first.name)} ${waiting ? 'wants to support you' : 'is supporting you now'}</strong><small class="muted">${waiting ? 'Choose what they can see' : 'They see what you show by default'}</small></span>${icon('chevron')}</a>`;
+  }
   const line = fresh.length === 1 ? (first.kind === 'cheer' ? `${esc(first.name)} sent you a cheer` : `${esc(first.name)} is joining you`) : `${fresh.length} new messages from friends`;
   return `<a class="card cheer-card inbox-note" href="#/inbox"><span class="cal-emoji" aria-hidden="true">💌</span><span class="grow"><strong>${line}</strong><small class="muted">Open your inbox</small></span>${icon('chevron')}</a>`;
 }
@@ -127,13 +133,16 @@ export async function refresh(ctx, force = false) {
   if (!s?.id || (!force && Date.now() - lastFetch < 20000)) return;
   lastFetch = Date.now();
   try {
-    const [list, ch, sup] = await Promise.all([rpc('hl_signups', { p_id: s.id, p_key: s.key }), rpc('hl_cheers', { p_id: s.id, p_key: s.key }).catch(() => cheers), rpc('hl_supporters', { p_id: s.id, p_key: s.key }).then(cleanSupporters).catch(() => null)]);
-    const changed = (Array.isArray(list) && JSON.stringify(list) !== JSON.stringify(signups)) || (Array.isArray(ch) && JSON.stringify(ch) !== JSON.stringify(cheers)) || (sup && JSON.stringify(sup) !== JSON.stringify(supporters));
+    const [list, ch, set] = await Promise.all([rpc('hl_signups', { p_id: s.id, p_key: s.key }), rpc('hl_cheers', { p_id: s.id, p_key: s.key }).catch(() => cheers), rpc('hl_supporter_settings', { p_id: s.id, p_key: s.key }).then(cleanSettings).catch(() => null)]);
+    const sup = set?.supporters || null;
+    const changed = (Array.isArray(list) && JSON.stringify(list) !== JSON.stringify(signups)) || (Array.isArray(ch) && JSON.stringify(ch) !== JSON.stringify(cheers)) || (sup && JSON.stringify(sup) !== JSON.stringify(supporters)) || (set && JSON.stringify(set.default) !== JSON.stringify(defaultAccess));
     if (sup) {
       const had = new Set(supporters.map((x) => x.id));
       const fresh = sup.filter((x) => !had.has(x.id) && x.id > (ctx.state.share?.supSeen || 0));
-      if (supportersLoaded && fresh.length && !location.hash.startsWith('#/supporters')) ctx.toast(fresh.length === 1 ? `🤝 ${fresh[0].name} wants to support you` : `🤝 ${fresh.length} people want to support you`, { action: { label: 'Choose', run: () => ctx.go('#/supporters') } });
+      const waiting = fresh.some((x) => !x.access.length); // someone sees nothing yet: your default is empty
+      if (supportersLoaded && fresh.length && !location.hash.startsWith('#/supporters')) ctx.toast(fresh.length === 1 ? `🤝 ${fresh[0].name} ${waiting ? 'wants to support you' : 'is supporting you now'}` : `🤝 ${fresh.length} people ${waiting ? 'want to support you' : 'are supporting you now'}`, { action: { label: waiting ? 'Choose' : 'See', run: () => ctx.go('#/supporters') } });
       supporters = sup;
+      defaultAccess = set.default;
       supportersLoaded = true;
     }
     if (loadedOnce && Array.isArray(list)) {
@@ -158,7 +167,9 @@ export async function refresh(ctx, force = false) {
 
 // ---------- Supporters: who follows you, what each sees, and the summary your phone publishes ----------
 let supportersLoaded = false; // the list has come from the service at least once since the app opened
-const cleanSupporters = (list) => (Array.isArray(list) ? list.filter((x) => x && Number.isInteger(x.id) && typeof x.name === 'string').slice(0, 60).map((x) => ({ id: x.id, name: x.name.slice(0, 40), access: cleanAccess(x.access), at: typeof x.at === 'string' ? x.at : '' })) : null);
+const cleanSupporters = (list) => (Array.isArray(list) ? list.filter((x) => x && Number.isInteger(x.id) && typeof x.name === 'string').slice(0, 60).map((x) => ({ id: x.id, name: x.name.slice(0, 40), access: cleanAccess(x.access), own: x.own !== false, at: typeof x.at === 'string' ? x.at : '' })) : null);
+/** Your default and who supports you, as the service answers. */
+const cleanSettings = (r) => (r && typeof r === 'object' && Array.isArray(r.supporters) ? { default: cleanAccess(r.default), supporters: cleanSupporters(r.supporters) } : null);
 
 /** What you can offer a supporter right now (weight change only while "Weight check" is on). */
 export const shareable = (state) => SECTION_IDS.filter((id) => id !== 'weight' || store.weighing(state));
@@ -223,12 +234,22 @@ export function queueProgress(ctx) {
   progressTimer = setTimeout(() => publishProgress(ctx), 5000);
 }
 
-/** Choose what one supporter sees. */
-export async function setSupporterAccess(ctx, id, access) {
+/** What everyone who supports you sees, unless you adjusted it for them. New supporters start with it. */
+export async function setDefaultAccess(ctx, access) {
   const s = ctx.state.share;
   const next = cleanAccess(access);
+  await rpc('hl_set_default_access', { p_id: s.id, p_key: s.key, p_access: next });
+  defaultAccess = next;
+  supporters = supporters.map((x) => (x.own ? x : { ...x, access: next }));
+  await publishProgress(ctx);
+}
+
+/** Adjust what one supporter sees — or, with `access` null, put them back on your default. */
+export async function setSupporterAccess(ctx, id, access) {
+  const s = ctx.state.share;
+  const next = access == null ? null : cleanAccess(access);
   await rpc('hl_set_supporter', { p_id: s.id, p_key: s.key, p_supporter: id, p_access: next });
-  supporters = supporters.map((x) => (x.id === id ? { ...x, access: next } : x));
+  supporters = supporters.map((x) => (x.id === id ? { ...x, access: next ?? defaultAccess, own: next != null } : x));
   await publishProgress(ctx);
 }
 
@@ -253,7 +274,7 @@ export function shareCardHtml(state, pubCount) {
   const s = state.share;
   if (!s?.id) {
     return `<div class="card share-card"><h2 style="margin-top:0;font-size:var(--text-lg)">${icon("star")} Make changes together</h2>
-      <p class="muted" style="font-size:var(--text-sm);margin-top:-4px">Share a link to your calendar. Friends see the activities you mark <strong>Open to friends</strong> and can tap “I’ll join”. Only what, when and where is shared.</p>
+      <p class="muted" style="font-size:var(--text-sm);margin-top:-4px">Share a link with the people you’d like on your side. With a free supporter account they see the activities you mark <strong>Open to friends</strong>, can tap “I’ll join” and send you a cheer. Only what, when and where is shared — unless you choose to show more.</p>
       <form data-form="shareCreate" class="row nowrap" style="gap:8px"><input type="text" name="name" maxlength="40" required placeholder="Your first name" aria-label="Your first name" style="flex:1;min-width:0"><button class="btn primary small">Create my link</button></form></div>`;
   }
   const link = shareLink(state);
@@ -335,6 +356,7 @@ export const shareActions = {
     signups = [];
     cheers = [];
     supporters = [];
+    defaultAccess = [];
     try {
       localStorage.removeItem(SENT_KEY);
     } catch (e) {
