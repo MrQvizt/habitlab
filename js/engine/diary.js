@@ -2,9 +2,10 @@
 //
 // Three questions close the day: one for happiness, one for keeping going, one for hope. Each takes a
 // sentence and each is optional. The wording turns from day to day, so that it stays a question and
-// doesn't become a form: the variants are the everyday exercises taught in Yale's course "The Science
-// of Well-Being" (Laurie Santos) — a gratitude list, savouring, kindness and connection, using your
-// strengths, and WOOP (wish, outcome, obstacle, plan) — next to the three the app started with.
+// doesn't become a form: next to the three the app started with are five adapted from exercises taught
+// in Yale's course "The Science of Well-Being" (Laurie Santos) — gratitude, savouring, kindness and
+// connection, using your strengths, and WOOP (wish, outcome, obstacle, plan). Adapted, not copied: the
+// course's own exercises run for a week each, and the app has no connection with the course.
 // What each rests on, and how modest the effects are, is on the Learn card "Three questions in the
 // evening" and in RESEARCH.md §4.9. This is psychology, not a treatment for low mood.
 //
