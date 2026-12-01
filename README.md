@@ -147,16 +147,22 @@ Changing habits is easier with someone in your corner. So there are two kinds of
 **How two people connect.** The person with the plan has a link (You → Supporters, the same link as their shared
 calendar). A supporter pastes it into their app, or opens it and taps *Create a supporter account* — the link
 is then followed as soon as the account exists, even if the confirmation email opens in another browser.
+**The link has a preview.** It is `…/j/<id>`: pasted into WhatsApp, Messenger, iMessage or Slack it shows
+"*Adam has asked for your support*", a line about what that means and a picture (`api/invite.js`, a small
+server function — chat apps read only a page's tags and never the part of an address after `#`). Opened, it
+goes straight on to the invitation. Links from before (`…/#/join/<id>`) keep working, without the name in
+their preview.
+
 The link itself is an invitation: it says who asked for support and what there is to join, and leads to
 *Create a supporter account*. Joining and cheering need that account, so the person always knows who is in their
 corner (a first name alone used to be enough; it no longer is).
 
-**The person chooses what supporters see** (You → Supporters): a **default** for everyone, adjusted for one
-person where they like.
-- *By default:* what anyone who follows the link sees from the start, and everyone who hasn't been adjusted.
-  Until it is chosen, a supporter sees only the activities marked *Open to friends*.
-- *One person:* tap a name and change the switches for them alone. From then on the default no longer changes
-  what they see; *Use my default* puts them back.
+**The person chooses what supporters see** (You → Supporters): a **default**, then each person's own switches.
+- *The default — what a new supporter starts with:* everyone who joins through the link gets exactly this, and
+  sees it at once. Until it is chosen, a new supporter sees only the activities marked *Open to friends*.
+- *One person:* tap a name and switch things off (or on) for them alone. *Set to my default* gives them what a
+  newcomer would get now.
+- Changing the default later is for people who join after that; nobody already there changes.
 
 Four things can be switched on:
 
@@ -171,12 +177,13 @@ Four things can be switched on:
 Never shared: what you eat, calories, your weight, your diary, your health answers, or a habit you switched off.
 
 How it's kept private:
-- The phone publishes a short summary holding **only the parts at least one supporter may see**, and nothing at
-  all while nobody may see anything. The server drops anything else it is sent.
+- The phone publishes a short summary holding **only the parts someone may see** — a supporter, or, through
+  the default, whoever joins next (that is what lets a new supporter see it at once). With no default and no
+  supporters, nothing is published. The server drops anything else it is sent.
 - Each supporter is given only their own parts. Switching something off, removing a supporter, or a supporter
   leaving removes it from what is stored, not just from what is shown.
 - A supporter is removed with one tap; their joins go with them. If they follow the link again they start
-  on the default, like anyone new.
+  with the default, like anyone new.
 - Sample (demo) data is never shown to supporters.
 
 Someone with a plan of their own can support a friend too (You → Support someone), and a supporter can start a
@@ -211,6 +218,7 @@ js/views/    one module per screen; render() returns HTML, actions handle events
 js/store.js  state, persistence, sanitising and derived values (targets, plans, schedules)
 js/account.js, sync.js, share.js, support.js   your account, merging two copies of your data, your shared
              link and supporters, and (for a supporter) the people you support
+api/         invite.js: the page behind a shared link (/j/<id>) — its preview in chat apps, then on to the app
 supabase/    the server side: locked tables and the functions the app may call
 android/     Capacitor shell + native alarm clock (app/src/main/java/.../alarm)
 tests/       unit tests (*.test.mjs), browser suites (*.cjs) and database checks (*.sql)
@@ -220,7 +228,7 @@ tools/       build.mjs (bundler + security headers), serve.mjs, browser-tests.mj
 ## Tests
 
 ```bash
-npm test                      # 108 unit tests: engines, store, fuzzing, performance budgets, build/CSP check
+npm test                      # 115 unit tests: engines, store, fuzzing, performance budgets, build/CSP check
 npm run build && npm run test:browser   # 18 browser suites against the production build + headers
 cd android && ./gradlew testDebugUnitTest   # native alarm scheduling (incl. daylight saving)
 tools/sql-tests.sh --browser  # supporters: the SQL in a scratch Postgres, then the app against it (PGHOST/PGUSER…)

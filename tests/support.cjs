@@ -1,7 +1,7 @@
 // Supporters: the two kinds of account. Alex has a plan and a link; Sam signs up from the welcome
 // screen's second option ("Support someone"), follows the link, sees only what Alex switches on,
-// joins a walk and sends a cheer. Alex sets what supporters see by default, adjusts it for Sam and
-// puts Sam back on the default, shows health rings and keeps one habit private. Then: removing a
+// joins a walk and sends a cheer. Alex sets a default — what a new supporter starts with — gives it
+// to Sam, changes Sam's switches alone, shows health rings and keeps one habit private. Then: removing a
 // supporter, logging in again on a new phone, the link page as an invitation that needs an account
 // (starting on the default), and the confirmation email.
 // The service (Supabase Auth + the hl_* functions) is a stand-in with the same rules as
@@ -82,6 +82,12 @@ const SHOTS = process.env.SHOTS || ''; // a folder: also save screenshots of the
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: `${SHOTS}/${String(++shotN).padStart(2, '0')}-${name}.png`, fullPage: true });
   };
+  /** The switches save as they are flipped: wait until the open sheet says so, then close it with Done. */
+  const done = async (page) => {
+    await page.waitForFunction(() => /^Saved\b/.test(document.querySelector('.sheet.open .sup-saved')?.textContent || ''));
+    await page.click('.sheet.open [data-done]');
+    await page.waitForFunction(() => !document.querySelector('.sheet.open'));
+  };
   const noSideScroll = async (page, label) => expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${label}: the page scrolls sideways`);
 
   // ---------- Alex: has a plan, makes a link, opens a walk to friends ----------
@@ -108,7 +114,7 @@ const SHOTS = process.env.SHOTS || ''; // a folder: also save screenshots of the
   await alex.waitForSelector('.share-link input');
   const link = await alex.inputValue('.share-link input');
   const calId = link.split('/').pop();
-  expect(/#\/join\/[0-9a-f-]{36}$/.test(link), 'Alex should get a link: ' + link);
+  expect(/\/j\/[0-9a-f-]{36}$/.test(link), 'Alex should get a link, in the form chat apps can preview: ' + link);
   expect(/No supporters yet/.test(await text(alex)), 'with a link and nobody following, the page says so');
   expect(svc.peek(calId)?.events.length === 1, 'the walk opened to friends is published');
 
@@ -164,31 +170,45 @@ const SHOTS = process.env.SHOTS || ''; // a folder: also save screenshots of the
   await sam.waitForSelector('.join-cheer >> text=Sent!');
   expect(svc.peek(calId).cheers[0]?.name === 'Sam' && svc.peek(calId).cheers[0].message === 'So proud of you!', 'the cheer arrives under Sam’s name');
 
-  // ---------- Alex: sees Sam, and sets what supporters see by default ----------
+  // ---------- Alex: sees Sam, and sets the default — what a new supporter starts with ----------
   await alex.goto(base + '#/today');
   await alex.waitForSelector('.inbox-note');
   await alex.goto(base + '#/you');
   await alex.waitForSelector('a[href="#/supporters"] >> text=waiting for you to choose');
   await alex.click('a[href="#/supporters"]');
   await alex.waitForSelector('button[data-action=supporterOpen]');
-  expect(/Sam/.test(await alex.textContent('.sup-people >> nth=1')) && /Sees your default/.test(await alex.textContent('.sup-people >> nth=1')), 'Sam is listed, on the default: ' + (await alex.textContent('.sup-people >> nth=1')));
+  expect(/Sam/.test(await alex.textContent('.sup-people >> nth=1')) && /Sees only the activities you open to friends/.test(await alex.textContent('.sup-people >> nth=1')), 'Sam is listed, seeing only open activities: ' + (await alex.textContent('.sup-people >> nth=1')));
   expect(/Only the activities you open to friends/.test(await alex.textContent('button[data-action=supporterDefaultOpen]')), 'the default shows nothing until chosen: ' + (await alex.textContent('button[data-action=supporterDefaultOpen]')));
   expect(!calls.some((c) => c.fn === 'hl_publish_progress'), 'nothing is published while nobody may see anything');
   await shot(alex, 'person-supporters-list');
   await alex.click('button[data-action=supporterDefaultOpen]');
   await alex.waitForSelector('.sheet.open form[data-form=supporterDefaultSave]');
   expect((await alex.locator('.sheet input[name=access]').count()) === 5 && !(await alex.locator('.sheet input[name=access]:checked').count()), 'five things to share, none on to start with');
-  expect(/right now that’s\s*Sam/.test(await alex.textContent('.sheet')), 'the default says who it applies to: ' + (await alex.textContent('.sheet')).slice(0, 260));
+  expect(!(await alex.locator('.sheet button:has-text("Save")').count()) && /saved as you switch/.test(await alex.textContent('.sheet')), 'no Save button to forget: a switch is saved when it is flipped');
+  expect(/doesn’t change what the person already supporting you sees/.test(await alex.textContent('.sheet')), 'the default is for new supporters, and says so: ' + (await alex.textContent('.sheet')).slice(0, 320));
   await shot(alex, 'person-default');
   await alex.click('.sheet .switch:has(input[value=streak])');
   await alex.click('.sheet .switch:has(input[value=habits])');
-  await alex.click('.sheet form[data-form=supporterDefaultSave] button.primary');
+  await done(alex);
   await alex.waitForSelector('button[data-action=supporterDefaultOpen] >> text=Your streak and level, habits');
-  expect(svc.peek(calId).default.join() === 'habits,streak' && svc.peek(calId).supporters[0].access == null, 'the default is kept, and Sam stays on it: ' + JSON.stringify(svc.peek(calId)));
+  expect(svc.peek(calId).default.join() === 'habits,streak' && svc.peek(calId).supporters[0].access.join() === '', 'the default is kept; Sam, who was already there, is not changed by it: ' + JSON.stringify(svc.peek(calId)));
+  // What the default shows is published at once — ready for whoever joins next, though nobody sees it yet
   const sent = calls.filter((c) => c.fn === 'hl_publish_progress').at(-1)?.body.p_progress;
   expect(sent && Object.keys(sent).sort().join() === 'habits,streak', 'only what was switched on leaves the phone: ' + JSON.stringify(sent && Object.keys(sent)));
   expect(sent?.streak?.days >= 0 && sent?.streak?.level >= 1 && Array.isArray(sent?.habits?.list) && sent.habits.list[0]?.week.length === 7, 'the summary has a streak, a level and the week of each habit: ' + JSON.stringify(sent));
   expect(!JSON.stringify(sent).match(/kcal|weightKg|kg"/), 'no weight or food in it');
+  await sam.reload();
+  await sam.waitForSelector('.sup-person h1 >> text=Alex');
+  expect(/hasn’t chosen what to show you yet/.test(await text(sam)) && !(await sam.locator('.sup-progress').count()), 'Sam still sees nothing: a default is for people who join after it');
+  // One tap gives Sam what the default shows
+  await alex.click('button[data-action=supporterOpen]');
+  await alex.waitForSelector('.sheet.open form[data-form=supporterSave]');
+  expect(!(await alex.locator('.sheet input[name=access]:checked').count()) && (await alex.locator('.sheet [data-action=supporterUseDefault]').count()), 'Sam’s own switches are all off, with a way to set them to the default');
+  await alex.click('.sheet [data-action=supporterUseDefault]');
+  await alex.waitForFunction(() => document.querySelectorAll('.sheet.open input[name=access]:checked').length === 2); // the switches show it
+  await done(alex);
+  await alex.waitForSelector('.sup-people >> text=Sees your streak and level, habits');
+  expect(svc.peek(calId).supporters[0].access.join() === 'habits,streak', 'Sam now has what the default shows: ' + JSON.stringify(svc.peek(calId).supporters));
   // The cheer and the join are in the inbox, with the new supporter
   await alex.goto(base + '#/inbox');
   await alex.waitForSelector('.inbox-list');
@@ -213,18 +233,18 @@ const SHOTS = process.env.SHOTS || ''; // a folder: also save screenshots of the
   expect(!(await sam.evaluate(() => window.__x)) && !(await sam.locator('.sup-page img, .sup-page b:has-text("bold")').count()), 'markup from the service is not run or rendered');
   svc.poke(calId, { name: 'Alex' });
 
-  // ---------- Alex adjusts it for Sam alone: more, then some of it back ----------
+  // ---------- Alex changes Sam's switches alone: more, then some of it back ----------
   await alex.goto(base + '#/supporters');
   await alex.click('button[data-action=supporterOpen]');
   await alex.waitForSelector('.sheet.open form[data-form=supporterSave]');
-  expect((await alex.locator('.sheet input[name=access]:checked').count()) === 2 && /Sam sees your default/.test(await alex.textContent('.sheet')), 'Sam’s switches start from the default');
-  expect(!(await alex.locator('.sheet [data-action=supporterUseDefault]').count()), 'nothing to put back while Sam is on the default');
+  expect((await alex.locator('.sheet input[name=access]:checked').count()) === 2, 'Sam’s switches show what he sees');
+  expect(!(await alex.locator('.sheet [data-action=supporterUseDefault]:visible').count()), 'nothing to set while Sam has exactly the default');
   await shot(alex, 'person-choose-access');
   await alex.click('.sheet .switch:has(input[value=move])');
   await alex.click('.sheet .switch:has(input[value=rings])');
   await alex.click('.sheet .switch:has(input[value=weight])');
-  await alex.click('.sheet form[data-form=supporterSave] button.primary');
-  await alex.waitForSelector('.sup-people >> text=Adjusted');
+  await done(alex);
+  await alex.waitForSelector('.sup-people >> text=health rings, weight change');
   await alex.waitForTimeout(300);
   expect(svc.peek(calId).supporters[0].access?.join() === 'habits,move,rings,streak,weight' && svc.peek(calId).default.join() === 'habits,streak', 'Sam has a list of his own; the default is untouched: ' + JSON.stringify(svc.peek(calId)));
   const all = calls.filter((c) => c.fn === 'hl_publish_progress').at(-1)?.body.p_progress;
@@ -269,31 +289,29 @@ const SHOTS = process.env.SHOTS || ''; // a folder: also save screenshots of the
   await alex.click('button[data-action=supporterOpen]');
   await alex.waitForSelector('.sheet.open form[data-form=supporterSave]');
   await alex.click('.sheet .switch:has(input[value=weight])');
-  await alex.click('.sheet form[data-form=supporterSave] button.primary');
+  await done(alex);
   await alex.waitForFunction(() => !document.querySelector('.sheet.open'));
   await alex.waitForTimeout(300);
   expect(!('weight' in svc.peek(calId).progress), 'weight is no longer stored once nobody may see it: ' + JSON.stringify(Object.keys(svc.peek(calId).progress)));
   await sam.reload();
   await sam.waitForSelector('.sup-progress');
   expect(!/change since the start/.test(await sam.textContent('.sup-progress')), 'and Sam no longer sees it');
-  // The default changes: Sam, adjusted, keeps what was chosen for him
+  // The default changes: it is for people who join from now on — Sam keeps what he has.
+  // (Closed straight after the flip, without waiting: it is saved all the same.)
   await alex.click('button[data-action=supporterDefaultOpen]');
   await alex.waitForSelector('.sheet.open form[data-form=supporterDefaultSave]');
-  expect(!/right now that’s/.test(await alex.textContent('.sheet')), 'nobody is on the default now');
   await alex.click('.sheet .switch:has(input[value=habits])');
-  await alex.click('.sheet form[data-form=supporterDefaultSave] button.primary');
+  await alex.keyboard.press('Escape');
   await alex.waitForSelector('button[data-action=supporterDefaultOpen] >> text=Your streak and level');
-  expect(svc.peek(calId).default.join() === 'streak' && svc.peek(calId).supporters[0].sees.join() === 'habits,move,rings,streak', 'a new default leaves an adjusted supporter alone: ' + JSON.stringify(svc.peek(calId)));
+  expect(svc.peek(calId).default.join() === 'streak' && svc.peek(calId).supporters[0].sees.join() === 'habits,move,rings,streak', 'a new default leaves the people already there alone: ' + JSON.stringify(svc.peek(calId)));
   await sam.reload();
   await sam.waitForSelector('.sup-progress >> text=Movement');
-  // "Use my default" puts Sam back: he sees what everyone sees, and the rest is no longer stored
+  // "Set to my default" gives Sam what a new supporter would get now; the rest is no longer stored
   await alex.click('button[data-action=supporterOpen]');
   await alex.waitForSelector('.sheet.open [data-action=supporterUseDefault]');
-  expect(/You’ve adjusted what Sam sees/.test(await alex.textContent('.sheet')), 'the sheet says Sam is adjusted');
   await alex.click('.sheet [data-action=supporterUseDefault]');
-  await alex.waitForSelector('.sup-people >> text=Sees your default');
-  await alex.waitForTimeout(300);
-  expect(svc.peek(calId).supporters[0].access == null && Object.keys(svc.peek(calId).progress).join() === 'streak', 'back on the default; only the streak is stored: ' + JSON.stringify(svc.peek(calId)));
+  await done(alex);
+  expect(svc.peek(calId).supporters[0].access.join() === 'streak' && Object.keys(svc.peek(calId).progress).join() === 'streak', 'Sam has the default; only the streak is stored: ' + JSON.stringify(svc.peek(calId)));
   await sam.reload();
   await sam.waitForSelector('.sup-progress >> text=Day streak');
   expect(!/Movement|Habits|Health rings/.test(await sam.textContent('.sup-progress')), 'Sam sees the default only: ' + (await sam.textContent('.sup-progress')));
@@ -336,15 +354,23 @@ const SHOTS = process.env.SHOTS || ''; // a folder: also save screenshots of the
   await alex.waitForSelector('.sheet.open [data-action=supporterRemove]');
   await alex.click('.sheet [data-action=supporterRemove]');
   await alex.waitForSelector('main >> text=No supporters yet');
-  expect(!svc.peek(calId).supporters.length && !svc.peek(calId).signups.length && !Object.keys(svc.peek(calId).progress).length, 'removed: no supporter, no join of theirs, nothing stored for them: ' + JSON.stringify(svc.peek(calId)));
+  expect(!svc.peek(calId).supporters.length && !svc.peek(calId).signups.length && Object.keys(svc.peek(calId).progress).join() === 'streak', 'removed: no supporter, no join of theirs; stored is only what the default shows a newcomer: ' + JSON.stringify(svc.peek(calId)));
   await sam.reload();
   await sam.waitForSelector('main >> text=Nobody yet');
 
-  // ---------- From the link page: make a supporter account and follow in one go ----------
-  db.confirmEmail = true; // this time the service asks to confirm the email first
+  // ---------- The link as it is shared: a preview for chat apps, and on to the invitation for a person ----------
   const { page: bea } = await open('bea');
-  await bea.goto(base + '#/join/' + calId);
+  const shared = await bea.request.get(base + 'j/' + calId);
+  const preview = await shared.text();
+  expect(shared.status() === 200 && /<meta property="og:title" content="[^"]*asked for your support">/.test(preview) && /<meta property="og:image" content="[^"]+invite\.jpg">/.test(preview) && /<meta property="og:description" content="[^"]{40,}">/.test(preview), 'the shared address has a title, a description and a picture for the preview: ' + preview.slice(0, 500));
+  expect(!/<script/i.test(preview) && /content-security-policy/i.test(JSON.stringify(shared.headers())), 'and it is served under the site’s policy, with no script of its own');
+  expect((await bea.request.get(base + 'icons/invite.jpg')).status() === 200, 'the preview picture is there');
+
+  // ---------- From the link: make a supporter account and follow in one go ----------
+  db.confirmEmail = true; // this time the service asks to confirm the email first
+  await bea.goto(base + 'j/' + calId); // the address as it was sent
   await bea.waitForSelector('.join-follow');
+  expect((await bea.evaluate(() => location.hash)) === '#/join/' + calId, 'opening the shared address lands on the invitation: ' + (await bea.evaluate(() => location.href)));
   expect(/Alex has asked for your support/.test(await text(bea)) && /Walk with friends/.test(await text(bea)), 'the link is an invitation that shows what there is to join');
   expect(!(await bea.locator('.join-ev button, form[data-form=joinSave], form[data-form=joinCheer]').count()), 'joining and cheering need a supporter account now');
   await shot(bea, 'link-page-follow');
@@ -367,17 +393,15 @@ const SHOTS = process.env.SHOTS || ''; // a folder: also save screenshots of the
   await mail.waitForFunction(() => true);
   await mail.waitForTimeout(400);
   expect(db.users['bea@example.com'].meta.follow == null, 'and the link isn’t followed a second time later');
-  // A new supporter starts on the default: nothing to choose, it shows once Alex's phone has published it
+  // A new supporter starts with the default — and sees it at once, without Alex's phone doing anything
   const beaRow = svc.peek(calId).supporters.find((x) => x.user === 'bea@example.com');
-  expect(beaRow.access == null && beaRow.sees.join() === 'streak', 'Bea starts on the default: ' + JSON.stringify(beaRow));
-  expect(/Nothing to show yet/.test(await text(mail)), 'until Alex’s phone has sent it, Bea is told it is on its way: ' + (await text(mail)).slice(0, 200));
+  expect(beaRow.access?.join() === 'streak', 'Bea starts with the default: ' + JSON.stringify(beaRow));
+  await mail.waitForSelector('.sup-progress >> text=Day streak');
+  expect(!/Habits|Movement|Weight/.test(await mail.textContent('.sup-progress')), 'exactly the default, nothing more: ' + (await mail.textContent('.sup-progress')));
   await alex.goto(base + '#/today');
   await alex.goto(base + '#/supporters');
   await alex.waitForSelector('.sup-people >> text=Bea');
-  await alex.waitForTimeout(500);
-  expect(/Sees your default/.test(await alex.textContent('.sup-people >> nth=1')), 'Alex sees Bea on the default');
-  await mail.reload();
-  await mail.waitForSelector('.sup-progress >> text=Day streak');
+  expect(/Bea/.test(await alex.textContent('.sup-people >> nth=1')) && /Sees your streak and level/.test(await alex.textContent('.sup-people >> nth=1')), 'Alex sees Bea with what the default gave her: ' + (await alex.textContent('.sup-people >> nth=1')));
 
   // ---------- From the link, when no confirmation email is asked: connected the moment the account exists ----------
   db.confirmEmail = false;

@@ -10,6 +10,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join, resolve, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SHARE_BASE } from '../js/config.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const modules = new Map(); // abs path -> {id, code, path}
@@ -84,6 +85,14 @@ const headBits = `<title>Habit Lab</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="description" content="Evidence-based adaptive habit coach for weight loss: meal plans, workouts and habits that adjust to your weekly check-ins.">
 <meta name="theme-color" content="#1f7a5c">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Habit Lab">
+<meta property="og:title" content="Habit Lab — habits that last, with someone in your corner">
+<meta property="og:description" content="Meals, movement and a few small habits, built from the research on what works — and friends who can cheer you on and join your walks.">
+<meta property="og:image" content="${SHARE_BASE}icons/invite.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="${icon}">
 <style>${css}</style>`;
@@ -101,7 +110,7 @@ writeFileSync(join(root, 'www/index.html'), readFileSync(join(root, 'dist/habit-
 // Web extras: installable (manifest) and offline (service worker).
 writeFileSync(join(root, 'www/manifest.webmanifest'), readFileSync(join(root, 'manifest.webmanifest')));
 writeFileSync(join(root, 'www/sw.js'), readFileSync(join(root, 'sw.js')));
-for (const f of ['icon-192.png', 'icon-512.png', 'icon.svg']) writeFileSync(join(root, 'www/icons', f), readFileSync(join(root, 'icons', f)));
+for (const f of ['icon-192.png', 'icon-512.png', 'icon.svg', 'invite.jpg']) writeFileSync(join(root, 'www/icons', f), readFileSync(join(root, 'icons', f))); // invite.jpg: the picture in a shared link's preview
 // Security headers for the web build (Vercel). The Content-Security-Policy allows exactly this build's
 // inline script (by hash) and nothing else: no other scripts, no network, no plugins, no framing.
 // Not applied inside the Android app, where Capacitor injects its own bridge script.
@@ -124,6 +133,8 @@ const vercel = {
   $schema: 'https://openapi.vercel.sh/vercel.json',
   buildCommand: 'npm run build',
   outputDirectory: 'www',
+  // A shared link (/j/<id>) is answered by api/invite.js: the preview chat apps show, then on to the invitation.
+  rewrites: [{ source: '/j/:id', destination: '/api/invite?id=:id' }],
   headers: [
     {
       source: '/(.*)',

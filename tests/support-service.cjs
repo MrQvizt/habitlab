@@ -17,11 +17,12 @@ function standIn() {
   const data = {};
   let seq = 1;
   const owner = (b) => (cals[b.p_id]?.key === b.p_key ? cals[b.p_id] : null);
-  const sees = (c, s) => s.access ?? c.defaultAccess; // a supporter's own list, or the person's default
+  const sees = (c, s) => s.access ?? c.defaultAccess; // a supporter's own list (a copy of the default from when they joined)
+  const shown = (c, k) => c.defaultAccess.includes(k) || c.supporters.some((s) => sees(c, s).includes(k)); // someone may see it, now or on joining
   const prune = (c) => {
-    c.progress = Object.fromEntries(Object.entries(c.progress).filter(([k]) => c.supporters.some((s) => sees(c, s).includes(k))));
+    c.progress = Object.fromEntries(Object.entries(c.progress).filter(([k]) => shown(c, k)));
   };
-  const listOf = (c) => c.supporters.map((s) => ({ id: s.id, name: s.name, access: sees(c, s), own: s.access != null, at: s.at }));
+  const listOf = (c) => c.supporters.map((s) => ({ id: s.id, name: s.name, access: sees(c, s), own: sees(c, s).join() !== c.defaultAccess.join(), at: s.at }));
   const going = (c, ev) => c.signups.filter((s) => s.event === ev).length;
   const fns = {
     hl_publish(b) {
@@ -55,7 +56,7 @@ function standIn() {
       const s = owner(b)?.supporters.find((x) => x.id === b.p_supporter);
       if (!s) return fail('not allowed');
       if (!(b.p_access || []).every((a) => SECTIONS.includes(a))) return fail('bad access');
-      s.access = b.p_access == null ? null : [...new Set(b.p_access)].sort(); // null: back on the default
+      s.access = b.p_access == null ? [...owner(b).defaultAccess] : [...new Set(b.p_access)].sort(); // no list: the default as it is now
       prune(owner(b));
       return null;
     },
@@ -71,7 +72,7 @@ function standIn() {
     hl_publish_progress(b) {
       const c = owner(b);
       if (!c) return fail('not allowed');
-      c.progress = Object.fromEntries(Object.entries(b.p_progress).filter(([k, v]) => SECTIONS.includes(k) && v && typeof v === 'object' && c.supporters.some((s) => sees(c, s).includes(k))));
+      c.progress = Object.fromEntries(Object.entries(b.p_progress).filter(([k, v]) => SECTIONS.includes(k) && v && typeof v === 'object' && shown(c, k)));
       c.progressAt = new Date().toISOString();
       return null;
     },
@@ -81,7 +82,7 @@ function standIn() {
       if (!c) return fail('This link isn’t shared any more');
       const mine = c.supporters.find((s) => s.user === u);
       if (mine) mine.name = b.p_name;
-      else c.supporters.push({ id: seq++, user: u, name: b.p_name, access: null, at: new Date().toISOString() });
+      else c.supporters.push({ id: seq++, user: u, name: b.p_name, access: [...c.defaultAccess], at: new Date().toISOString() }); // starts with the default
       return { id: b.p_id, name: c.name };
     },
     hl_unfollow(b, u) {

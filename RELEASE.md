@@ -4,7 +4,7 @@ Habit Lab ships as two artefacts built from the same code:
 
 | Artefact | Built by | Delivered via |
 | --- | --- | --- |
-| **Web app** (`www/`: one HTML file + manifest + service worker) | `npm run build` | Vercel (preview per push; production from `main`) |
+| **Web app** (`www/`: one HTML file + manifest + service worker; `api/invite.js`: the page behind a shared link) | `npm run build` | Vercel (preview per push; production from `main`) |
 | **Android app** (`habit-lab.apk`, Capacitor) | `npm run android:apk` | GitHub Actions artefact; "latest" GitHub release from `main` |
 
 Everything you log lives on your own device. The exceptions are opt-in and stored in the Supabase project
@@ -16,7 +16,7 @@ Everything you log lives on your own device. The exceptions are opt-in and store
   summary of exactly those parts (`supabase/supporters.sql`).
 
 Database changes are migrations applied to that project (shared_calendars, cheers, account_data_sync,
-shared_event_length, supporters, supporter_defaults, supporter_rings, accounts_only). Each must leave the functions older app versions call unchanged, because
+shared_event_length, supporters, supporter_defaults, supporter_rings, accounts_only, supporter_default_start). Each must leave the functions older app versions call unchanged, because
 installed apps keep calling them: add functions rather than change their arguments. The one deliberate
 exception is `accounts_only`, which closes joining and cheering with just a first name (`hl_join`, `hl_cheer`);
 it is applied only after the app that asks for a supporter account is live.
@@ -25,7 +25,7 @@ it is applied only after the app that asks for a supporter account is live.
 
 ```bash
 npm ci
-npm test                                   # 108 unit tests (engines, store, fuzzing, performance budgets, CSP hash)
+npm test                                   # 115 unit tests (engines, store, fuzzing, performance budgets, CSP hash)
 npm install --no-save playwright@1.63.0 axe-core@4.10.2 && npx playwright install chromium
 npm run build && npm run test:browser      # 18 browser suites against the production build and headers
 cd android && ./gradlew testDebugUnitTest  # native alarm scheduling
@@ -127,9 +127,14 @@ battery management).
   cheers to 50 a day per calendar. The Supabase advisor flags the public functions and the no-policy tables —
   both intentional (see the SQL files).
 - **Supporters:** a supporter account is an email and a password; names are what people type, not verified.
-  Anyone holding a person's link can follow it, and then sees the open activities plus whatever the person
-  shows by default — so the default should hold only what they'd show anyone they send the link to, with
-  more given to one person by adjusting them. Removing a
+  Anyone holding a person's link can follow it, and then starts with the open activities plus the person's
+  default — so the default should hold only what they'd show anyone they send the link to, with more (or
+  less) chosen for one person afterwards. The default's parts are published ahead of anyone joining, so that
+  a newcomer sees them at once.
+- **Link previews:** a shared link (`/j/<id>`) is answered by a Vercel function (`api/invite.js`) that looks up
+  the first name behind the link and returns it in the page's preview tags. Whoever receives the link — and
+  the chat service that draws the preview — sees that first name, as the invitation page itself shows it.
+  The page carries no script and is served under the same Content-Security-Policy as the app. Removing a
   supporter doesn't stop them using the link itself; "Stop sharing" ends the link for everyone. Each person's
   summary is published by their own phone, so a supporter sees it as of the last time that app was open.
   The Android app tells the person about a new supporter within about 15 minutes; supporters themselves get no
