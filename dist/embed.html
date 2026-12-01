@@ -1765,6 +1765,34 @@ input[type=time].pm-night-time:focus { box-shadow: 0 0 0 3px rgba(255, 255, 255,
 .rit-own { width: 100%; font-size: var(--text-sm); }
 .rit-own.on { box-shadow: inset 0 0 0 2px var(--accent); }
 .rit-list { text-align: left; margin: 12px 0; padding-left: 18px; }
+/* Tonight: the habits you haven't ticked, and three questions to end the day */
+.rit-habit-list { list-style: none; margin: 0; padding: 0; }
+.rit-habit + .rit-habit { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; }
+.rit-habit-top strong { display: block; line-height: 1.3; }
+.rit-habit-top small { display: block; color: var(--ink-3); font-size: var(--text-sm); margin-top: 2px; }
+.rit-habit-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.rit-why { margin-top: 12px; }
+.rit-why .quick-chips { margin: 6px 0 8px; }
+.rit-why .quick-chips button[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.rit-tip { margin: 0; font-size: var(--text-sm); color: var(--ink-2); }
+.rit-allhabits { margin: 12px 0; }
+.rit-q { margin: 14px 0 0; }
+.rit-q textarea { min-height: 64px; }
+.rit-q:last-of-type { margin-bottom: 12px; }
+.rit-aim { display: block; font-style: normal; font-size: var(--text-xs); font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); margin-bottom: 2px; }
+/* Diary: your journey by day */
+.diary-day { padding: 16px; }
+.diary-day-head { display: flex; align-items: center; gap: 10px; }
+.diary-day-head h2 { margin: 0; font-size: var(--text-lg); flex: 1; min-width: 0; }
+.diary-face { font-size: 26px; line-height: 1; }
+.diary-qa { margin: 0; }
+.diary-qa dt { margin-top: 12px; font-size: var(--text-xs); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-3); }
+.diary-qa dd { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.diary-missed { margin: 12px 0 0; font-size: var(--text-sm); color: var(--ink-2); }
+.diary-entry { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
+.diary-entry p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.diary-entry-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--ink-3); font-size: var(--text-xs); font-weight: 700; margin-bottom: 2px; min-height: 32px; }
+.diary-write textarea { min-height: 150px; }
 .rit-list li { margin-bottom: 6px; }
 .rit-today { padding: 14px 14px 8px; background: linear-gradient(135deg, color-mix(in srgb, #5e5ce6 10%, var(--surface)), var(--surface)); }
 .rit-today .over { font-size: var(--text-xs); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 4px; }
@@ -2576,7 +2604,135 @@ function planDay(profile, { meals = [], habits = [], weigh = false }) {
 
 Object.assign(__m, { validHabitTime, habitTime, cueTime, PARTS, partOf, planDay });
 },
-/* js/data/foods.js */ 6: function (__m, __req) {
+/* js/engine/diary.js */ 6: function (__m, __req) {
+// The evening reflection and your diary. Pure — the views draw it, the store saves it.
+//
+// Three questions close the day. Each takes a sentence, each is optional, and each is there for a reason
+// (the sources are on the Learn card "Three questions in the evening"):
+// - "What went well today?" — the "three good things" exercise: people who wrote down what went well each
+//   evening were happier and less low for months afterwards.
+// - "What did you do today that you're proud of?" — noticing what you managed builds the belief that you
+//   can do it again (self-efficacy), which goes with sticking to a change.
+// - "What are you looking forward to tomorrow?" — picturing a good near future lifts optimism and mood;
+//   hope is having something ahead and a way to get there.
+// These come from psychology trials, with modest effects. They are not a treatment for low mood.
+//
+// A habit you didn't tick is asked about too: did it happen, and if not, what got in the way — so that
+// tomorrow's plan can answer it. Never as a reproach: one missed day doesn't undo a habit.
+
+const REFLECT_QUESTIONS = [
+  { key: 'good', aim: 'Happiness', q: 'What went well today?', hint: 'One thing, however small — and what made it happen.', placeholder: 'e.g. A walk in the sun after lunch — I’d put my shoes by the door' },
+  { key: 'proud', aim: 'Keeping going', q: 'What did you do today that you’re proud of?', hint: 'Showing up counts. So does starting again.', placeholder: 'e.g. I logged dinner even though it wasn’t the plan' },
+  { key: 'hope', aim: 'Hope', q: 'What are you looking forward to tomorrow?', hint: 'Something to walk towards, big or small.', placeholder: 'e.g. Coffee with Sam, and trying the new soup' },
+];
+const REFLECT_KEYS = REFLECT_QUESTIONS.map((x) => x.key);
+const ANSWER_MAX = 240;
+
+// Why a habit didn't happen today. 'skip': you said "not today" and left it at that.
+const MISS_REASONS = {
+  forgot: 'I forgot',
+  time: 'No time',
+  tired: 'Too tired',
+  mood: 'Didn’t feel like it',
+  event: 'Something came up',
+};
+const MISS_KEYS = ['skip', ...Object.keys(MISS_REASONS)];
+
+/**
+ * What to say back when a habit was missed: one kind, practical sentence for tomorrow.
+ * @param reason one of MISS_KEYS
+ * @param habit {title, tiny} from the habit library
+ * @param timed the habit already has a time of day of its own (so a reminder can reach you)
+ */
+function missTip(reason, habit = {}, timed = false) {
+  const tiny = habit.tiny ? `“${habit.tiny}”` : 'the small version';
+  switch (reason) {
+    case 'forgot':
+      return timed ? 'It happens. Tying it to something you already do every day makes it harder to forget — your plan (“After I …”) is the place for that.' : 'It happens. Give it a time of day and you’ll get a reminder then.';
+    case 'time':
+      return `Busy days are when the small version earns its keep: ${tiny} still counts tomorrow.`;
+    case 'tired':
+      return `On a low-energy day the small version is enough: ${tiny}.`;
+    case 'mood':
+      return `That’s normal — motivation comes and goes. ${tiny[0].toUpperCase()}${tiny.slice(1)} keeps the habit alive on days like this.`;
+    case 'event':
+      return 'Days like that happen. One missed day doesn’t undo a habit — pick it up tomorrow.';
+    default:
+      return 'No problem. One missed day doesn’t matter — just don’t miss twice.';
+  }
+}
+
+const text = (v, max) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : '');
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** One day's reflection, cleaned: {rate?, note?, good?, proud?, hope?, missed?} — or null when it holds nothing. */
+function cleanReflect(v, habitIds = null) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const out = {};
+  const rate = Math.round(Number(v.rate)); // 1–5; anything higher is a 5, anything lower is "not rated"
+  if (Number.isFinite(rate) && rate >= 1) out.rate = Math.min(5, rate);
+  if (text(v.note, 80)) out.note = text(v.note, 80);
+  for (const k of REFLECT_KEYS) if (text(v[k], ANSWER_MAX)) out[k] = text(v[k], ANSWER_MAX);
+  const missed = Object.fromEntries(Object.entries(v.missed && typeof v.missed === 'object' && !Array.isArray(v.missed) ? v.missed : {})
+    .filter(([id, why]) => /^[a-z0-9_]{1,40}$/.test(id) && (!habitIds || habitIds.includes(id)) && MISS_KEYS.includes(why)).slice(0, 10));
+  if (Object.keys(missed).length) out.missed = missed;
+  return Object.keys(out).length ? out : null;
+}
+
+const DIARY_MAX_CHARS = 2000;
+const DIARY_MAX_ENTRIES = 600;
+
+/** Your diary entries, cleaned and in order (oldest first): [{id, date, time?, text}]. */
+function cleanDiary(list) {
+  const seen = new Set();
+  return (Array.isArray(list) ? list : [])
+    .filter((e) => e && typeof e === 'object' && ISO.test(e.date) && text(e.text, DIARY_MAX_CHARS))
+    .map((e, i) => {
+      let id = typeof e.id === 'string' && /^[a-z0-9_]{1,24}$/i.test(e.id) ? e.id : `d${i}`;
+      while (seen.has(id)) id += 'x';
+      seen.add(id);
+      return { id, date: e.date, ...(HHMM.test(e.time || '') ? { time: e.time } : {}), text: text(e.text, DIARY_MAX_CHARS) };
+    })
+    .sort((a, b) => (a.date === b.date ? (a.time || '').localeCompare(b.time || '') : a.date < b.date ? -1 : 1))
+    .slice(-DIARY_MAX_ENTRIES);
+}
+
+/**
+ * Your journey by day, newest first: what you wrote in the diary and what you answered in the evening.
+ * A habit shows as missed only while it is still unticked on that day.
+ * @returns [{date, rate, note, answers: [{key, q, text}], missed: [{id, reason}], entries: [{id, time, text}]}]
+ */
+function diaryDays(state) {
+  const days = new Map();
+  const day = (date) => {
+    if (!days.has(date)) days.set(date, { date, rate: 0, note: '', answers: [], missed: [], entries: [] });
+    return days.get(date);
+  };
+  for (const [date, r] of Object.entries(state.reflect || {})) {
+    if (!ISO.test(date) || !r) continue;
+    const answers = REFLECT_QUESTIONS.filter((x) => r[x.key]).map((x) => ({ key: x.key, q: x.q, text: r[x.key] }));
+    const done = state.habits?.log?.[date] || {};
+    const missed = Object.entries(r.missed || {}).filter(([id]) => !done[id]).map(([id, reason]) => ({ id, reason }));
+    if (!r.rate && !r.note && !answers.length && !missed.length) continue;
+    Object.assign(day(date), { rate: r.rate || 0, note: r.note || '', answers, missed });
+  }
+  for (const e of state.diary || []) if (e && ISO.test(e.date) && e.text) day(e.date).entries.push({ id: e.id, time: e.time || '', text: e.text });
+  return [...days.values()].sort((a, b) => (a.date < b.date ? 1 : -1));
+}
+
+/** One day as plain text, for sharing: the date, your answers and what you wrote. (Missed habits stay private.) */
+function dayText(d, dateLabel) {
+  const parts = [dateLabel];
+  for (const a of d.answers) parts.push(`${a.q}\n${a.text}`);
+  if (d.note) parts.push(d.note);
+  for (const e of d.entries) parts.push(e.text);
+  return parts.join('\n\n');
+}
+
+Object.assign(__m, { REFLECT_QUESTIONS, REFLECT_KEYS, ANSWER_MAX, MISS_REASONS, MISS_KEYS, missTip, cleanReflect, DIARY_MAX_CHARS, DIARY_MAX_ENTRIES, cleanDiary, diaryDays, dayText });
+},
+/* js/data/foods.js */ 7: function (__m, __req) {
 // Ingredient nutrition per 100 g (approximate USDA FoodData Central values, rounded).
 // [name, kcal, protein, carbs, fat, fiber, aisle, tags]
 // tags: animal-source flags (meat, fish, shellfish, dairy, egg, honey) and allergens (gluten, nuts, soy, sesame).
@@ -2718,7 +2874,7 @@ const ALLERGENS = {
 
 Object.assign(__m, { FOODS, DIETS, ALLERGENS });
 },
-/* js/data/recipes.js */ 7: function (__m, __req) {
+/* js/data/recipes.js */ 8: function (__m, __req) {
 // Recipe library. Quantities are grams per single serving; nutrition is computed from FOODS.
 // slot: breakfast | lunch | dinner | snack. minutes: active + passive time. cost: 1 cheap … 3 pricier.
 // batch: cooks well in bulk / keeps 3–4 days. nocook: no stove or oven needed.
@@ -3072,7 +3228,7 @@ const RECIPES = [
 
 Object.assign(__m, { RECIPES });
 },
-/* js/data/styles.js */ 8: function (__m, __req) {
+/* js/data/styles.js */ 9: function (__m, __req) {
 // Eating styles. Studies comparing diets for weight loss (low carb vs low fat, Mediterranean, high
 // protein, time-restricted eating…) find similar results when calories are the same — the best one is
 // the one you can keep up. So the plan offers them all: pick the way of eating you enjoy, and the
@@ -3129,13 +3285,13 @@ const FASTS = { 0: 'Off', 12: '12:12', 14: '14:10', 16: '16:8' };
 
 Object.assign(__m, { STYLES, styleOf, shares, styleBonus, slotSplit, FASTS });
 },
-/* js/engine/meals.js */ 9: function (__m, __req) {
+/* js/engine/meals.js */ 10: function (__m, __req) {
 // Meal planner: builds a 7-day plan that hits the calorie target, front-loads protein and fibre,
 // respects diet, allergies, dislikes and time limits, and repeats meals on purpose (fewer decisions).
-const { FOODS, DIETS } = __req(6);
-const { RECIPES } = __req(7);
+const { FOODS, DIETS } = __req(7);
+const { RECIPES } = __req(8);
 const { rng, round, clamp } = __req(0);
-const { styleOf, styleBonus, shares, slotSplit } = __req(8);
+const { styleOf, styleBonus, shares, slotSplit } = __req(9);
 
 const SLOT_SPLIT = {
   3: { breakfast: 0.27, lunch: 0.33, dinner: 0.4 },
@@ -3459,7 +3615,7 @@ function ingredientText(fid, grams, units = 'metric') {
 
 Object.assign(__m, { SLOT_SPLIT, SLOT_LABEL, MIN_SCALE, MAX_SCALE, fibreCeiling, recipeNutrition, scaledNutrition, allowed, candidates, planDay, byId, dayTotals, planWeek, swapMeal, swapTo, swapOptions, shoppingList, formatQty, ingredientText });
 },
-/* js/data/exercises.js */ 10: function (__m, __req) {
+/* js/data/exercises.js */ 11: function (__m, __req) {
 // Exercise library organised as progression chains (easiest first).
 // equip: none | bands | dumbbells | gym. avoid: joint issues for which the move is not offered.
 // type 'reps' uses reps; 'time' uses seconds per set.
@@ -3564,10 +3720,10 @@ const COOLDOWN = [
 
 Object.assign(__m, { CHAINS, CARDIO, WARMUP, COOLDOWN });
 },
-/* js/engine/workouts.js */ 11: function (__m, __req) {
+/* js/engine/workouts.js */ 12: function (__m, __req) {
 // Workout programming: chooses the right rung of each progression chain for the person's
 // equipment and joints, builds a weekly schedule, and progresses or regresses from feedback.
-const { CHAINS, CARDIO } = __req(10);
+const { CHAINS, CARDIO } = __req(11);
 const { clamp, round } = __req(0);
 
 const REP_RANGE = { min: 8, max: 15 };
@@ -3836,7 +3992,7 @@ function applyMoves(schedule, moves = []) {
 
 Object.assign(__m, { REP_RANGE, TIME_RANGE, availableSteps, initialProgress, stepOf, progressChain, cardioTarget, INTENSITY, creditedMinutes, weekSchedule, sessionExercises, itemKey, applyMoves });
 },
-/* js/engine/safety.js */ 12: function (__m, __req) {
+/* js/engine/safety.js */ 13: function (__m, __req) {
 // Safety screen. This app is general education and self-management support, not medical care.
 // Some situations need a clinician to set targets; the app then switches to "habits only" mode.
 const { bmi } = __req(1);
@@ -3869,7 +4025,7 @@ const STOP_SIGNS = [
 
 Object.assign(__m, { screen, STOP_SIGNS });
 },
-/* js/data/habits.js */ 13: function (__m, __req) {
+/* js/data/habits.js */ 14: function (__m, __req) {
 // Habit library. Each habit is small, specific and has a suggested cue (implementation intention:
 // "After I [cue], I will [behaviour]"). `tiny` is the version to fall back on during a hard day.
 // `ev` points to an evidence card id in learn.js.
@@ -3943,10 +4099,10 @@ const HABIT_STEPS = {
 
 Object.assign(__m, { HABIT_CATEGORIES, HABITS, AUTOMATICITY_ITEMS, HABIT_STEPS });
 },
-/* js/engine/habits.js */ 14: function (__m, __req) {
+/* js/engine/habits.js */ 15: function (__m, __req) {
 // Habit tracking: completion, forgiving streaks ("never miss twice"), and readiness to add a new habit.
 const { addDays, isoDate } = __req(0);
-const { HABITS, HABIT_STEPS } = __req(13);
+const { HABITS, HABIT_STEPS } = __req(14);
 
 const MAX_ACTIVE = 3;
 
@@ -4058,7 +4214,7 @@ function suggestNext(activeIds, profile) {
 
 Object.assign(__m, { MAX_ACTIVE, habitLevels, levelIndex, levelValue, OWN_WHY, setOwnHabits, ownHabits, newOwnId, habitById, streak, completionRate, isEstablished, suggestNext });
 },
-/* js/data/hobbies.js */ 15: function (__m, __req) {
+/* js/data/hobbies.js */ 16: function (__m, __req) {
 // Hobby catalogue for "activities you already do": 830+ activities.
 // The first ~330 have friendly names; after them comes every other activity in the Compendium at
 // 2.0+ METs, named as the Compendium describes it. Left out on purpose: paid jobs (the Occupation
@@ -4988,7 +5144,7 @@ function hobbyByName(name) {
 
 Object.assign(__m, { HOBBY_CATEGORIES, HOBBIES, hobbySearchText, matchesWords, searchHobbies, intensityFromMet, hobbyByName });
 },
-/* js/data/usda.js */ 16: function (__m, __req) {
+/* js/data/usda.js */ 17: function (__m, __req) {
 // Generated by tools/usda-import.py — do not edit by hand.
 // Source: USDA National Nutrient Database for Standard Reference, Release 28 (public domain).
 // [name, kcal, protein g, carbs g, fat g, fibre g] per 100 g, USDA food group, household portions [label, grams].
@@ -4996,8 +5152,8 @@ const USDA = [["Abalone, mixed species, cooked, fried",189,20,11,6.8,0.0,"1500",
 
 Object.assign(__m, { USDA });
 },
-/* js/data/fooddb.js */ 17: function (__m, __req) {
-const { USDA } = __req(16);
+/* js/data/fooddb.js */ 18: function (__m, __req) {
+const { USDA } = __req(17);
 // Common foods and dishes per typical portion, for logging what you ate off the plan.
 // Values are approximate, rounded averages from food composition tables (USDA FoodData Central,
 // UK McCance & Widdowson, Swedish Livsmedelsverket) for a standard portion; real portions vary.
@@ -5601,17 +5757,17 @@ const NAME_INDEX = new Map([...FOOD_DB, ...SIDES].map((x) => [x.name.toLowerCase
 
 Object.assign(__m, { FOOD_CATS, FOOD_DB, SIDES, FIBRE_IDS, SHOWN_SIDES, USDA_FOODS, setOwnFoods, ownFoods, newFoodId, foodById, foodOf, FOOD_COUNT, searchFoods, gramsOf, nutritionOf, amountLabel, totalOf, describe, fibreFromLabel });
 },
-/* js/engine/body.js */ 18: function (__m, __req) {
+/* js/engine/body.js */ 19: function (__m, __req) {
 // Body Wrap: what a week of food, movement and habits did for your body, organ by organ.
 // Each "organ" has a ring (like activity rings) filled by logged behaviours, and a one-line research
 // fact with its source (keys of the source list in data/learn.js). Claims stay at the level of the
 // evidence: "linked to", "lowers risk", never promises about one person.
 const { addDays, daysBetween, weekStart, planDayFor } = __req(0);
-const { creditedMinutes } = __req(11);
-const { byId, scaledNutrition } = __req(9);
+const { creditedMinutes } = __req(12);
+const { byId, scaledNutrition } = __req(10);
 const { trendSeries } = __req(2);
-const { hobbyByName } = __req(15);
-const { fibreFromLabel } = __req(17);
+const { hobbyByName } = __req(16);
+const { fibreFromLabel } = __req(18);
 
 const NUM = new Intl.NumberFormat(); // one formatter: toLocaleString() builds a new one per call
 const KNEE_FACTOR = 4; // each kg lost ≈ 4 kg less load on the knee per step (Messier 2005)
@@ -5900,7 +6056,7 @@ function bodyCollection(state, today, { habitsOnly = false, weighing = !habitsOn
 
 Object.assign(__m, { KNEE_FACTOR, FIBRE_TARGET, ORGANS, organById, weekBody, lastWeekStart, ORGAN_GUIDE, LEVEL_TITLES, bodyLevelStart, bodyLevelOf, bodyLevelTitle, weekPoints, bodyCollection });
 },
-/* js/engine/game.js */ 19: function (__m, __req) {
+/* js/engine/game.js */ 20: function (__m, __req) {
 // Rewards: XP, levels, daily quests, a "showing up" streak and badges.
 //
 // Design rules (see Learn → "Why the app gives you points"):
@@ -5912,9 +6068,9 @@ Object.assign(__m, { KNEE_FACTOR, FIBRE_TARGET, ORGANS, organById, weekBody, las
 // - A small, unpredictable "lucky bonus" (variable reward) makes ticking things off more fun.
 //   It is deterministic per item, so it can't be re-rolled.
 const { addDays, daysBetween, weekStart, hashString, planDayFor } = __req(0);
-const { creditedMinutes } = __req(11);
-const { habitLevels, levelIndex } = __req(14);
-const { bodyCollection } = __req(18);
+const { creditedMinutes } = __req(12);
+const { habitLevels, levelIndex } = __req(15);
+const { bodyCollection } = __req(19);
 const { weighsOn, weighsDaily, weighKey } = __req(3);
 
 const XP = {
@@ -6211,7 +6367,7 @@ function summary(state, today, { habitsOnly = false, weighing = !habitsOnly, hab
 
 Object.assign(__m, { XP, levelStart, levelFromXp, LEVEL_TITLES, levelTitle, dayAwards, quests, showUpStreak, BADGES, clearDayCache, summary });
 },
-/* js/engine/prep.js */ 20: function (__m, __req) {
+/* js/engine/prep.js */ 21: function (__m, __req) {
 // Plan tomorrow, the parts that belong to one day: the meal times for that day only, how you'll
 // eat each meal (at home, meal-prepped, from a lunchbox, eating out), what you want to be mindful of
 // when you eat out, and the small "get ready tonight" reminders that follow from those choices.
@@ -6417,7 +6573,7 @@ function planStreak(planned, today) {
 
 Object.assign(__m, { HOW, howChoices, howLabel, MINDFUL_IDEAS, dayPlan, howOf, planDate, mealTimesOn, timeChanged, mealNote, prepTasks, planStreak });
 },
-/* js/data/melodies.js */ 21: function (__m, __req) {
+/* js/data/melodies.js */ 22: function (__m, __req) {
 // Alarm sounds. Each melody is data: the same spec is played by the in-app preview (Web Audio) and by
 // the native alarm (AlarmService.java synthesises it on the alarm stream), so what you hear when you
 // choose is exactly what wakes you.
@@ -6562,7 +6718,7 @@ function previewMelody(id, { passes = 2 } = {}) {
 
 Object.assign(__m, { MELODIES, DEFAULT_SOUND, melodiesFor, soundLabel, nativeSound, stopPreview, previewMelody });
 },
-/* js/engine/alarms.js */ 22: function (__m, __req) {
+/* js/engine/alarms.js */ 23: function (__m, __req) {
 // Alarm clock settings → the specs the native alarm scheduler uses (js/alarm-native.js).
 // You can have several wake-up alarms, each with its own days, like a clock app; nothing else rings
 // before the first one of the day (see "Quiet until you're up" below).
@@ -6574,10 +6730,10 @@ Object.assign(__m, { MELODIES, DEFAULT_SOUND, melodiesFor, soundLabel, nativeSou
 //   compared with a printed book (Chang 2015).
 // - Meals at regular times from your day schedule.
 const { daySchedule, mealTimes, toHHMM, toMin } = __req(4);
-const { slotSplit } = __req(8);
+const { slotSplit } = __req(9);
 const { planDayFor, isoDate, addDays, weekdayOf } = __req(0);
-const { DEFAULT_SOUND, nativeSound } = __req(21);
-const { mealTimesOn, mealNote } = __req(20);
+const { DEFAULT_SOUND, nativeSound } = __req(22);
+const { mealTimesOn, mealNote } = __req(21);
 
 const DEFAULT_ALARMS = {
   // list: your wake-up alarms, as in a clock app — [{id, time, days, on, date?, skip?}]. No days = rings once (on `date`).
@@ -6911,7 +7067,7 @@ function fmtTime(min) {
 
 Object.assign(__m, { DEFAULT_ALARMS, MAX_WAKE_ALARMS, FREE_CHOICES, STYLES, slotName, mealAlarmText, mealLogRoute, onceDate, nextDate, alarmsOf, ringsOn, wakeAlarmOn, wakeDraft, wakePlanOn, wakeListFor, alarmTimes, nextWake, mealSlots, planMealTimes, quietOn, isHeld, mealChimesOn, loggedMealRoutes, morningOn, alarmSpecs, fmtTime });
 },
-/* js/engine/reminders.js */ 23: function (__m, __req) {
+/* js/engine/reminders.js */ 24: function (__m, __req) {
 // Reminder schedule: turns the plan and today's progress into specific, friendly notifications
 // for the next few days. Pure — the platform layer (js/notify.js) delivers them.
 //
@@ -6919,15 +7075,15 @@ Object.assign(__m, { DEFAULT_ALARMS, MAX_WAKE_ALARMS, FREE_CHOICES, STYLES, slot
 // anything already done; never shame; quiet by default at night; a few encouraging messages,
 // rotating so they don't go stale.
 const { addDays, parseDate, hashString, isoDate, planDayFor, weekdayOf, getWeekStart } = __req(0);
-const { quests } = __req(19);
-const { byId } = __req(9);
+const { quests } = __req(20);
+const { byId } = __req(10);
 const { daySchedule } = __req(4);
-const { mealTimesOn, howOf } = __req(20);
-const { weekBody } = __req(18);
-const { quietOn, isHeld, mealChimesOn } = __req(22);
+const { mealTimesOn, howOf } = __req(21);
+const { weekBody } = __req(19);
+const { quietOn, isHeld, mealChimesOn } = __req(23);
 const { weighsOn, weighsDaily } = __req(3);
 const { habitTime } = __req(5);
-const { habitById } = __req(14);
+const { habitById } = __req(15);
 
 const DEFAULT_REMINDERS = {
   enabled: false,
@@ -7149,26 +7305,27 @@ function buildReminders(state, now, ctx = {}) {
 
 Object.assign(__m, { DEFAULT_REMINDERS, ENCOURAGEMENTS, reminderId, habitReminderId, habitRoute, doneReminderIds, buildReminders });
 },
-/* js/store.js */ 24: function (__m, __req) {
+/* js/store.js */ 25: function (__m, __req) {
 // App state: one JSON object in localStorage. Everything stays on this device.
 const { isoDate, weekStart, daysBetween, hashString, weekdayOf, dateInWeek, planDayFor, setWeekStart } = __req(0);
 const { dailyTargets, estimateTdee } = __req(1);
 const { latestTrend } = __req(2);
 const { WEIGH_FREQS, weighsOn, weighsDaily } = __req(3);
 const { validHabitTime } = __req(5);
-const { planWeek } = __req(9);
-const { initialProgress, weekSchedule, applyMoves } = __req(11);
-const { screen } = __req(12);
-const { summary: gameSummaryRaw } = __req(19);
-const { DEFAULT_REMINDERS } = __req(23);
+const { cleanReflect, cleanDiary } = __req(6);
+const { planWeek } = __req(10);
+const { initialProgress, weekSchedule, applyMoves } = __req(12);
+const { screen } = __req(13);
+const { summary: gameSummaryRaw } = __req(20);
+const { DEFAULT_REMINDERS } = __req(24);
 const { daySchedule, toHHMM } = __req(4);
-const { MAX_WAKE_ALARMS } = __req(22);
-const { HABITS, HABIT_CATEGORIES } = __req(13);
-const { setOwnHabits } = __req(14);
-const { setOwnFoods } = __req(17);
-const { RECIPES } = __req(7);
-const { FOODS, DIETS, ALLERGENS } = __req(6);
-const { CARDIO, CHAINS } = __req(10);
+const { MAX_WAKE_ALARMS } = __req(23);
+const { HABITS, HABIT_CATEGORIES } = __req(14);
+const { setOwnHabits } = __req(15);
+const { setOwnFoods } = __req(18);
+const { RECIPES } = __req(8);
+const { FOODS, DIETS, ALLERGENS } = __req(7);
+const { CARDIO, CHAINS } = __req(11);
 const { ACTIVITY_LEVELS, PACES } = __req(1);
 
 const KEY = 'habitlab.v1';
@@ -7194,6 +7351,8 @@ function emptyState() {
     wakes: {},
     dayPlans: {}, // what you planned the evening before, per day: how you'll eat each meal, prep reminders (js/engine/prep.js)
     planned: {}, // evenings you planned the next day: { evening: day planned }
+    reflect: {}, // how each day went and what you answered in the evening: { date: {rate, good, proud, hope, missed} }
+    diary: [], // your diary, in your own words: [{id, date, time?, text}]
     alarms: {},
     affirm: { values: [], own: [], why: '', sets: null, custom: [], favs: [] },
     kcalAdjust: 0,
@@ -7459,7 +7618,8 @@ function sanitize(s) {
   if (sh && typeof sh === 'object' && /^[0-9a-f-]{36}$/i.test(sh.id || '') && /^[0-9a-f]{32,64}$/.test(sh.key || '')) s.share = { id: sh.id, key: sh.key, name: String(sh.name || '').slice(0, 40), ...(num(sh.seen, 1, 1e15, 0) ? { seen: num(sh.seen, 1, 1e15, 0) } : {}), ...(typeof sh.inboxSeen === 'string' && !Number.isNaN(Date.parse(sh.inboxSeen)) ? { inboxSeen: sh.inboxSeen } : {}) };
   else delete s.share;
   // Plan tomorrow: how each day went, and the if-then plans made for the next one.
-  s.reflect = dateMap(s.reflect, (v) => (num(v?.rate, 1, 5, null) ? { rate: Math.round(num(v.rate, 1, 5, 3)), ...(typeof v.note === 'string' && v.note.trim() ? { note: v.note.trim().slice(0, 80) } : {}) } : null));
+  s.reflect = dateMap(s.reflect, (v) => cleanReflect(v)); // also the three evening questions and habits you said you missed (js/engine/diary.js)
+  s.diary = cleanDiary(s.diary); // your diary: [{id, date, time?, text}]
   const SITS = ['out', 'late', 'social', 'travel', 'stress', 'tired', 'none'];
   s.ritual = dateMap(s.ritual, (v) => {
     if (!v || typeof v !== 'object') return null;
@@ -7749,7 +7909,7 @@ function game(state, date = today()) {
 
 Object.assign(__m, { VERSION, emptyState, load, save, nativeRestoreCandidate, clearAll, migrate, sanitize, today, trendWeight, safety, habitsOnly, weighing, weighDue, habitTracking, habitHidden, visibleHabits, calcWeight, targets, setWake, weekKey, weeksSinceStart, ensurePlan, ensureProgress, schedule, dayItems, exportJson, MAX_IMPORT_BYTES, importJson, game, estimateTdee });
 },
-/* js/ui/dom.js */ 25: function (__m, __req) {
+/* js/ui/dom.js */ 26: function (__m, __req) {
 // Rendering helpers. Views return HTML strings; every user-provided value goes through esc().
 const { kgToLb, cmToIn, lbToKg, inToCm, round } = __req(0);
 
@@ -7845,6 +8005,7 @@ function icon(name, cls = '') {
     moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
     plan: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M7.5 14h3M7.5 17.5h6"/>',
     trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+    pen: '<path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/>',
   };
   return `<svg class="icon ${cls}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${paths[name] || ''}</svg>`;
 }
@@ -7884,13 +8045,13 @@ function formData(form) {
 
 Object.assign(__m, { esc, html, units, fmtWeight, fmtKg, weightNum, toKg, fmtDelta, fmtHeight, heightFromFtIn, fmtNum, fmtDate, icon, chips, progressBar, formData });
 },
-/* js/views/shared.js */ 26: function (__m, __req) {
+/* js/views/shared.js */ 27: function (__m, __req) {
 // Pieces shared by several views.
-const { esc, icon } = __req(25);
-const { byId, scaledNutrition, SLOT_LABEL, ingredientText } = __req(9);
-const store = __req(24);
-const { mealTimesOn } = __req(20);
-const { fibreFromLabel } = __req(17);
+const { esc, icon } = __req(26);
+const { byId, scaledNutrition, SLOT_LABEL, ingredientText } = __req(10);
+const store = __req(25);
+const { mealTimesOn } = __req(21);
+const { fibreFromLabel } = __req(18);
 const { daysBetween, weekdayOf, planDayFor } = __req(0);
 
 function dayIndex(date) {
@@ -8013,12 +8174,12 @@ function markChosen(meals, previous, slot) {
 
 Object.assign(__m, { dayIndex, mealsFor, eatenSoFar, dayComplete, computeIntake, proteinEaten, fibreEaten, recipeDetails, slotLabel, safetyNotices, checkinDue, setMealStatus, markChosen });
 },
-/* js/demo.js */ 27: function (__m, __req) {
+/* js/demo.js */ 28: function (__m, __req) {
 // Demo profile with ~10 weeks of realistic history, so the app can be explored before real use.
-const { emptyState, ensurePlan, ensureProgress } = __req(24);
+const { emptyState, ensurePlan, ensureProgress } = __req(25);
 const { addDays, isoDate, round, rng, weekStart } = __req(0);
-const { HABITS } = __req(13);
-const { computeIntake } = __req(26);
+const { HABITS } = __req(14);
+const { computeIntake } = __req(27);
 
 function demoState() {
   const today = isoDate();
@@ -8076,9 +8237,9 @@ function demoState() {
 
 Object.assign(__m, { demoState });
 },
-/* js/views/day.js */ 28: function (__m, __req) {
+/* js/views/day.js */ 29: function (__m, __req) {
 // "Your day": wake, bed and eating-window inputs, shared by onboarding and Settings.
-const { esc, icon } = __req(25);
+const { esc, icon } = __req(26);
 const { daySchedule, scheduleAdvice, toHHMM, mealTimes } = __req(4);
 
 function dayFields(profile) {
@@ -8121,7 +8282,7 @@ function readDay(data) {
 
 Object.assign(__m, { dayFields, daySummary, readDay });
 },
-/* js/engine/journey.js */ 29: function (__m, __req) {
+/* js/engine/journey.js */ 30: function (__m, __req) {
 // The long journey: a suggested healthy goal, a realistic timeline (even when it's years), and
 // stops along the way, so the whole thing breaks into steps you can see yourself reaching.
 //   - Goal: the top of the healthy BMI range (WHO: 18.5–24.9), the nearest healthy weight.
@@ -8269,12 +8430,12 @@ function recentTimeStop(j, today, days = 6) {
 
 Object.assign(__m, { HEALTHY_BMI, SLACK, healthyRange, suggestedGoalKg, fmtDuration, timeline, journey, nextStops, recentTimeStop });
 },
-/* js/views/journey.js */ 30: function (__m, __req) {
+/* js/views/journey.js */ 31: function (__m, __req) {
 // Journey: the suggested healthy goal, a realistic timeline and the stops along the way.
-const { html, esc, icon, fmtKg, fmtDate } = __req(25);
-const store = __req(24);
+const { html, esc, icon, fmtKg, fmtDate } = __req(26);
+const store = __req(25);
 const { PACES } = __req(1);
-const { journey, healthyRange, timeline, fmtDuration } = __req(29);
+const { journey, healthyRange, timeline, fmtDuration } = __req(30);
 const { daysBetween } = __req(0);
 
 const monthYear = (iso) => fmtDate(iso, { month: 'short', year: 'numeric' });
@@ -8372,21 +8533,21 @@ function paceCompare(state, j) {
 
 Object.assign(__m, { whenLabel, stopRow, goalCard });
 },
-/* js/views/onboarding.js */ 31: function (__m, __req) {
+/* js/views/onboarding.js */ 32: function (__m, __req) {
 // Onboarding wizard: about you → health check → food → movement → habits → your plan.
-const { html, esc, chips, icon, toKg, weightNum, heightFromFtIn, fmtWeight, fmtKg } = __req(25);
+const { html, esc, chips, icon, toKg, weightNum, heightFromFtIn, fmtWeight, fmtKg } = __req(26);
 const { ACTIVITY_LEVELS, PACES, dailyTargets, weightAtBmi } = __req(1);
-const { DIETS, ALLERGENS, FOODS } = __req(6);
-const { CARDIO } = __req(10);
-const { HABITS } = __req(13);
-const { suggestNext } = __req(14);
-const { screen } = __req(12);
-const { emptyState, importJson } = __req(24);
+const { DIETS, ALLERGENS, FOODS } = __req(7);
+const { CARDIO } = __req(11);
+const { HABITS } = __req(14);
+const { suggestNext } = __req(15);
+const { screen } = __req(13);
+const { emptyState, importJson } = __req(25);
 const { isoDate, round, cmToIn, dayChoices } = __req(0);
-const { demoState } = __req(27);
-const { dayFields, daySummary, readDay } = __req(28);
-const { journey, suggestedGoalKg, healthyRange, timeline } = __req(29);
-const { stopRow } = __req(30);
+const { demoState } = __req(28);
+const { dayFields, daySummary, readDay } = __req(29);
+const { journey, suggestedGoalKg, healthyRange, timeline } = __req(30);
+const { stopRow } = __req(31);
 
 let draft = { step: 0, units: 'metric' };
 
@@ -8784,9 +8945,9 @@ __m.default = {
 
 Object.assign(__m, { goalHint });
 },
-/* js/viewdate.js */ 32: function (__m, __req) {
+/* js/viewdate.js */ 33: function (__m, __req) {
 // The day you're logging on Today. Normally today; step back up to 7 days to fill in what you forgot.
-const store = __req(24);
+const store = __req(25);
 const { addDays } = __req(0);
 
 const MAX_BACK = 7;
@@ -8813,7 +8974,7 @@ function isPast() {
 
 Object.assign(__m, { MAX_BACK, validLogDate, setViewDate, logDate, isPast });
 },
-/* js/ui/sheet.js */ 33: function (__m, __req) {
+/* js/ui/sheet.js */ 34: function (__m, __req) {
 // Bottom sheet (dialog on wide screens): swipe-down / scrim / Escape to close, focus trapped,
 // focus returned to the opener. Content is HTML; buttons inside use the normal data-action routing.
 let current = null;
@@ -8930,16 +9091,16 @@ function updateSheet(html) {
 
 Object.assign(__m, { openSheet, closeSheet, updateSheet });
 },
-/* js/views/planmove.js */ 34: function (__m, __req) {
+/* js/views/planmove.js */ 35: function (__m, __req) {
 // Re-planning the week (move a session to another day) and logging a regular activity with
 // how long it really took and how hard it felt.
-const { esc, icon } = __req(25);
-const store = __req(24);
-const { logDate } = __req(32);
-const { INTENSITY, itemKey } = __req(11);
-const { CARDIO } = __req(10);
+const { esc, icon } = __req(26);
+const store = __req(25);
+const { logDate } = __req(33);
+const { INTENSITY, itemKey } = __req(12);
+const { CARDIO } = __req(11);
 const { weekStart, weekOrder, dateInWeek } = __req(0);
-const { openSheet, closeSheet, updateSheet } = __req(33);
+const { openSheet, closeSheet, updateSheet } = __req(34);
 
 const DAY = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -9122,11 +9283,11 @@ const planActions = {
 
 Object.assign(__m, { planEmoji, planKind, itemName, planItemSheetHtml, askActivity, planActions, updateSheet });
 },
-/* js/ui/celebrate.js */ 35: function (__m, __req) {
+/* js/ui/celebrate.js */ 36: function (__m, __req) {
 // Celebration effects: floating XP, confetti, chimes, haptics and the level-up / badge dialogs.
 // Everything degrades gracefully: reduced motion skips animation, sound is optional and only plays
 // after the user has interacted with the page.
-const { esc, icon } = __req(25);
+const { esc, icon } = __req(26);
 
 let lastPoint = null;
 document.addEventListener('pointerdown', (e) => (lastPoint = { x: e.clientX, y: e.clientY }), true);
@@ -9265,22 +9426,22 @@ function showCelebration({ kicker, title, body, iconName = 'star', ok = 'Nice!' 
 
 Object.assign(__m, { floatXp, ringBanner, confetti, chime, buzz, showCelebration });
 },
-/* js/views/move.js */ 36: function (__m, __req) {
+/* js/views/move.js */ 37: function (__m, __req) {
 // Movement: the week's schedule, strength session player with feedback, cardio logging.
-const { html, esc, icon, progressBar, fmtNum } = __req(25);
-const store = __req(24);
-const { logDate, validLogDate } = __req(32);
-const { progressChain, stepOf, REP_RANGE, INTENSITY, creditedMinutes } = __req(11);
-const { chips } = __req(25);
-const { HOBBIES, HOBBY_CATEGORIES, intensityFromMet, hobbyByName, hobbySearchText, searchHobbies } = __req(15);
-const { CARDIO, WARMUP, COOLDOWN, CHAINS } = __req(10);
-const { STOP_SIGNS } = __req(12);
+const { html, esc, icon, progressBar, fmtNum } = __req(26);
+const store = __req(25);
+const { logDate, validLogDate } = __req(33);
+const { progressChain, stepOf, REP_RANGE, INTENSITY, creditedMinutes } = __req(12);
+const { chips } = __req(26);
+const { HOBBIES, HOBBY_CATEGORIES, intensityFromMet, hobbyByName, hobbySearchText, searchHobbies } = __req(16);
+const { CARDIO, WARMUP, COOLDOWN, CHAINS } = __req(11);
+const { STOP_SIGNS } = __req(13);
 const { addDays, weekStart, weekOrder, dateInWeek, dayChoices, DAY_SHORT } = __req(0);
-const { dayIndex } = __req(26);
-const { askActivity, itemName, planEmoji } = __req(34);
-const { itemKey } = __req(11);
-const { chime, buzz } = __req(35);
-const { openSheet, closeSheet } = __req(33);
+const { dayIndex } = __req(27);
+const { askActivity, itemName, planEmoji } = __req(35);
+const { itemKey } = __req(12);
+const { chime, buzz } = __req(36);
+const { openSheet, closeSheet } = __req(34);
 
 let ratings = {}; // chainKey -> rating, for the session in progress
 
@@ -9978,7 +10139,7 @@ function logPlannedActivity(ctx, id) {
 
 Object.assign(__m, { readDraft, itemDone, logPlannedActivity });
 },
-/* js/data/builder.js */ 37: function (__m, __req) {
+/* js/data/builder.js */ 38: function (__m, __req) {
 // "Build it": meals you put together at a counter — a burrito or bowl, a sub, a burger meal, pizza
 // slices, a salad bowl. Each part is a typical counter portion (rounded averages from published
 // restaurant nutrition and food tables); real portions vary, and close enough is good enough.
@@ -10074,15 +10235,15 @@ function buildFood(tpl, picks) {
 
 Object.assign(__m, { TEMPLATES, templateById, stepsOf, matchTemplates, buildFood });
 },
-/* js/views/foodpick.js */ 38: function (__m, __req) {
+/* js/views/foodpick.js */ 39: function (__m, __req) {
 // Food picker: search ~3,800 foods (yours first), set how much (portions, cups, slices or grams),
 // add sides, build a counter meal (burrito, sub, burger, pizza, salad), create your own food and
 // save a combination as one of your meals. Used by "Something else" on a planned meal and by
 // "Add something you ate".
-const { esc, icon, fmtNum } = __req(25);
-const { FOOD_CATS, FOOD_COUNT, searchFoods, totalOf, describe, foodById, foodOf, nutritionOf, gramsOf, ownFoods, newFoodId } = __req(17);
-const { TEMPLATES, templateById, matchTemplates, stepsOf, buildFood } = __req(37);
-const { updateSheet } = __req(33);
+const { esc, icon, fmtNum } = __req(26);
+const { FOOD_CATS, FOOD_COUNT, searchFoods, totalOf, describe, foodById, foodOf, nutritionOf, gramsOf, ownFoods, newFoodId } = __req(18);
+const { TEMPLATES, templateById, matchTemplates, stepsOf, buildFood } = __req(38);
+const { updateSheet } = __req(34);
 
 let items = [];
 let rerender = null;
@@ -10398,22 +10559,22 @@ function pickResult(data) {
 
 Object.assign(__m, { startPick, picked, pickerHtml, foodActions, pickResult, FOOD_CATS, updateSheet });
 },
-/* js/views/sheets.js */ 39: function (__m, __req) {
+/* js/views/sheets.js */ 40: function (__m, __req) {
 // Bottom-sheet flows shared by Today and Meals: a meal's detail + logging, weigh-in stepper,
 // extra food and habit detail. Every reversible change offers Undo instead of asking first.
-const { esc, icon, fmtNum, toKg, weightNum } = __req(25);
-const { openSheet, closeSheet, updateSheet } = __req(33);
-const store = __req(24);
-const { logDate, validLogDate } = __req(32);
-const { pickerHtml, startPick, pickResult, picked, foodActions } = __req(38);
-const { planActions } = __req(34);
-const { totalOf } = __req(17);
-const { mealsFor, setMealStatus, markChosen, dayIndex, computeIntake } = __req(26);
-const { byId, scaledNutrition, swapTo, swapOptions, ingredientText, SLOT_LABEL } = __req(9);
-const { habitById, streak, habitLevels, levelIndex, levelValue } = __req(14);
+const { esc, icon, fmtNum, toKg, weightNum } = __req(26);
+const { openSheet, closeSheet, updateSheet } = __req(34);
+const store = __req(25);
+const { logDate, validLogDate } = __req(33);
+const { pickerHtml, startPick, pickResult, picked, foodActions } = __req(39);
+const { planActions } = __req(35);
+const { totalOf } = __req(18);
+const { mealsFor, setMealStatus, markChosen, dayIndex, computeIntake } = __req(27);
+const { byId, scaledNutrition, swapTo, swapOptions, ingredientText, SLOT_LABEL } = __req(10);
+const { habitById, streak, habitLevels, levelIndex, levelValue } = __req(15);
 const { round, weekStart, isoDate, addDays } = __req(0);
 const { toHHMM } = __req(4);
-const { HOW, howOf, howLabel, dayPlan } = __req(20);
+const { HOW, howOf, howLabel, dayPlan } = __req(21);
 const { weighsDaily, weighText } = __req(3);
 
 const SLOT_ICON = { breakfast: 'today', lunch: 'meals', dinner: 'meals', snack: 'star', snack2: 'star', snack3: 'star' };
@@ -10955,14 +11116,14 @@ function setHabitLevel(ctx, id, index) {
 
 Object.assign(__m, { slotIcon, mealRows, mealRowList, openSwap, openMeal, openMealLog, habitLevelsHtml, sheetActions, toggleHabit, setHabitLevel, isoDate });
 },
-/* js/views/dayrings.js */ 40: function (__m, __req) {
+/* js/views/dayrings.js */ 41: function (__m, __req) {
 // Today's rings: Eat (meals logged), Move (planned sessions and activities), Habits (today's habits).
 // Without habit tracking there are two: Eat and Move.
 // Closing a ring is the small, visible daily win; closing all three is a perfect day.
-const store = __req(24);
-const { mealsFor } = __req(26);
-const { habitLevels, levelIndex } = __req(14);
-const { itemDone } = __req(36);
+const store = __req(25);
+const { mealsFor } = __req(27);
+const { habitLevels, levelIndex } = __req(15);
+const { itemDone } = __req(37);
 
 const RING_META = {
   eat: { label: 'Eat', color: 'var(--ring-eat)' },
@@ -11032,7 +11193,7 @@ function allClosed(state) {
 
 Object.assign(__m, { RING_META, dayRings, ringsSvg, newlyClosed, allClosed });
 },
-/* js/engine/recur.js */ 41: function (__m, __req) {
+/* js/engine/recur.js */ 42: function (__m, __req) {
 // Repeating calendar events: an event with `repeat` happens on more days than its own `date`.
 // repeat = { freq: 'daily' | 'weekly' | 'biweekly' | 'monthly', days?: [0..6] (Monday = 0), until?: ISO }
 // `skip` lists dates where one occurrence was moved or deleted.
@@ -11091,15 +11252,15 @@ function repeatLabel(r) {
 
 Object.assign(__m, { FREQS, occursOn, expand, repeatLabel });
 },
-/* js/share.js */ 42: function (__m, __req) {
+/* js/share.js */ 43: function (__m, __req) {
 // Sharing your calendar: the activities you open to friends are published to a small Supabase
 // database (project "habitlab"); friends open your link and tap "I'll join". Only what, when and
 // where is shared, plus the names people type when they join. Nothing else leaves the device.
 // Server side: four functions (hl_publish / hl_calendar / hl_join / hl_signups) over locked tables.
-const { esc, icon } = __req(25);
-const store = __req(24);
+const { esc, icon } = __req(26);
+const store = __req(25);
 const { addDays } = __req(0);
-const { expand } = __req(41);
+const { expand } = __req(42);
 
 const SUPABASE_URL = 'https://jwjabhcebwnzhfphsuwg.supabase.co';
 // Publishable key: safe to ship in an app (it only reaches the four functions above).
@@ -11327,28 +11488,28 @@ const shareActions = {
 
 Object.assign(__m, { SUPABASE_URL, PUBLISHABLE_KEY, SHARE_BASE, rpc, shareLink, signupsFor, cheersList, newCheers, inboxItems, unreadCount, cheerCardHtml, publicEvents, sync, watch, refresh, shareCardHtml, markInboxRead, shareActions });
 },
-/* js/views/calendar.js */ 43: function (__m, __req) {
+/* js/views/calendar.js */ 44: function (__m, __req) {
 // Activity calendar, Google/Outlook style: Day, 3 days, Week, Month and Schedule views of your
 // planned sessions and your own events (walks, batch cooking, a gym class…). Events can repeat,
 // can be opened to friends (js/share.js), and can be moved by long-pressing and dragging them to
 // another day (and, in the time-grid views, another time). Your planned meals and sleep (wake,
 // wind-down, bed) are drawn in too, so the whole day is in one place; they can be hidden.
-const { esc, icon, fmtDate } = __req(25);
-const store = __req(24);
+const { esc, icon, fmtDate } = __req(26);
+const store = __req(25);
 const { addDays, weekStart, weekOrder, weekdayOf } = __req(0);
-const { openSheet, closeSheet } = __req(33);
-const { itemName, planEmoji, planKind } = __req(34);
-const { itemKey } = __req(11);
-const { expand, FREQS, repeatLabel } = __req(41);
-const { CARDIO } = __req(10);
-const { buzz } = __req(35);
-const share = __req(42);
-const { mealsFor, slotLabel } = __req(26);
-const { byId, scaledNutrition } = __req(9);
+const { openSheet, closeSheet } = __req(34);
+const { itemName, planEmoji, planKind } = __req(35);
+const { itemKey } = __req(12);
+const { expand, FREQS, repeatLabel } = __req(42);
+const { CARDIO } = __req(11);
+const { buzz } = __req(36);
+const share = __req(43);
+const { mealsFor, slotLabel } = __req(27);
+const { byId, scaledNutrition } = __req(10);
 const { daySchedule, toHHMM, toMin } = __req(4);
-const { alarmsOf, alarmTimes, wakeAlarmOn } = __req(22);
+const { alarmsOf, alarmTimes, wakeAlarmOn } = __req(23);
 const { planDay } = __req(5);
-const { habitById } = __req(14);
+const { habitById } = __req(15);
 
 const EVENT_KINDS = {
   walk: { label: 'Walk', emoji: '🚶', move: true },
@@ -12099,7 +12260,7 @@ const calendarActions = {
 
 Object.assign(__m, { EVENT_KINDS, occId, eventsOn, dropOn, calendarActions });
 },
-/* js/data/reasons.js */ 44: function (__m, __req) {
+/* js/data/reasons.js */ 45: function (__m, __req) {
 // One-word reasons people give for wanting to lose weight, to pick on the morning screen and in Settings.
 // Grouped by the themes found in research: health first, then appearance and mood (O’Brien 2007),
 // function and mobility, stigma (hospital programme, open-ended answers), family and milestones
@@ -12724,7 +12885,7 @@ const REASONS = [
 
 Object.assign(__m, { REASON_CATS, REASON_YOUR, REASON_PROPER, REASONS });
 },
-/* js/data/affirmations.js */ 45: function (__m, __req) {
+/* js/data/affirmations.js */ 46: function (__m, __req) {
 // Morning messages shown when the wake-up alarm rings and on the Good-morning screen.
 // What the research says, and how it shapes these messages:
 // - Values-based self-affirmation: reflecting on what matters to you activates the brain's
@@ -12740,7 +12901,7 @@ Object.assign(__m, { REASON_CATS, REASON_YOUR, REASON_PROPER, REASONS });
 // - Compliments ("You look beautiful") are included because people asked for them; they can be
 //   switched off, and you can add your own words.
 
-const { REASONS, REASON_YOUR, REASON_PROPER } = __req(44);
+const { REASONS, REASON_YOUR, REASON_PROPER } = __req(45);
 
 const LIBRARY = new Set(REASONS.map((r) => r[1].toLowerCase()));
 
@@ -12954,11 +13115,11 @@ function removeReason(affirm = {}, text) {
 
 Object.assign(__m, { VALUES, MESSAGE_SETS, MAX_VALUES, MAX_OWN, VALUE_LEN, valueInfo, DEFAULT_SETS, morningMessages, messageForDay, reasonLine, addReason, removeReason });
 },
-/* js/alarm-native.js */ 46: function (__m, __req) {
+/* js/alarm-native.js */ 47: function (__m, __req) {
 // Bridge to the native alarm clock (android/app/src/main/java/com/mrqvizt/habitlab/alarm).
 // In a browser there is no alarm clock: the settings still save, and the page explains why.
-const { alarmSpecs, alarmsOf, loggedMealRoutes } = __req(22);
-const { morningMessages, valueInfo } = __req(45);
+const { alarmSpecs, alarmsOf, loggedMealRoutes } = __req(23);
+const { morningMessages, valueInfo } = __req(46);
 
 let lastMessage = null;
 
@@ -13077,9 +13238,9 @@ async function listen(go, onWake) {
 
 Object.assign(__m, { available, sync, status, openSettings, pickSound, previewPhoneSound, stopPhonePreview, test, takeMessage, parseWake, listen });
 },
-/* js/ui/charts.js */ 47: function (__m, __req) {
+/* js/ui/charts.js */ 48: function (__m, __req) {
 // Small dependency-free SVG charts. Colours come from CSS variables so they follow the theme.
-const { esc } = __req(25);
+const { esc } = __req(26);
 const { daysBetween, addDays } = __req(0);
 
 /**
@@ -13238,22 +13399,22 @@ function niceTicks(lo, hi, count) {
 
 Object.assign(__m, { weightChart, trendChart, barChart, habitGrid, ring, daysBetween });
 },
-/* js/views/habits.js */ 48: function (__m, __req) {
+/* js/views/habits.js */ 49: function (__m, __req) {
 // Habits: compact active list (tap to manage in a sheet), 4-week history, and the habit library.
-const { esc, icon, chips } = __req(25);
-const { habitGrid } = __req(47);
-const store = __req(24);
-const { HABITS, HABIT_CATEGORIES, AUTOMATICITY_ITEMS } = __req(13);
-const { habitById, streak, completionRate, isEstablished, suggestNext, MAX_ACTIVE, ownHabits, setOwnHabits, newOwnId } = __req(14);
+const { esc, icon, chips } = __req(26);
+const { habitGrid } = __req(48);
+const store = __req(25);
+const { HABITS, HABIT_CATEGORIES, AUTOMATICITY_ITEMS } = __req(14);
+const { habitById, streak, completionRate, isEstablished, suggestNext, MAX_ACTIVE, ownHabits, setOwnHabits, newOwnId } = __req(15);
 const { daysBetween } = __req(0);
-const { openSheet, closeSheet, updateSheet } = __req(33);
-const { toggleHabit, habitLevelsHtml } = __req(39);
-const { habitLevels, levelIndex } = __req(14);
+const { openSheet, closeSheet, updateSheet } = __req(34);
+const { toggleHabit, habitLevelsHtml } = __req(40);
+const { habitLevels, levelIndex } = __req(15);
 const { weighText } = __req(3);
 const { habitTime, cueTime } = __req(5);
 const { toHHMM } = __req(4);
-const { DEFAULT_REMINDERS } = __req(23);
-const { mealsFor } = __req(26);
+const { DEFAULT_REMINDERS } = __req(24);
+const { mealsFor } = __req(27);
 
 let filter = 'all';
 const CONNECTOR = /^(after|when|before|as soon|once|while|every|at|on|during|whenever)\b/i;
@@ -13564,7 +13725,7 @@ __m.default = {
 
 Object.assign(__m, { cueText, swapSheet, addHabit, removeHabit, swapHabitIn });
 },
-/* js/data/situations.js */ 49: function (__m, __req) {
+/* js/data/situations.js */ 50: function (__m, __req) {
 // If-then plans, approach-framed ("I'll do X") — plans that say what to do work better than
 // plans to avoid something. Each situation offers three; you pick one or write your own.
 const SITUATIONS = {
@@ -13579,9 +13740,12 @@ const SITUATIONS = {
 
 Object.assign(__m, { SITUATIONS });
 },
-/* js/views/plan.js */ 50: function (__m, __req) {
+/* js/views/plan.js */ 51: function (__m, __req) {
 // Plan tomorrow (evening, a couple of minutes), one step at a time:
-//   1. Today    — how did today go? Five faces and an optional note: noticing, not judging.
+//   1. Today    — how did today go? Five faces: noticing, not judging. A habit you haven't ticked is
+//                 asked about (did it happen — and if not, what got in the way?), and three questions
+//                 close the day: what went well, what you're proud of, what you look forward to.
+//                 Your answers are kept in your diary (js/engine/diary.js, js/views/diary.js).
 //   2. Habits   — are these the ones for tomorrow? Add one, or take one off.
 //   3. Meals    — the menu, the times for tomorrow, and how you'll eat each meal (at home,
 //                 meal-prepped, from a lunchbox, eating out — with what you want to be mindful of).
@@ -13596,26 +13760,27 @@ Object.assign(__m, { SITUATIONS });
 // preparing the night before takes the friction out of the moment itself.
 // Opened by the wind-down alarm ("Plan tomorrow"), an evening reminder, the card on Today, the Log
 // sheet or the moon in the calendar.
-const { esc, icon, fmtDate } = __req(25);
-const store = __req(24);
+const { esc, icon, fmtDate } = __req(26);
+const store = __req(25);
 const { weekdayOf, daysBetween, parseDate, planDayFor } = __req(0);
-const { itemKey } = __req(11);
-const { byId } = __req(9);
-const { habitById, streak, suggestNext, ownHabits, MAX_ACTIVE } = __req(14);
-const { itemName, planEmoji, planKind } = __req(34);
-const { eventsOn, EVENT_KINDS } = __req(43);
-const { mealsFor, slotLabel } = __req(26);
+const { itemKey } = __req(12);
+const { byId } = __req(10);
+const { habitById, streak, suggestNext, ownHabits, MAX_ACTIVE, habitLevels } = __req(15);
+const { REFLECT_QUESTIONS, REFLECT_KEYS, ANSWER_MAX, MISS_REASONS, MISS_KEYS, missTip, cleanReflect } = __req(6);
+const { itemName, planEmoji, planKind } = __req(35);
+const { eventsOn, EVENT_KINDS } = __req(44);
+const { mealsFor, slotLabel } = __req(27);
 const { toHHMM, daySchedule } = __req(4);
-const { confetti, buzz } = __req(35);
-const share = __req(42);
-const { HOW, howChoices, howLabel, howOf, dayPlan, planDate, prepTasks, planStreak, timeChanged, mealTimesOn, MINDFUL_IDEAS } = __req(20);
-const { wakePlanOn, wakeListFor, MAX_WAKE_ALARMS } = __req(22);
-const alarmNative = __req(46);
-const { XP } = __req(19);
-const { openSheet, closeSheet, updateSheet } = __req(33);
-const { cueText, addHabit, removeHabit, swapHabitIn, swapSheet } = __req(48);
-const { toggleHabit } = __req(39);
-const { SITUATIONS } = __req(49);
+const { confetti, buzz } = __req(36);
+const share = __req(43);
+const { HOW, howChoices, howLabel, howOf, dayPlan, planDate, prepTasks, planStreak, timeChanged, mealTimesOn, MINDFUL_IDEAS } = __req(21);
+const { wakePlanOn, wakeListFor, MAX_WAKE_ALARMS } = __req(23);
+const alarmNative = __req(47);
+const { XP } = __req(20);
+const { openSheet, closeSheet, updateSheet } = __req(34);
+const { cueText, addHabit, removeHabit, swapHabitIn, swapSheet } = __req(49);
+const { toggleHabit } = __req(40);
+const { SITUATIONS } = __req(50);
 
 
 
@@ -13640,14 +13805,30 @@ function draftFor(state, date) {
   if (draft?.date === date) return draft;
   const saved = state.ritual?.[date];
   const r = state.reflect?.[store.today()];
-  draft = { date, rate: r?.rate || 0, note: r?.note || '', situations: saved?.situations?.slice() || [], plans: Object.fromEntries((saved?.plans || []).map((p) => [p.sit, p.text])) };
+  draft = { date, rate: r?.rate || 0, note: r?.note || '', answers: Object.fromEntries(REFLECT_KEYS.map((k) => [k, r?.[k] || ''])), missed: { ...(r?.missed || {}) }, situations: saved?.situations?.slice() || [], plans: Object.fromEntries((saved?.plans || []).map((p) => [p.sit, p.text])) };
   return draft;
+}
+
+/**
+ * Tonight's reflection as it stands in the draft, saved for today straight away — so it is in your
+ * diary even if you stop before the last step.
+ */
+function saveReflect(ctx, opts = { render: false }) {
+  const today = store.today();
+  const entry = cleanReflect({ rate: draft.rate, note: draft.note, ...draft.answers, missed: draft.missed });
+  ctx.update((st) => {
+    const all = { ...(st.reflect || {}) };
+    if (entry) all[today] = entry;
+    else delete all[today];
+    st.reflect = all;
+    return st;
+  }, { quiet: true, ...opts });
 }
 document.addEventListener('input', (ev) => {
   const d = ev.target.dataset || {};
   if (d.planMindful) drafts[d.planMindful] = ev.target.value;
   if (!draft) return;
-  if ('ritNote' in d) draft.note = ev.target.value.trim().slice(0, 80);
+  if (d.ritAnswer && REFLECT_KEYS.includes(d.ritAnswer)) draft.answers[d.ritAnswer] = ev.target.value.slice(0, ANSWER_MAX);
   if (d.ritOwn) {
     // Your own words win over a suggestion; emptied, the field leaves a picked suggestion alone.
     const text = ev.target.value.trim().slice(0, 140);
@@ -13760,11 +13941,43 @@ function cueHabit(state, ids, why) {
 
 // ---------- 1. Today ----------
 
-function todayStep(d, n, total) {
+/** A habit that isn't ticked today: did it happen? And if not, what got in the way — with a word for tomorrow. */
+function missRow(a, why) {
+  const h = habitById(a.id);
+  if (!h) return '';
+  const id = esc(a.id);
+  const timed = HHMM.test(a.time || '');
+  return `<li class="rit-habit">
+      <div class="rit-habit-top"><strong>${esc(h.title)}</strong><small>${esc(cueText(a.cue))}</small></div>
+      <div class="rit-habit-btns" role="group" aria-label="${esc(h.title)}: did it happen today?">
+        <button class="btn small primary" data-action="ritHabitDid" data-id="${id}">${icon('check')}Did it</button>
+        ${habitLevels(a.id).length > 1 ? `<button class="btn small tonal" data-action="openSmallWin" data-id="${id}">A smaller version</button>` : ''}
+        <button class="btn small ${why ? 'tonal' : 'ghost'}" data-action="ritHabitMiss" data-id="${id}" aria-pressed="${!!why}">Not today</button>
+      </div>
+      ${why ? `<div class="rit-why"><div class="pm-ask">What got in the way? <span class="hint" style="display:inline">optional</span></div>
+        <div class="quick-chips">${Object.entries(MISS_REASONS).map(([k, l]) => `<button type="button" aria-pressed="${why === k}" data-action="ritHabitWhy" data-id="${id}" data-why="${k}">${esc(l)}</button>`).join('')}</div>
+        <p class="rit-tip">${esc(missTip(why, h, timed))}${why === 'forgot' && !timed ? ' <a href="#/habits">Open your habits</a>' : ''}</p></div>` : ''}
+    </li>`;
+}
+
+function todayStep(state, d, n, total) {
+  const log = state.habits.log[store.today()] || {};
+  const habits = store.visibleHabits(state);
+  const open = habits.filter((a) => !log[a.id]);
+  const habitCard = !habits.length ? ''
+    : !open.length ? `<div class="notice ok rit-allhabits">${icon('check')}<div><strong>${habits.length === 1 ? 'Your habit is ticked today.' : `All ${habits.length} habits are ticked today.`}</strong></div></div>`
+      : `<div class="card rit-card rit-habits"><h2>${open.length === 1 ? 'One habit isn’t ticked yet' : `${open.length} habits aren’t ticked yet`}</h2>
+        <p class="muted">Did ${open.length === 1 ? 'it' : 'they'} happen today? Either answer is fine — it’s only so tomorrow can go better.</p>
+        <ul class="rit-habit-list">${open.map((a) => missRow(a, d.missed[a.id])).join('')}</ul></div>`;
   return `${lead(n, total, 'How did today go?', 'No judging, just noticing. It helps you see what works for you.')}
     <div class="card rit-card">
       <div class="rit-faces" role="radiogroup" aria-label="How today went">${FACES.map(([e, l], i) => `<button role="radio" aria-checked="${d.rate === i + 1}" class="rit-face ${d.rate === i + 1 ? 'on' : ''}" data-action="ritRate" data-v="${i + 1}"><span aria-hidden="true">${e}</span><small>${l}</small></button>`).join('')}</div>
-      <label class="field" style="margin:14px 0 0"><span>One thing that helped (or got in the way) <span class="hint">optional</span></span><input type="text" maxlength="80" data-rit-note value="${esc(d.note)}" placeholder="e.g. prepped lunch, skipped the afternoon snack"></label>
+    </div>
+    ${habitCard}
+    <div class="card rit-card rit-three"><h2>Three questions to end the day</h2>
+      <p class="muted">A sentence each is plenty, and every one is optional. Your answers are kept in your <a href="#/diary">diary</a>.</p>
+      ${REFLECT_QUESTIONS.map((x) => `<label class="field rit-q"><span><em class="rit-aim">${esc(x.aim)}</em>${esc(x.q)} <span class="hint">${esc(x.hint)}</span></span><textarea rows="2" maxlength="${ANSWER_MAX}" data-rit-answer="${x.key}" data-change="ritAnswer" placeholder="${esc(x.placeholder)}" enterkeyhint="done">${esc(d.answers[x.key] || '')}</textarea></label>`).join('')}
+      <p class="muted" style="margin:0;font-size:var(--text-sm)">Why these three? <a href="#/learn/reflect">The evidence</a></p>
     </div>`;
 }
 
@@ -14040,7 +14253,7 @@ __m.default = {
     if (step === 'done') return `<div class="pm" data-date="${date}">${doneStep(state, date)}</div>`;
     const n = steps.indexOf(step) + 1;
     const d = draftFor(state, date);
-    const body = step === 'today' ? todayStep(d, n, steps.length) : step === 'habits' ? habitsStep(state, n, steps.length) : step === 'meals' ? mealsStep(state, date, n, steps.length)
+    const body = step === 'today' ? todayStep(state, d, n, steps.length) : step === 'habits' ? habitsStep(state, n, steps.length) : step === 'meals' ? mealsStep(state, date, n, steps.length)
       : step === 'move' ? moveStep(state, date, n, steps.length) : step === 'whatif' ? whatIfStep(state, d, n, steps.length) : wakeStep(state, date, n, steps.length);
     const next = steps[n];
     const nextLabel = step === 'habits' && store.visibleHabits(state).length ? 'Yes, these' : next ? `Next: ${STEPS[next].label.toLowerCase()}` : '';
@@ -14059,7 +14272,34 @@ __m.default = {
     ritRate(el, ev, ctx) {
       const v = Number(el.dataset.v);
       draft.rate = draft.rate === v ? 0 : v;
-      ctx.rerender();
+      saveReflect(ctx, { render: true });
+    },
+    /** One of the three evening questions, saved when you leave the field. */
+    ritAnswer(el, ev, ctx) {
+      const k = el.dataset.ritAnswer;
+      if (!REFLECT_KEYS.includes(k)) return;
+      draft.answers[k] = el.value.trim().slice(0, ANSWER_MAX);
+      saveReflect(ctx); // no redraw: you may be on your way to the next field or the Next button
+    },
+    /** A habit that wasn't ticked: it did happen. */
+    ritHabitDid(el, ev, ctx) {
+      delete draft.missed[el.dataset.id];
+      saveReflect(ctx);
+      toggleHabit(ctx, el.dataset.id);
+    },
+    /** …or it didn't, today ("Not today" again takes that back). */
+    ritHabitMiss(el, ev, ctx) {
+      const id = el.dataset.id;
+      if (draft.missed[id]) delete draft.missed[id];
+      else draft.missed[id] = 'skip';
+      saveReflect(ctx, { render: true });
+    },
+    /** What got in the way (tap the same one again to leave it open). */
+    ritHabitWhy(el, ev, ctx) {
+      const { id, why } = el.dataset;
+      if (!MISS_KEYS.includes(why)) return;
+      draft.missed[id] = draft.missed[id] === why ? 'skip' : why;
+      saveReflect(ctx, { render: true });
     },
     ritSit(el, ev, ctx) {
       const k = el.dataset.k;
@@ -14211,7 +14451,9 @@ __m.default = {
         // How today went, and the if-then plans for tomorrow (ticked off on Today when you use one).
         const kept = st.ritual?.[date]?.kept;
         st.ritual = { ...(st.ritual || {}), [date]: { situations: d.situations.slice(), plans, ...(kept && JSON.stringify(st.ritual[date].plans) === JSON.stringify(plans) ? { kept } : {}) } };
-        if (d.rate) st.reflect = { ...(st.reflect || {}), [store.today()]: { rate: d.rate, ...(d.note ? { note: d.note } : {}) } };
+        // (What you answered about today is saved as you go — see saveReflect — and kept as it is here.)
+        const r = cleanReflect({ rate: d.rate, note: d.note, ...d.answers, missed: d.missed });
+        if (r) st.reflect = { ...(st.reflect || {}), [store.today()]: r };
         // Ticks for reminders that no longer apply (you changed your mind about a meal) are dropped.
         const p = dayPlan(st, date);
         const live = new Set(planParts(st, date).tasks.map((t) => t.id));
@@ -14252,7 +14494,7 @@ const ritualActions = {
 
 Object.assign(__m, { SITUATIONS, planningDate, isPlanned, planParts, takeAlong, ritualCard, ritualActions });
 },
-/* js/data/learn.js */ 51: function (__m, __req) {
+/* js/data/learn.js */ 52: function (__m, __req) {
 // Evidence cards shown in the Learn section. Sources are the ones verified in RESEARCH.md.
 const S = {
   aha: ['AHA/ACC/TOS obesity guideline, 2013', 'https://www.acc.org/about-acc/press-releases/2013/11/12/15/20/111213acc_aha_obesity_guideline'],
@@ -14317,6 +14559,14 @@ const S = {
   tentips: ['Beeken et al. 2017 — Ten Top Tips habit trial', 'https://www.nature.com/articles/ijo2016206'],
   perri: ['Perri et al. 2001 — problem-solving therapy', 'https://researchdiscovery.drexel.edu/esploro/outputs/journalArticle/Relapse-Prevention-Training-and-Problem-Solving-Therapy/991014877884804721'],
   unick: ['Unick et al. 2015 — early weight loss predicts later', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC4481874'],
+  seligman: ['Seligman et al., Am Psychol 2005 — “three good things” and other happiness exercises', 'https://pubmed.ncbi.nlm.nih.gov/16045394/'],
+  emmons: ['Emmons & McCullough, JPSP 2003 — counting blessings versus burdens', 'https://pubmed.ncbi.nlm.nih.gov/12585811/'],
+  cregg: ['Cregg & Cheavens 2021 — gratitude exercises, low mood and anxiety (meta-analysis)', 'https://doi.org/10.1007/s10902-020-00236-6'],
+  kini: ['Kini et al., NeuroImage 2016 — gratitude writing and brain activity', 'https://pubmed.ncbi.nlm.nih.gov/26746580/'],
+  teixeira: ['Teixeira et al., BMC Med 2015 — what predicts lasting weight control', 'https://pubmed.ncbi.nlm.nih.gov/25907778/'],
+  bestself: ['Carrillo et al., PLoS One 2019 — imagining your best possible self (meta-analysis)', 'https://pubmed.ncbi.nlm.nih.gov/31545815/'],
+  weis: ['Weis & Speridakos 2011 — hope-building strategies (meta-analysis)', 'https://doi.org/10.1186/2211-1522-1-5'],
+  frattaroli: ['Frattaroli, Psychol Bull 2006 — writing about your experiences (meta-analysis)', 'https://pubmed.ncbi.nlm.nih.gov/17073523/'],
   compassion: ['Brenton-Peters et al. — self-compassion and eating', 'https://eprints.whiterose.ac.uk/160045/3/Self-compassion%20and%20eating%20-%20CPR%20%28final%29.pdf'],
   mazeas: ['Mazeas et al., JMIR 2022 — gamification and physical activity (meta-analysis)', 'https://jmir.org/2022/1/e26779'],
   stepup: ['Patel et al., JAMA Intern Med 2019 — STEP UP gamification trial', 'https://pubmed.ncbi.nlm.nih.gov/31498375/'],
@@ -14458,6 +14708,17 @@ const LEARN = [
       'Plans with someone else add a second cue — and a reason not to cancel.'],
     ['gollwitzer'],
     'Plan tomorrow (from the wind-down alarm, an evening reminder or the card on Today) walks through tomorrow one step at a time: how today went, your habits, your meals (the times, and whether it’s a lunchbox, a prepped meal or eating out), when and where you’ll move, an if-then plan for anything out of the ordinary, and your alarm. Each choice becomes a reminder to get ready tonight — the packed bag by the door is the plan made visible. The calendar lets friends join.'),
+  C('reflect', 'Habits & mindset', 'Three questions in the evening',
+    'What went well, what you’re proud of, what you’re looking forward to. Small exercises with modest, real effects.',
+    ['What went well today? In an online trial, adults who wrote down three things that went well each evening for a week, and why, were happier and less low one, three and six months later. They were volunteers who wanted to feel happier, and it worked best for those who kept it up.',
+      'Listing what you’re grateful for lifted positive mood in three randomised studies, though not on every measure. Across 27 trials, gratitude exercises had only a small effect on low mood and anxiety. So this is a lift for ordinary days, not a treatment.',
+      'What are you proud of? In a review of 35 studies of weight-management programmes, believing you can do it (self-efficacy) was among the best predictors of lasting weight control and activity, on limited evidence. The question is there to make small successes visible; that step is our reasoning, not something the review tested.',
+      'What are you looking forward to? Imagining a good future raised optimism and positive mood across 29 studies, mostly in students and with little long-term follow-up. Programmes built to raise hope had small effects on hopefulness and life satisfaction across 27 studies.',
+      'Is it neuroscience? Mostly not: these are psychology trials. One brain-imaging study of 43 people starting counselling found a stronger response to gratitude in a frontal brain area three months after they wrote gratitude letters. It had no scan beforehand, so treat it as a hint.',
+      'A diary: across 146 randomised studies, writing about your experiences and feelings had a positive but very small average effect.',
+      'A habit you didn’t tick is asked about without blame. What got in the way is useful to know, and one missed day doesn’t undo a habit.'],
+    ['seligman', 'emmons', 'cregg', 'teixeira', 'bestself', 'weis', 'kini', 'frattaroli'],
+    'Plan tomorrow opens with three optional questions and asks about any habit you haven’t ticked. Your answers are kept in your Diary (You → Diary), where you can also write whenever you like. If low mood lasts more than two weeks, please talk to your doctor.'),
   C('self_compassion', 'Habits & mindset', 'Slips are data, not failure',
     'Being kind to yourself after a lapse makes it easier to get back on track.',
     ['Self-compassion interventions improved eating behaviour in 15 of 18 studies (though study quality varies).',
@@ -14575,19 +14836,19 @@ const LEARN = [
 
 Object.assign(__m, { S, LEARN_SECTIONS, LEARN });
 },
-/* js/views/wrap.js */ 52: function (__m, __req) {
+/* js/views/wrap.js */ 53: function (__m, __req) {
 // Body Wrap: a short, story-style weekly recap. Each card is one body part thanking you for
 // what you did, with one research fact. Tap right/left (or use the arrow keys) to move through it.
 // Opening last week's wrap to the end earns XP once (derived from state.wraps in game.js).
-const { esc, icon, fmtDate } = __req(25);
-const store = __req(24);
-const { weekBody, lastWeekStart } = __req(18);
-const { S: SOURCES } = __req(51);
+const { esc, icon, fmtDate } = __req(26);
+const store = __req(25);
+const { weekBody, lastWeekStart } = __req(19);
+const { S: SOURCES } = __req(52);
 const { weekStart, addDays, getWeekStart } = __req(0);
 
 const DAY_FULL = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-const { confetti, chime, buzz, floatXp } = __req(35);
-const { XP } = __req(19);
+const { confetti, chime, buzz, floatXp } = __req(36);
+const { XP } = __req(20);
 
 let idx = 0;
 let lastWs = null;
@@ -14745,31 +15006,31 @@ function bodyRingsCard(state, today) {
 
 Object.assign(__m, { ring, wrapReadyCard, bodyRingsCard });
 },
-/* js/views/today.js */ 53: function (__m, __req) {
+/* js/views/today.js */ 54: function (__m, __req) {
 // Today: progress hero, one "next up" action, then food, habits and movement as tappable rows.
 // Details and logging choices live in bottom sheets (js/views/sheets.js); quick ticks offer Undo.
-const { esc, icon, fmtKg, fmtWeight, fmtDelta, fmtNum, fmtDate } = __req(25);
-const store = __req(24);
-const { setViewDate, logDate, MAX_BACK } = __req(32);
-const { mealsFor, eatenSoFar, proteinEaten, fibreEaten, dayComplete, safetyNotices, checkinDue, slotLabel, computeIntake } = __req(26);
-const { byId } = __req(9);
-const { habitById, streak, habitLevels, levelIndex } = __req(14);
-const { CARDIO } = __req(10);
+const { esc, icon, fmtKg, fmtWeight, fmtDelta, fmtNum, fmtDate } = __req(26);
+const store = __req(25);
+const { setViewDate, logDate, MAX_BACK } = __req(33);
+const { mealsFor, eatenSoFar, proteinEaten, fibreEaten, dayComplete, safetyNotices, checkinDue, slotLabel, computeIntake } = __req(27);
+const { byId } = __req(10);
+const { habitById, streak, habitLevels, levelIndex } = __req(15);
+const { CARDIO } = __req(11);
 const { daysBetween, addDays, weekdayOf } = __req(0);
 const { toHHMM, toMin } = __req(4);
-const { itemDone, logPlannedActivity } = __req(36);
-const { toggleHabit, mealRowList, openMealLog, sheetActions } = __req(39);
+const { itemDone, logPlannedActivity } = __req(37);
+const { toggleHabit, mealRowList, openMealLog, sheetActions } = __req(40);
 const { planDay, partOf, PARTS } = __req(5);
-const { dayRings, ringsSvg, RING_META } = __req(40);
-const { eventsOn, EVENT_KINDS, occId } = __req(43);
-const { itemKey, INTENSITY } = __req(11);
-const { isPlanned, planningDate, planParts, takeAlong, ritualCard } = __req(50);
-const { howOf, dayPlan } = __req(20);
-const { XP } = __req(19);
-const share = __req(42);
-const { journey, nextStops, recentTimeStop } = __req(29);
-const { whenLabel } = __req(30);
-const { wrapReadyCard, bodyRingsCard } = __req(52);
+const { dayRings, ringsSvg, RING_META } = __req(41);
+const { eventsOn, EVENT_KINDS, occId } = __req(44);
+const { itemKey, INTENSITY } = __req(12);
+const { isPlanned, planningDate, planParts, takeAlong, ritualCard } = __req(51);
+const { howOf, dayPlan } = __req(21);
+const { XP } = __req(20);
+const share = __req(43);
+const { journey, nextStops, recentTimeStop } = __req(30);
+const { whenLabel } = __req(31);
+const { wrapReadyCard, bodyRingsCard } = __req(53);
 const { weighFreq, weighText } = __req(3);
 
 // ---------- Journey: the next stop on the long road (or a time stop just reached) ----------
@@ -15154,18 +15415,18 @@ __m.default = {
 
 Object.assign(__m, { habitRow, lastActive });
 },
-/* js/views/meals.js */ 54: function (__m, __req) {
+/* js/views/meals.js */ 55: function (__m, __req) {
 // Weekly meal plan: browse days, swap meals, star favourites, regenerate.
-const { html, esc, icon, chips, fmtDate, fmtNum } = __req(25);
-const { mealRows, openSwap } = __req(39);
-const store = __req(24);
-const { recipeDetails, dayIndex, setMealStatus, eatenSoFar, dayComplete } = __req(26);
-const { markChosen } = __req(26);
-const { candidates, recipeNutrition, planDay, SLOT_LABEL, dayTotals } = __req(9);
-const { RECIPES } = __req(7);
+const { html, esc, icon, chips, fmtDate, fmtNum } = __req(26);
+const { mealRows, openSwap } = __req(40);
+const store = __req(25);
+const { recipeDetails, dayIndex, setMealStatus, eatenSoFar, dayComplete } = __req(27);
+const { markChosen } = __req(27);
+const { candidates, recipeNutrition, planDay, SLOT_LABEL, dayTotals } = __req(10);
+const { RECIPES } = __req(8);
 const { rng } = __req(0);
 const { weekStart, dateInWeek, weekOrder } = __req(0);
-const { DIETS } = __req(6);
+const { DIETS } = __req(7);
 
 const DAY = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -15335,21 +15596,21 @@ function keepPlan(st) {
 
 Object.assign(__m, {  });
 },
-/* js/views/progress.js */ 55: function (__m, __req) {
+/* js/views/progress.js */ 56: function (__m, __req) {
 // Progress: the home for everything long-term. A hub (journey, body levels, rewards, weekly
 // check-in), past Body Wraps, consistency, activity and check-in history; then, at the bottom,
 // your weight: the trend card, every weigh-in and waist.
-const { html, esc, icon, fmtWeight, fmtDelta, weightNum, toKg, fmtDate } = __req(25);
-const { trendChart, barChart } = __req(47);
-const store = __req(24);
+const { html, esc, icon, fmtWeight, fmtDelta, weightNum, toKg, fmtDate } = __req(26);
+const { trendChart, barChart } = __req(48);
+const store = __req(25);
 const { trendSeries, recentRate, rateSpanText } = __req(2);
 const { weighFreq } = __req(3);
 const { milestones, bmi, bmiCategory } = __req(1);
 const { addDays, weekStart, round, cmToIn, inToCm } = __req(0);
-const { journey, nextStops } = __req(29);
-const { weekBody } = __req(18);
-const { checkinDue } = __req(26);
-const { ring } = __req(52);
+const { journey, nextStops } = __req(30);
+const { weekBody } = __req(19);
+const { checkinDue } = __req(27);
+const { ring } = __req(53);
 
 /** The long-term hub at the top of Progress. */
 function hub(state, date, hide, weigh) {
@@ -15588,7 +15849,7 @@ function describe(applied = [], hide) {
 
 Object.assign(__m, { nextMilestone });
 },
-/* js/engine/adjust.js */ 56: function (__m, __req) {
+/* js/engine/adjust.js */ 57: function (__m, __req) {
 // Weekly check-in: turns recent data into a few specific, optional adjustments.
 // Rules implemented (see RESEARCH.md "Design rules"): 6 adaptive TDEE, 7 recalc by weight,
 // 8 rate guardrails, 15 steps, 20 plateau flow, 21 early slow-responder support,
@@ -15869,12 +16130,12 @@ function applyRecs(state, recs, today) {
 
 Object.assign(__m, { BARRIER_OPTIONS, weeklyReview, applyRecs });
 },
-/* js/views/checkin.js */ 57: function (__m, __req) {
+/* js/views/checkin.js */ 58: function (__m, __req) {
 // Weekly check-in: a few questions → specific, optional adjustments → apply.
-const { html, esc, icon, chips, fmtWeight, toKg, fmtDelta } = __req(25);
-const store = __req(24);
-const { weeklyReview, applyRecs, BARRIER_OPTIONS } = __req(56);
-const { habitById, MAX_ACTIVE } = __req(14);
+const { html, esc, icon, chips, fmtWeight, toKg, fmtDelta } = __req(26);
+const store = __req(25);
+const { weeklyReview, applyRecs, BARRIER_OPTIONS } = __req(57);
+const { habitById, MAX_ACTIVE } = __req(15);
 const { daysBetween, round } = __req(0);
 const { weighsDaily } = __req(3);
 
@@ -16022,10 +16283,10 @@ __m.default = {
 
 Object.assign(__m, {  });
 },
-/* js/views/learn.js */ 58: function (__m, __req) {
+/* js/views/learn.js */ 59: function (__m, __req) {
 // Learn: the evidence behind each feature, with sources.
-const { html, esc, icon } = __req(25);
-const { LEARN, LEARN_SECTIONS } = __req(51);
+const { html, esc, icon } = __req(26);
+const { LEARN, LEARN_SECTIONS } = __req(52);
 
 let section = 'all';
 let openAll = false;
@@ -16070,7 +16331,7 @@ __m.default = {
 
 Object.assign(__m, {  });
 },
-/* js/sync.js */ 59: function (__m, __req) {
+/* js/sync.js */ 60: function (__m, __req) {
 // Merging two copies of your data — the one on this phone and the one in your account — so logging in
 // never loses progress. The newer copy (by savedAt) wins where both have the same thing; anything only
 // one copy has is kept. Day-by-day logs merge per day, lists of things with an id merge per item.
@@ -16131,14 +16392,14 @@ function mergeStates(local, cloud) {
 
 Object.assign(__m, { hasProgress, isDemo, mergeStates });
 },
-/* js/account.js */ 60: function (__m, __req) {
+/* js/account.js */ 61: function (__m, __req) {
 // Your account: log in with email and password so your progress is saved online and comes back on a
 // new phone. Uses Supabase Auth (same project as the shared calendar) over plain fetch. Your data is
 // stored as one private copy that only you can read (functions hl_my_data / hl_save_my_data, which
 // check who is logged in). The login itself is kept on this device, outside your app data.
-const { SUPABASE_URL, PUBLISHABLE_KEY, SHARE_BASE } = __req(42);
-const { mergeStates, isDemo } = __req(59);
-const store = __req(24);
+const { SUPABASE_URL, PUBLISHABLE_KEY, SHARE_BASE } = __req(43);
+const { mergeStates, isDemo } = __req(60);
+const store = __req(25);
 
 const KEY = 'habitlab.account';
 const PUSH_DELAY = 4000;
@@ -16393,14 +16654,14 @@ async function deleteCloudCopy() {
 
 Object.assign(__m, { onChange, current, markConfirmed, signUp, logIn, resetPassword, setPassword, logOut, takeTokensFromUrl, syncNow, queue, start, deleteCloudCopy });
 },
-/* js/views/alarms.js */ 61: function (__m, __req) {
+/* js/views/alarms.js */ 62: function (__m, __req) {
 // Settings → Alarms & wake-up: a clock-app style page. Changes apply immediately.
-const { esc, icon } = __req(25);
-const { alarmsOf, mealSlots, planMealTimes, STYLES, fmtTime, nextWake, nextDate, onceDate, morningOn, slotName, wakeDraft, MAX_WAKE_ALARMS, FREE_CHOICES } = __req(22);
+const { esc, icon } = __req(26);
+const { alarmsOf, mealSlots, planMealTimes, STYLES, fmtTime, nextWake, nextDate, onceDate, morningOn, slotName, wakeDraft, MAX_WAKE_ALARMS, FREE_CHOICES } = __req(23);
 const { daySchedule, toMin } = __req(4);
 const { weekOrder, isoDate, addDays, parseDate, DAY_SHORT } = __req(0);
-const { VALUES, MESSAGE_SETS, DEFAULT_SETS, MAX_VALUES, MAX_OWN, VALUE_LEN, valueInfo, morningMessages, messageForDay, addReason, removeReason } = __req(45);
-const { REASONS, REASON_CATS } = __req(44);
+const { VALUES, MESSAGE_SETS, DEFAULT_SETS, MAX_VALUES, MAX_OWN, VALUE_LEN, valueInfo, morningMessages, messageForDay, addReason, removeReason } = __req(46);
+const { REASONS, REASON_CATS } = __req(45);
 
 // Reason library state (kept across re-renders while you browse).
 let reasonCat = 'health';
@@ -16412,9 +16673,9 @@ document.addEventListener('input', (ev) => {
 document.addEventListener('toggle', (ev) => {
   if (ev.target.classList?.contains('reason-lib')) libOpen = ev.target.open;
 }, true);
-const alarmNative = __req(46);
-const { MELODIES, DEFAULT_SOUND, melodiesFor, soundLabel, nativeSound, previewMelody, stopPreview } = __req(21);
-const { openSheet, updateSheet } = __req(33);
+const alarmNative = __req(47);
+const { MELODIES, DEFAULT_SOUND, melodiesFor, soundLabel, nativeSound, previewMelody, stopPreview } = __req(22);
+const { openSheet, updateSheet } = __req(34);
 
 const KIND_NAME = { wake: 'Wake-up', wind: 'Wind-down', bed: 'Bedtime', meals: 'Meal' };
 const soundOf = (a, key) => a[key].sound || DEFAULT_SOUND[key];
@@ -16865,12 +17126,12 @@ const alarmActions = {
 
 Object.assign(__m, { ownValues, alarmsSummary, alarmsPage, alarmsAfter, alarmActions });
 },
-/* js/notify.js */ 62: function (__m, __req) {
+/* js/notify.js */ 63: function (__m, __req) {
 // Notification delivery.
 // - Android app (Capacitor): native scheduled local notifications, delivered even when the app is closed.
 // - Browser: best effort — notifications fire only while the page is open (browsers can't schedule
 //   reliably without a server), so the Settings screen explains that the app is better for reminders.
-const { buildReminders, doneReminderIds } = __req(23);
+const { buildReminders, doneReminderIds } = __req(24);
 
 const MAX_WEB_DELAY = 24 * 3600 * 1000;
 let webTimers = [];
@@ -17006,25 +17267,25 @@ async function test() {
 
 Object.assign(__m, { platform, permissionState, requestPermission, listen, sync, test });
 },
-/* js/views/settings.js */ 63: function (__m, __req) {
+/* js/views/settings.js */ 64: function (__m, __req) {
 // Settings: profile, food, movement, units/theme, data export/import/reset.
-const { goalHint } = __req(31);
-const account = __req(60);
-const { alarmsPage, alarmsAfter, alarmActions, alarmsSummary } = __req(61);
-const { esc, icon, chips, fmtWeight, weightNum, toKg, heightFromFtIn, fmtHeight } = __req(25);
-const store = __req(24);
-const share = __req(42);
+const { goalHint } = __req(32);
+const account = __req(61);
+const { alarmsPage, alarmsAfter, alarmActions, alarmsSummary } = __req(62);
+const { esc, icon, chips, fmtWeight, weightNum, toKg, heightFromFtIn, fmtHeight } = __req(26);
+const store = __req(25);
+const share = __req(43);
 const { ACTIVITY_LEVELS, PACES, weightAtBmi } = __req(1);
-const { DIETS, ALLERGENS, FOODS } = __req(6);
-const { CARDIO } = __req(10);
-const { initialProgress, availableSteps } = __req(11);
+const { DIETS, ALLERGENS, FOODS } = __req(7);
+const { CARDIO } = __req(11);
+const { initialProgress, availableSteps } = __req(12);
 const { round, cmToIn, weekOrder, dayChoices } = __req(0);
-const notify = __req(62);
-const { DEFAULT_REMINDERS } = __req(23);
-const { dayFields, daySummary, readDay } = __req(28);
+const notify = __req(63);
+const { DEFAULT_REMINDERS } = __req(24);
+const { dayFields, daySummary, readDay } = __req(29);
 const { daySchedule, toHHMM, mealTimes, eatingWindow } = __req(4);
-const { STYLES, FASTS, slotSplit } = __req(8);
-const { SLOT_LABEL } = __req(9);
+const { STYLES, FASTS, slotSplit } = __req(9);
+const { SLOT_LABEL } = __req(10);
 const { WEIGH_FREQS, weighFreq, weighsDaily, weighText, checkinDay } = __req(3);
 
 let showBackup = false;
@@ -17556,13 +17817,13 @@ void fmtWeight;
 
 Object.assign(__m, {  });
 },
-/* js/views/shopping.js */ 64: function (__m, __req) {
+/* js/views/shopping.js */ 65: function (__m, __req) {
 // Shopping list for the rest of this week (or the whole week), grouped by aisle.
-const { html, esc, icon } = __req(25);
-const store = __req(24);
-const { shoppingList, formatQty } = __req(9);
+const { html, esc, icon } = __req(26);
+const store = __req(25);
+const { shoppingList, formatQty } = __req(10);
 const { weekStart, weekOrder } = __req(0);
-const { dayIndex } = __req(26);
+const { dayIndex } = __req(27);
 
 const AISLE_ORDER = ['Produce', 'Frozen', 'Meat & fish', 'Dairy & eggs', 'Bakery', 'Canned & dry'];
 
@@ -17604,15 +17865,15 @@ __m.default = {
 
 Object.assign(__m, {  });
 },
-/* js/views/rewards.js */ 65: function (__m, __req) {
+/* js/views/rewards.js */ 66: function (__m, __req) {
 // Rewards: level, XP, streak, badges and recent XP — plus sound/haptic settings.
-const { html, esc, icon, fmtDate, progressBar } = __req(25);
-const { ring, barChart } = __req(47);
-const store = __req(24);
-const { BADGES, XP, levelTitle } = __req(19);
+const { html, esc, icon, fmtDate, progressBar } = __req(26);
+const { ring, barChart } = __req(48);
+const store = __req(25);
+const { BADGES, XP, levelTitle } = __req(20);
 const { addDays, weekStart } = __req(0);
-const { ORGANS, lastWeekStart } = __req(18);
-const { ring: bodyRing } = __req(52);
+const { ORGANS, lastWeekStart } = __req(19);
+const { ring: bodyRing } = __req(53);
 
 function bodyMedals(state, g, date) {
   const lv = g.stats.body.levels;
@@ -17736,17 +17997,17 @@ function questsHtml(g) {
 
 Object.assign(__m, { questsHtml });
 },
-/* js/views/wake.js */ 66: function (__m, __req) {
+/* js/views/wake.js */ 67: function (__m, __req) {
 // Good morning: the screen after "I'm up". The alarm's message, then a ten-second values
 // reflection ("Today I'm doing this for…") — the kind of self-affirmation shown to engage the brain's
 // self and reward systems and to make health messages land (Falk 2015, Cascio 2016).
-const { esc, icon, fmtDate } = __req(25);
-const store = __req(24);
-const { valueInfo, morningMessages, messageForDay, reasonLine, addReason } = __req(45);
-const { REASONS } = __req(44);
-const { takeMessage } = __req(46);
-const { XP } = __req(19);
-const { confetti, chime, buzz, floatXp } = __req(35);
+const { esc, icon, fmtDate } = __req(26);
+const store = __req(25);
+const { valueInfo, morningMessages, messageForDay, reasonLine, addReason } = __req(46);
+const { REASONS } = __req(45);
+const { takeMessage } = __req(47);
+const { XP } = __req(20);
+const { confetti, chime, buzz, floatXp } = __req(36);
 
 let message = null;
 let msgDate = null;
@@ -17890,18 +18151,18 @@ __m.default = {
 
 Object.assign(__m, {  });
 },
-/* js/views/body.js */ 67: function (__m, __req) {
+/* js/views/body.js */ 68: function (__m, __req) {
 // Your body: one card per body part — this week's ring, its long-term level and what it needs.
 // Tap any ring (here, on Today or in the Body Wrap) to open the body-part sheet.
-const { esc, icon, fmtDate } = __req(25);
-const store = __req(24);
-const { openSheet } = __req(33);
-const { ORGAN_GUIDE, organById, weekBody, lastWeekStart } = __req(18);
-const { S: SOURCES } = __req(51);
+const { esc, icon, fmtDate } = __req(26);
+const store = __req(25);
+const { openSheet } = __req(34);
+const { ORGAN_GUIDE, organById, weekBody, lastWeekStart } = __req(19);
+const { S: SOURCES } = __req(52);
 const { weekStart } = __req(0);
 
 const fmtDateShort = (iso) => fmtDate(iso, { day: 'numeric', month: 'short' });
-const { ring } = __req(52);
+const { ring } = __req(53);
 
 function data(state) {
   const today = store.today();
@@ -17978,14 +18239,14 @@ __m.default = {
 
 Object.assign(__m, { organSheetHtml, organActions });
 },
-/* js/views/join.js */ 68: function (__m, __req) {
+/* js/views/join.js */ 69: function (__m, __req) {
 // The page friends land on from your shared link (#/join/<id>). They don't need the app or an
 // account: it says who asked for their support, lets them join an activity with just a first name
 // (and add it to their own calendar), or send a short cheer. Nothing is stored on their phone except
 // the name they typed, so it's filled in next time.
-const { esc, icon, fmtDate } = __req(25);
-const { rpc } = __req(42);
-const { EVENT_KINDS } = __req(43);
+const { esc, icon, fmtDate } = __req(26);
+const { rpc } = __req(43);
+const { EVENT_KINDS } = __req(44);
 
 let data = null; // { id, cal, error }
 const joined = new Set();
@@ -18154,7 +18415,7 @@ __m.default = {
 
 Object.assign(__m, { icsFor });
 },
-/* js/views/sos.js */ 69: function (__m, __req) {
+/* js/views/sos.js */ 70: function (__m, __req) {
 // Craving SOS (#/sos): first a reminder of why you're doing this (this morning's reasons), then
 // a 1–4 minute exercise to ride the craving out, then "how is it now?". No food is ever named
 // or shown, and eating anyway is met without blame.
@@ -18169,10 +18430,10 @@ Object.assign(__m, { icsFor });
 //   though not always the craving itself (Jenkins & Tapper 2014); app-based mindfulness training
 //   reduced craving-related eating (Mason 2018).
 // - Slow breathing and a minute with eyes closed are gentle ways to pause before deciding.
-const { esc, icon } = __req(25);
-const store = __req(24);
-const { valueInfo, reasonLine } = __req(45);
-const { chime, confetti, buzz } = __req(35);
+const { esc, icon } = __req(26);
+const store = __req(25);
+const { valueInfo, reasonLine } = __req(46);
+const { chime, confetti, buzz } = __req(36);
 
 const TOOLS = {
   puzzle: { emoji: '🧩', title: 'Tile puzzle', min: 3, why: 'A visual puzzle crowds out the picture in your head that keeps the craving going.' },
@@ -18375,11 +18636,11 @@ function resetSos() {
 
 Object.assign(__m, { TOOLS, resetSos });
 },
-/* js/views/account.js */ 70: function (__m, __req) {
+/* js/views/account.js */ 71: function (__m, __req) {
 // Account: log in so your progress is saved online and comes back on a new phone. Works before
 // onboarding too ("Already have an account?"), so a new phone can pull everything down.
-const { esc, icon } = __req(25);
-const account = __req(60);
+const { esc, icon } = __req(26);
+const account = __req(61);
 
 let mode = 'login'; // 'login' | 'signup' | 'forgot'
 let sent = ''; // 'confirm' | 'reset' — an email is on its way
@@ -18562,11 +18823,11 @@ __m.default = {
 
 Object.assign(__m, { afterLogin });
 },
-/* js/views/inbox.js */ 71: function (__m, __req) {
+/* js/views/inbox.js */ 72: function (__m, __req) {
 // Inbox: cheers from friends and people joining your activities, newest first. Opening it marks
 // everything as read; new ones show a dot this visit so you can see what came in.
-const { esc, icon } = __req(25);
-const share = __req(42);
+const { esc, icon } = __req(26);
+const share = __req(43);
 
 let shownUnread = null; // what was unread while you've had the inbox open (kept until you leave)
 let fresh = false;
@@ -18614,13 +18875,13 @@ __m.default = {
 
 Object.assign(__m, { resetInbox });
 },
-/* js/views/you.js */ 72: function (__m, __req) {
+/* js/views/you.js */ 73: function (__m, __req) {
 // You: everything about you and how the app works for you — habits, alarms, account, settings.
-const { esc, icon } = __req(25);
-const store = __req(24);
-const account = __req(60);
-const { habitById } = __req(14);
-const { alarmsSummary } = __req(61);
+const { esc, icon } = __req(26);
+const store = __req(25);
+const account = __req(61);
+const { habitById } = __req(15);
+const { alarmsSummary } = __req(62);
 
 const row = (href, ic, title, sub = '') => `<li><a class="you-row" href="${href}"><span class="you-ico" aria-hidden="true">${icon(ic)}</span><span class="grow"><strong>${esc(title)}</strong>${sub ? `<small>${esc(sub)}</small>` : ''}</span>${icon('chevron')}</a></li>`;
 
@@ -18648,6 +18909,7 @@ __m.default = {
       </ul>
       <h2 class="you-h">Progress & learning</h2>
       <ul class="you-list">
+        ${row('#/diary', 'pen', 'Diary', (state.diary || []).length ? `${state.diary.length} ${state.diary.length === 1 ? 'entry' : 'entries'} · your journey in your own words` : 'Your journey in your own words')}
         ${row('#/rewards', 'star', 'Rewards', g ? `${g.xp} XP` : '')}
         ${row('#/checkin', 'calendar', 'Weekly check-in')}
         ${row('#/learn', 'learn', 'The evidence', 'Why the plan works')}
@@ -18666,18 +18928,18 @@ __m.default = {
 
 Object.assign(__m, {  });
 },
-/* js/views/quicklog.js */ 73: function (__m, __req) {
+/* js/views/quicklog.js */ 74: function (__m, __req) {
 // The (+) in the tab bar: everything you can log, one tap away, from any screen.
-const { esc, icon } = __req(25);
-const store = __req(24);
-const { openSheet, closeSheet, updateSheet } = __req(33);
-const { CARDIO } = __req(10);
-const { INTENSITY } = __req(11);
-const { searchHobbies, hobbyByName, intensityFromMet } = __req(15);
-const { habitById, habitLevels } = __req(14);
+const { esc, icon } = __req(26);
+const store = __req(25);
+const { openSheet, closeSheet, updateSheet } = __req(34);
+const { CARDIO } = __req(11);
+const { INTENSITY } = __req(12);
+const { searchHobbies, hobbyByName, intensityFromMet } = __req(16);
+const { habitById, habitLevels } = __req(15);
 const { addDays } = __req(0);
-const { itemKey } = __req(11);
-const { planEmoji, itemName } = __req(34);
+const { itemKey } = __req(12);
+const { planEmoji, itemName } = __req(35);
 
 /** Today's next planned session that isn't done yet (or null). */
 function nextSession(state) {
@@ -18701,6 +18963,7 @@ function quickLogHtml(state) {
       ${tile('🌊', 'Craving', 'data-action="quickGo" data-href="#/sos"')}
       ${tile('📅', 'Add to calendar', `data-action="calAdd" data-date="${today}"`)}
       ${tile('🌙', 'Plan tomorrow', 'data-action="quickGo" data-href="#/plan"')}
+      ${tile('📔', 'Diary', 'data-action="diaryWrite"')}
     </div>`;
 }
 
@@ -18839,66 +19102,185 @@ function keepActForm() {
 
 Object.assign(__m, { quickLogHtml, openQuickLog, quickActions });
 },
-/* js/app.js */ 74: function (__m, __req) {
-// Habit Lab — app shell: routing, persistence and event delegation.
-const store = __req(24);
-const { icon, formData } = __req(25);
-const { setWeekStart, addDays, weekStart } = __req(0);
-const onboarding = __req(31).default;
-const { goalHint } = __req(31);
-const todayView = __req(53).default;
-const meals = __req(54).default;
-const move = __req(36).default;
-const habits = __req(48).default;
-const progress = __req(55).default;
-const checkin = __req(57).default;
-const learn = __req(58).default;
-const settings = __req(63).default;
-const shopping = __req(64).default;
-const rewards = __req(65).default;
-const journeyView = __req(30).default;
-const wrapView = __req(52).default;
-const wakeView = __req(66).default;
-const bodyView = __req(67).default;
-const calendarView = __req(43).default;
-const { calendarActions } = __req(43);
-const { ritualActions } = __req(50);
-const joinView = __req(68).default;
-const planView = __req(50).default;
-const sosView = __req(69).default;
-const { resetSos } = __req(69);
-const { organActions } = __req(67);
-const { setOwnHabits } = __req(14);
-const { setOwnFoods } = __req(17);
-const accountView = __req(70).default;
-const inboxView = __req(71).default;
-const { resetInbox } = __req(71);
-const { afterLogin } = __req(70);
-const account = __req(60);
-const { organById } = __req(18);
-const alarmNative = __req(46);
-const { floatXp, confetti, chime, buzz, showCelebration, ringBanner } = __req(35);
-const { newlyClosed, allClosed } = __req(40);
-const { setViewDate } = __req(32);
-const { reasonLine, addReason } = __req(45);
-const share = __req(42);
-const { BADGES } = __req(19);
-const notify = __req(62);
-const { closeSheet } = __req(33);
-const { sheetActions } = __req(39);
-const { daySummary, readDay } = __req(28);
-const youView = __req(72).default;
-const { openQuickLog, quickActions } = __req(73);
-const { logPlannedActivity } = __req(36);
+/* js/views/diary.js */ 75: function (__m, __req) {
+// Diary: your journey in your own words. Write whenever you like (＋ → Diary, or here); what you answer
+// to the three evening questions (Plan tomorrow, step 1) is kept here too, day by day, newest first.
+// Putting a day into words helps people make sense of it (expressive writing: small but reliable
+// benefits across many trials — see the Learn card "Three questions in the evening").
+const { esc, icon, fmtDate } = __req(26);
+const store = __req(25);
+const account = __req(61);
+const { openSheet, closeSheet } = __req(34);
+const { habitById } = __req(15);
+const { diaryDays, dayText, MISS_REASONS, DIARY_MAX_CHARS, DIARY_MAX_ENTRIES } = __req(6);
 
-const VIEWS = { you: youView, inbox: inboxView, account: accountView, sos: sosView, plan: planView, calendar: calendarView, join: joinView, rewards, journey: journeyView, wrap: wrapView, wake: wakeView, body: bodyView, start: onboarding, today: todayView, meals, move, habits, progress, checkin, learn, settings, shopping };
+const FACES = ['', '😣', '😕', '😐', '🙂', '😄'];
+const FACE_WORD = ['', 'A hard day', 'A meh day', 'An okay day', 'A good day', 'A great day'];
+const PAGE = 14; // days shown at first, and added by "Show earlier days"
+let shown = PAGE;
+
+const dayTitle = (date, today) => (date === today ? 'Today' : fmtDate(date, { weekday: 'long', day: 'numeric', month: 'long' }));
+const nowHHMM = () => {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
+const newId = () => `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+
+function writeSheet(state, id = '') {
+  const e = id ? (state.diary || []).find((x) => x.id === id) : null;
+  return `<div class="sheet-head"><div><div class="over">Diary${e ? ` · ${esc(dayTitle(e.date, store.today()))}` : ''}</div><h2>${e ? 'Edit your entry' : 'Write in your diary'}</h2></div><button class="icon-btn" data-action="sheetClose" aria-label="Close">${icon('x')}</button></div>
+    <form data-form="diarySave" data-id="${esc(e?.id || '')}" class="diary-write">
+      <label class="field"><span>${e ? 'Your entry' : 'How is it going? <span class="hint">A win, a wobble, a thought — your journey in your own words.</span>'}</span>
+        <textarea name="text" rows="6" maxlength="${DIARY_MAX_CHARS}" required placeholder="e.g. Third week. The evenings are still the hard part, but today I went for a walk instead.">${esc(e?.text || '')}</textarea></label>
+      <div class="row" style="gap:8px;margin-top:12px;flex-wrap:nowrap"><button class="btn primary large grow">Save</button>${e ? `<button type="button" class="btn ghost danger" data-action="diaryDelete" data-id="${esc(e.id)}">Delete</button>` : ''}</div>
+      <p class="muted" style="font-size:var(--text-sm);margin:10px 0 0">Only you see this. It is kept with the rest of your data${account.current() ? ', on this device and in your account' : ' on this device'}.</p>
+    </form>`;
+}
+
+function dayCard(state, d, today) {
+  const why = (reason) => (MISS_REASONS[reason] ? ` (${MISS_REASONS[reason].replace(/^(?!I\b)./, (c) => c.toLowerCase())})` : '');
+  const missed = d.missed.map((m) => `${habitById(m.id)?.title || 'A habit'}${why(m.reason)}`);
+  const canShare = d.answers.length || d.entries.length || d.note;
+  return `<article class="card diary-day" data-date="${d.date}">
+      <div class="diary-day-head">${d.rate ? `<span class="diary-face" role="img" aria-label="${FACE_WORD[d.rate]}">${FACES[d.rate]}</span>` : ''}<h2>${esc(dayTitle(d.date, today))}</h2>
+        ${canShare ? `<button class="btn small ghost" data-action="diaryShare" data-date="${d.date}" aria-label="Share ${esc(dayTitle(d.date, today))}">${icon('share')}Share</button>` : ''}</div>
+      ${d.answers.length || d.note ? `<dl class="diary-qa">${d.answers.map((a) => `<dt>${esc(a.q)}</dt><dd>${esc(a.text)}</dd>`).join('')}${d.note ? `<dt>A note on the day</dt><dd>${esc(d.note)}</dd>` : ''}</dl>` : ''}
+      ${missed.length ? `<p class="diary-missed">Not today: ${esc(missed.join(' · '))}</p>` : ''}
+      ${d.entries.map((e) => `<div class="diary-entry"><div class="diary-entry-meta"><span>${e.time ? esc(e.time) : 'Diary'}</span><button class="btn small ghost" data-action="diaryWrite" data-id="${esc(e.id)}" aria-label="Edit entry${e.time ? ` from ${esc(e.time)}` : ''}">Edit</button></div><p>${esc(e.text)}</p></div>`).join('')}
+    </article>`;
+}
+
+/** Shared with the ＋ sheet and the You page: writing, editing, deleting and sharing work from any screen. */
+const diaryActions = {
+  diaryWrite(el, ev, ctx) {
+    openSheet(writeSheet(ctx.state, el?.dataset?.id || ''), { label: 'Diary entry' });
+    setTimeout(() => document.querySelector('.sheet textarea[name=text]')?.focus(), 60);
+  },
+  diarySave(form, ev, ctx, data) {
+    const text = String(data.text || '').trim().slice(0, DIARY_MAX_CHARS);
+    if (!text) return;
+    const id = form.dataset.id;
+    closeSheet();
+    ctx.update((st) => {
+      const list = Array.isArray(st.diary) ? st.diary : [];
+      st.diary = id && list.some((e) => e.id === id) ? list.map((e) => (e.id === id ? { ...e, text } : e)) : [...list, { id: newId(), date: store.today(), time: nowHHMM(), text }].slice(-DIARY_MAX_ENTRIES);
+      return st;
+    }, { quiet: true });
+    const onDiary = /^#\/diary\b/.test(location.hash);
+    ctx.toast(id ? 'Entry saved' : 'Saved to your diary', onDiary ? {} : { action: { label: 'Open', run: () => ctx.go('#/diary') } });
+  },
+  diaryDelete(el, ev, ctx) {
+    const id = el.dataset.id;
+    closeSheet();
+    ctx.undoable('Entry deleted', (st) => {
+      st.diary = (st.diary || []).filter((e) => e.id !== id);
+      return st;
+    });
+  },
+  /** Share one day in your own words: your phone's share sheet where there is one, otherwise copied to paste anywhere. */
+  async diaryShare(el, ev, ctx) {
+    const d = diaryDays(ctx.state).find((x) => x.date === el.dataset.date);
+    if (!d) return;
+    const text = dayText(d, fmtDate(d.date, { weekday: 'long', day: 'numeric', month: 'long' }));
+    try {
+      if (navigator.share) return void (await navigator.share({ text }));
+      await navigator.clipboard.writeText(text);
+      ctx.toast('Copied. Paste it wherever you want to share it.');
+    } catch (e) {
+      if (e?.name !== 'AbortError') ctx.toast('Couldn’t share from here.');
+    }
+  },
+};
+
+__m.default = {
+  render(state) {
+    const today = store.today();
+    const days = diaryDays(state);
+    const r = state.reflect?.[today] || {};
+    const answered = !!(r.good || r.proud || r.hope);
+    return `<header class="page-head"><div><div class="eyebrow">Your journey in your own words</div><h1>Diary</h1></div><button class="btn small primary" data-action="diaryWrite">${icon('plus')}Write</button></header>
+      ${answered ? '' : `<a class="notice ok" href="#/plan/today" style="text-decoration:none;align-items:center">${icon('moon')}<div class="grow"><strong>Three questions to end the day</strong> · what went well, what you’re proud of, what you’re looking forward to</div>${icon('chevron')}</a>`}
+      ${days.length ? days.slice(0, shown).map((d) => dayCard(state, d, today)).join('') : `<div class="card empty-state">${icon('learn')}<strong>Nothing written yet</strong>Write a few lines whenever you like. Your answers to the evening questions land here too.</div>`}
+      ${days.length > shown ? `<button class="btn block" data-action="diaryMore">Show earlier days</button>` : ''}
+      <p class="footer-note">Putting a day into words helps to make sense of it. <a href="#/learn/reflect">The evidence</a></p>`;
+  },
+  actions: {
+    diaryMore(el, ev, ctx) {
+      shown += PAGE;
+      ctx.rerender();
+    },
+  },
+};
+
+/** Opening the diary from elsewhere starts at the newest days again. */
+function resetDiary() {
+  shown = PAGE;
+}
+
+Object.assign(__m, { diaryActions, resetDiary });
+},
+/* js/app.js */ 76: function (__m, __req) {
+// Habit Lab — app shell: routing, persistence and event delegation.
+const store = __req(25);
+const { icon, formData } = __req(26);
+const { setWeekStart, addDays, weekStart } = __req(0);
+const onboarding = __req(32).default;
+const { goalHint } = __req(32);
+const todayView = __req(54).default;
+const meals = __req(55).default;
+const move = __req(37).default;
+const habits = __req(49).default;
+const progress = __req(56).default;
+const checkin = __req(58).default;
+const learn = __req(59).default;
+const settings = __req(64).default;
+const shopping = __req(65).default;
+const rewards = __req(66).default;
+const journeyView = __req(31).default;
+const wrapView = __req(53).default;
+const wakeView = __req(67).default;
+const bodyView = __req(68).default;
+const calendarView = __req(44).default;
+const { calendarActions } = __req(44);
+const { ritualActions } = __req(51);
+const joinView = __req(69).default;
+const planView = __req(51).default;
+const sosView = __req(70).default;
+const { resetSos } = __req(70);
+const { organActions } = __req(68);
+const { setOwnHabits } = __req(15);
+const { setOwnFoods } = __req(18);
+const accountView = __req(71).default;
+const inboxView = __req(72).default;
+const { resetInbox } = __req(72);
+const { afterLogin } = __req(71);
+const account = __req(61);
+const { organById } = __req(19);
+const alarmNative = __req(47);
+const { floatXp, confetti, chime, buzz, showCelebration, ringBanner } = __req(36);
+const { newlyClosed, allClosed } = __req(41);
+const { setViewDate } = __req(33);
+const { reasonLine, addReason } = __req(46);
+const share = __req(43);
+const { BADGES } = __req(20);
+const notify = __req(63);
+const { closeSheet } = __req(34);
+const { sheetActions } = __req(40);
+const { daySummary, readDay } = __req(29);
+const youView = __req(73).default;
+const { openQuickLog, quickActions } = __req(74);
+const { logPlannedActivity } = __req(37);
+const diaryView = __req(75).default;
+const { diaryActions, resetDiary } = __req(75);
+
+const VIEWS = { diary: diaryView, you: youView, inbox: inboxView, account: accountView, sos: sosView, plan: planView, calendar: calendarView, join: joinView, rewards, journey: journeyView, wrap: wrapView, wake: wakeView, body: bodyView, start: onboarding, today: todayView, meals, move, habits, progress, checkin, learn, settings, shopping };
 // Screens without their own tab light up the tab they belong to.
 // Five tabs: Today · Plan · (+) · Progress · You. Screens without their own tab light up the one they belong to.
 const TAB_OF = {
   journey: 'progress', body: 'progress', checkin: 'progress', wrap: 'progress',
   calendar: 'planner', meals: 'planner', move: 'planner', shopping: 'planner',
   rewards: 'progress', learn: 'progress',
-  habits: 'you', settings: 'you', account: 'you', inbox: 'you',
+  habits: 'you', settings: 'you', account: 'you', inbox: 'you', diary: 'you',
   plan: 'planner', wake: 'today', sos: 'today',
 };
 const NAV = [
@@ -19206,6 +19588,7 @@ const GLOBAL = {
   ...organActions,
   ...ritualActions,
   ...quickActions,
+  ...diaryActions,
   activityDone(el, ev, ctx) {
     logPlannedActivity(ctx, el.dataset.id);
   },
@@ -19349,6 +19732,7 @@ function navigate(ev) {
   // Opening the craving SOS from anywhere else starts it from the beginning.
   if (ev?.oldURL != null && !/#\/sos(\/|$)/.test(ev.oldURL) && /^#\/sos(\/|$)/.test(location.hash)) resetSos();
   if (ev?.oldURL != null && /#\/inbox(\/|$)/.test(ev.oldURL) && !/^#\/inbox(\/|$)/.test(location.hash)) resetInbox();
+  if (ev?.oldURL != null && /#\/diary(\/|$)/.test(ev.oldURL) && !/^#\/diary(\/|$)/.test(location.hash)) resetDiary();
   closeSheet(true);
   // A message belongs to the screen it was about: an old one goes when you move on (Undo, and anything said about leaving, stay).
   if (!toastEl.querySelector('button') && Date.now() - toastAt > 800) toastEl.classList.remove('show');
@@ -19415,5 +19799,5 @@ function __req(id) {
   __defs[id](m, __req);
   return m;
 }
-__req(74);
+__req(76);
 })();</script>

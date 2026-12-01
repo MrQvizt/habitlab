@@ -1,5 +1,8 @@
 // Plan tomorrow (evening, a couple of minutes), one step at a time:
-//   1. Today    — how did today go? Five faces and an optional note: noticing, not judging.
+//   1. Today    — how did today go? Five faces: noticing, not judging. A habit you haven't ticked is
+//                 asked about (did it happen — and if not, what got in the way?), and three questions
+//                 close the day: what went well, what you're proud of, what you look forward to.
+//                 Your answers are kept in your diary (js/engine/diary.js, js/views/diary.js).
 //   2. Habits   — are these the ones for tomorrow? Add one, or take one off.
 //   3. Meals    — the menu, the times for tomorrow, and how you'll eat each meal (at home,
 //                 meal-prepped, from a lunchbox, eating out — with what you want to be mindful of).
@@ -19,7 +22,8 @@ import * as store from '../store.js';
 import { weekdayOf, daysBetween, parseDate, planDayFor } from '../engine/util.js';
 import { itemKey } from '../engine/workouts.js';
 import { byId } from '../engine/meals.js';
-import { habitById, streak, suggestNext, ownHabits, MAX_ACTIVE } from '../engine/habits.js';
+import { habitById, streak, suggestNext, ownHabits, MAX_ACTIVE, habitLevels } from '../engine/habits.js';
+import { REFLECT_QUESTIONS, REFLECT_KEYS, ANSWER_MAX, MISS_REASONS, MISS_KEYS, missTip, cleanReflect } from '../engine/diary.js';
 import { itemName, planEmoji, planKind } from './planmove.js';
 import { eventsOn, EVENT_KINDS } from './calendar.js';
 import { mealsFor, slotLabel } from './shared.js';
@@ -58,14 +62,30 @@ function draftFor(state, date) {
   if (draft?.date === date) return draft;
   const saved = state.ritual?.[date];
   const r = state.reflect?.[store.today()];
-  draft = { date, rate: r?.rate || 0, note: r?.note || '', situations: saved?.situations?.slice() || [], plans: Object.fromEntries((saved?.plans || []).map((p) => [p.sit, p.text])) };
+  draft = { date, rate: r?.rate || 0, note: r?.note || '', answers: Object.fromEntries(REFLECT_KEYS.map((k) => [k, r?.[k] || ''])), missed: { ...(r?.missed || {}) }, situations: saved?.situations?.slice() || [], plans: Object.fromEntries((saved?.plans || []).map((p) => [p.sit, p.text])) };
   return draft;
+}
+
+/**
+ * Tonight's reflection as it stands in the draft, saved for today straight away — so it is in your
+ * diary even if you stop before the last step.
+ */
+function saveReflect(ctx, opts = { render: false }) {
+  const today = store.today();
+  const entry = cleanReflect({ rate: draft.rate, note: draft.note, ...draft.answers, missed: draft.missed });
+  ctx.update((st) => {
+    const all = { ...(st.reflect || {}) };
+    if (entry) all[today] = entry;
+    else delete all[today];
+    st.reflect = all;
+    return st;
+  }, { quiet: true, ...opts });
 }
 document.addEventListener('input', (ev) => {
   const d = ev.target.dataset || {};
   if (d.planMindful) drafts[d.planMindful] = ev.target.value;
   if (!draft) return;
-  if ('ritNote' in d) draft.note = ev.target.value.trim().slice(0, 80);
+  if (d.ritAnswer && REFLECT_KEYS.includes(d.ritAnswer)) draft.answers[d.ritAnswer] = ev.target.value.slice(0, ANSWER_MAX);
   if (d.ritOwn) {
     // Your own words win over a suggestion; emptied, the field leaves a picked suggestion alone.
     const text = ev.target.value.trim().slice(0, 140);
@@ -178,11 +198,43 @@ function cueHabit(state, ids, why) {
 
 // ---------- 1. Today ----------
 
-function todayStep(d, n, total) {
+/** A habit that isn't ticked today: did it happen? And if not, what got in the way — with a word for tomorrow. */
+function missRow(a, why) {
+  const h = habitById(a.id);
+  if (!h) return '';
+  const id = esc(a.id);
+  const timed = HHMM.test(a.time || '');
+  return `<li class="rit-habit">
+      <div class="rit-habit-top"><strong>${esc(h.title)}</strong><small>${esc(cueText(a.cue))}</small></div>
+      <div class="rit-habit-btns" role="group" aria-label="${esc(h.title)}: did it happen today?">
+        <button class="btn small primary" data-action="ritHabitDid" data-id="${id}">${icon('check')}Did it</button>
+        ${habitLevels(a.id).length > 1 ? `<button class="btn small tonal" data-action="openSmallWin" data-id="${id}">A smaller version</button>` : ''}
+        <button class="btn small ${why ? 'tonal' : 'ghost'}" data-action="ritHabitMiss" data-id="${id}" aria-pressed="${!!why}">Not today</button>
+      </div>
+      ${why ? `<div class="rit-why"><div class="pm-ask">What got in the way? <span class="hint" style="display:inline">optional</span></div>
+        <div class="quick-chips">${Object.entries(MISS_REASONS).map(([k, l]) => `<button type="button" aria-pressed="${why === k}" data-action="ritHabitWhy" data-id="${id}" data-why="${k}">${esc(l)}</button>`).join('')}</div>
+        <p class="rit-tip">${esc(missTip(why, h, timed))}${why === 'forgot' && !timed ? ' <a href="#/habits">Open your habits</a>' : ''}</p></div>` : ''}
+    </li>`;
+}
+
+function todayStep(state, d, n, total) {
+  const log = state.habits.log[store.today()] || {};
+  const habits = store.visibleHabits(state);
+  const open = habits.filter((a) => !log[a.id]);
+  const habitCard = !habits.length ? ''
+    : !open.length ? `<div class="notice ok rit-allhabits">${icon('check')}<div><strong>${habits.length === 1 ? 'Your habit is ticked today.' : `All ${habits.length} habits are ticked today.`}</strong></div></div>`
+      : `<div class="card rit-card rit-habits"><h2>${open.length === 1 ? 'One habit isn’t ticked yet' : `${open.length} habits aren’t ticked yet`}</h2>
+        <p class="muted">Did ${open.length === 1 ? 'it' : 'they'} happen today? Either answer is fine — it’s only so tomorrow can go better.</p>
+        <ul class="rit-habit-list">${open.map((a) => missRow(a, d.missed[a.id])).join('')}</ul></div>`;
   return `${lead(n, total, 'How did today go?', 'No judging, just noticing. It helps you see what works for you.')}
     <div class="card rit-card">
       <div class="rit-faces" role="radiogroup" aria-label="How today went">${FACES.map(([e, l], i) => `<button role="radio" aria-checked="${d.rate === i + 1}" class="rit-face ${d.rate === i + 1 ? 'on' : ''}" data-action="ritRate" data-v="${i + 1}"><span aria-hidden="true">${e}</span><small>${l}</small></button>`).join('')}</div>
-      <label class="field" style="margin:14px 0 0"><span>One thing that helped (or got in the way) <span class="hint">optional</span></span><input type="text" maxlength="80" data-rit-note value="${esc(d.note)}" placeholder="e.g. prepped lunch, skipped the afternoon snack"></label>
+    </div>
+    ${habitCard}
+    <div class="card rit-card rit-three"><h2>Three questions to end the day</h2>
+      <p class="muted">A sentence each is plenty, and every one is optional. Your answers are kept in your <a href="#/diary">diary</a>.</p>
+      ${REFLECT_QUESTIONS.map((x) => `<label class="field rit-q"><span><em class="rit-aim">${esc(x.aim)}</em>${esc(x.q)} <span class="hint">${esc(x.hint)}</span></span><textarea rows="2" maxlength="${ANSWER_MAX}" data-rit-answer="${x.key}" data-change="ritAnswer" placeholder="${esc(x.placeholder)}" enterkeyhint="done">${esc(d.answers[x.key] || '')}</textarea></label>`).join('')}
+      <p class="muted" style="margin:0;font-size:var(--text-sm)">Why these three? <a href="#/learn/reflect">The evidence</a></p>
     </div>`;
 }
 
@@ -458,7 +510,7 @@ export default {
     if (step === 'done') return `<div class="pm" data-date="${date}">${doneStep(state, date)}</div>`;
     const n = steps.indexOf(step) + 1;
     const d = draftFor(state, date);
-    const body = step === 'today' ? todayStep(d, n, steps.length) : step === 'habits' ? habitsStep(state, n, steps.length) : step === 'meals' ? mealsStep(state, date, n, steps.length)
+    const body = step === 'today' ? todayStep(state, d, n, steps.length) : step === 'habits' ? habitsStep(state, n, steps.length) : step === 'meals' ? mealsStep(state, date, n, steps.length)
       : step === 'move' ? moveStep(state, date, n, steps.length) : step === 'whatif' ? whatIfStep(state, d, n, steps.length) : wakeStep(state, date, n, steps.length);
     const next = steps[n];
     const nextLabel = step === 'habits' && store.visibleHabits(state).length ? 'Yes, these' : next ? `Next: ${STEPS[next].label.toLowerCase()}` : '';
@@ -477,7 +529,34 @@ export default {
     ritRate(el, ev, ctx) {
       const v = Number(el.dataset.v);
       draft.rate = draft.rate === v ? 0 : v;
-      ctx.rerender();
+      saveReflect(ctx, { render: true });
+    },
+    /** One of the three evening questions, saved when you leave the field. */
+    ritAnswer(el, ev, ctx) {
+      const k = el.dataset.ritAnswer;
+      if (!REFLECT_KEYS.includes(k)) return;
+      draft.answers[k] = el.value.trim().slice(0, ANSWER_MAX);
+      saveReflect(ctx); // no redraw: you may be on your way to the next field or the Next button
+    },
+    /** A habit that wasn't ticked: it did happen. */
+    ritHabitDid(el, ev, ctx) {
+      delete draft.missed[el.dataset.id];
+      saveReflect(ctx);
+      toggleHabit(ctx, el.dataset.id);
+    },
+    /** …or it didn't, today ("Not today" again takes that back). */
+    ritHabitMiss(el, ev, ctx) {
+      const id = el.dataset.id;
+      if (draft.missed[id]) delete draft.missed[id];
+      else draft.missed[id] = 'skip';
+      saveReflect(ctx, { render: true });
+    },
+    /** What got in the way (tap the same one again to leave it open). */
+    ritHabitWhy(el, ev, ctx) {
+      const { id, why } = el.dataset;
+      if (!MISS_KEYS.includes(why)) return;
+      draft.missed[id] = draft.missed[id] === why ? 'skip' : why;
+      saveReflect(ctx, { render: true });
     },
     ritSit(el, ev, ctx) {
       const k = el.dataset.k;
@@ -629,7 +708,9 @@ export default {
         // How today went, and the if-then plans for tomorrow (ticked off on Today when you use one).
         const kept = st.ritual?.[date]?.kept;
         st.ritual = { ...(st.ritual || {}), [date]: { situations: d.situations.slice(), plans, ...(kept && JSON.stringify(st.ritual[date].plans) === JSON.stringify(plans) ? { kept } : {}) } };
-        if (d.rate) st.reflect = { ...(st.reflect || {}), [store.today()]: { rate: d.rate, ...(d.note ? { note: d.note } : {}) } };
+        // (What you answered about today is saved as you go — see saveReflect — and kept as it is here.)
+        const r = cleanReflect({ rate: d.rate, note: d.note, ...d.answers, missed: d.missed });
+        if (r) st.reflect = { ...(st.reflect || {}), [store.today()]: r };
         // Ticks for reminders that no longer apply (you changed your mind about a meal) are dropped.
         const p = dayPlan(st, date);
         const live = new Set(planParts(st, date).tasks.map((t) => t.id));

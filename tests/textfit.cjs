@@ -4,7 +4,7 @@
 // Usage: node tests/textfit.cjs [baseUrl]
 const { chromium } = require('playwright');
 const base = process.argv[2] || 'http://localhost:8771/';
-const routes = ['today', 'calendar', 'meals', 'move', 'progress', 'you', 'habits', 'journey', 'body', 'rewards', 'checkin', 'learn', 'settings', 'settings/profile', 'settings/day', 'settings/food', 'settings/movement', 'settings/alarms', 'settings/reminders', 'account', 'inbox', 'plan', 'sos', 'shopping', 'wrap', 'move/session/A'];
+const routes = ['today', 'calendar', 'meals', 'move', 'progress', 'you', 'habits', 'diary', 'journey', 'body', 'rewards', 'checkin', 'learn', 'settings', 'settings/profile', 'settings/day', 'settings/food', 'settings/movement', 'settings/alarms', 'settings/reminders', 'account', 'inbox', 'plan', 'sos', 'shopping', 'wrap', 'move/session/A'];
 const shotDir = '';
 
 const AUDIT = (scale) => {

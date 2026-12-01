@@ -58,7 +58,9 @@ const shots = process.argv[3] || null;
   if ((await page.getAttribute('.pm-step.on', 'href')) !== '#/plan/today') errors.push('the plan should open on how today went');
   await page.click('button[data-action=ritRate][data-v="4"]');
   await page.waitForSelector('.rit-face.on[data-v="4"]');
-  await page.fill('[data-rit-note]', 'prepped lunch');
+  // Three questions end the day; each is optional (one answered here)
+  if ((await page.locator('.rit-three textarea[data-rit-answer]').count()) !== 3) errors.push('three evening questions expected');
+  await page.fill('textarea[data-rit-answer=good]', 'prepped lunch');
   await snap('p0-today');
   await page.click('.pm-bar .btn.primary');
 
@@ -217,7 +219,7 @@ const shots = process.argv[3] || null;
     const s = await state();
     if (s.flags.planned !== date) errors.push('planned flag: ' + s.flags.planned);
     if (s.planned?.[today] !== date) errors.push('the evening should be recorded: ' + JSON.stringify(s.planned));
-    if (s.reflect?.[today]?.rate !== 4 || s.reflect[today].note !== 'prepped lunch') errors.push('how today went should be saved: ' + JSON.stringify(s.reflect));
+    if (s.reflect?.[today]?.rate !== 4 || s.reflect[today].good !== 'prepped lunch') errors.push('how today went should be saved: ' + JSON.stringify(s.reflect));
     const plans = s.ritual?.[date]?.plans || [];
     if (plans.length !== 1 || plans[0].sit !== 'late' || !/freezer/.test(plans[0].text)) errors.push('the if-then plan should be saved: ' + JSON.stringify(s.ritual));
     const xpAfter = await page.evaluate(() => Number(document.querySelector('.xp-chip')?.getAttribute('aria-label').match(/(\d+) XP/)?.[1] || 0));

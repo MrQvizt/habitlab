@@ -1910,3 +1910,85 @@ test('habit times: a time of day you set, or any time — the timeline and the r
   assert.ok(all.every((n) => n.id >= 100000), 'in the range the app clears and reschedules');
   assert.notEqual(habitReminderId(today, 0), reminderId(today, 'morning'));
 });
+
+test('evening reflection and diary: three questions, missed habits, and your own entries, kept safely', async () => {
+  const { REFLECT_QUESTIONS, MISS_REASONS, MISS_KEYS, missTip, cleanReflect, cleanDiary, diaryDays, dayText, ANSWER_MAX, DIARY_MAX_CHARS, DIARY_MAX_ENTRIES } = await import('../js/engine/diary.js');
+  // Three questions, one each for happiness, keeping going and hope — and every one has what a field needs
+  assert.deepEqual(REFLECT_QUESTIONS.map((x) => x.key), ['good', 'proud', 'hope']);
+  assert.deepEqual(REFLECT_QUESTIONS.map((x) => x.aim), ['Happiness', 'Keeping going', 'Hope']);
+  for (const x of REFLECT_QUESTIONS) assert.ok(x.q.endsWith('?') && x.hint && x.placeholder);
+
+  // A day's reflection: any part on its own is worth keeping; rubbish is dropped
+  assert.deepEqual(cleanReflect({ rate: 4 }), { rate: 4 });
+  assert.deepEqual(cleanReflect({ good: '  A walk  ' }), { good: 'A walk' }, 'answers without a rating are kept');
+  assert.deepEqual(cleanReflect({ rate: 9, note: ' prepped lunch ' }), { rate: 5, note: 'prepped lunch' });
+  assert.deepEqual(cleanReflect({ rate: 0, proud: 'x'.repeat(500) }), { proud: 'x'.repeat(ANSWER_MAX) });
+  assert.deepEqual(cleanReflect({ missed: { walk_after_meal: 'forgot', own_abc1: 'skip', 'bad id!': 'time', water_meals: 'because' } }), { missed: { walk_after_meal: 'forgot', own_abc1: 'skip' } });
+  assert.deepEqual(cleanReflect({ missed: { walk_after_meal: 'forgot', gone: 'time' } }, ['walk_after_meal']), { missed: { walk_after_meal: 'forgot' } });
+  for (const junk of [null, undefined, 'x', 7, [], {}, { rate: 'high' }, { good: '   ' }, { missed: [] }, { missed: { a: 1 } }]) assert.equal(cleanReflect(junk), null);
+
+  // What got in the way → one kind, practical sentence; never a telling-off
+  assert.deepEqual(MISS_KEYS, ['skip', ...Object.keys(MISS_REASONS)]);
+  const walk = { title: '10-minute walk after a meal', tiny: 'Walk for 2 minutes after one meal' };
+  for (const k of MISS_KEYS) {
+    const tip = missTip(k, walk);
+    assert.ok(tip.length > 20 && tip.length < 200, `${k}: ${tip}`);
+    assert.doesNotMatch(tip, /should have|failed|lazy|excuse|must\b/i, tip);
+  }
+  assert.match(missTip('forgot', walk, false), /time of day.*reminder/);
+  assert.doesNotMatch(missTip('forgot', walk, true), /reminder/, 'it already has a time: a reminder isn’t the answer');
+  assert.match(missTip('time', walk), /Walk for 2 minutes after one meal/);
+  assert.match(missTip('tired', walk), /Walk for 2 minutes after one meal/);
+  assert.match(missTip('mood', walk), /^That’s normal/);
+  assert.match(missTip('nonsense', walk), /don’t miss twice/);
+  assert.ok(missTip('time', {}).includes('the small version'));
+
+  // Diary entries: cleaned, in order, ids unique, capped
+  const entries = cleanDiary([
+    { id: 'b', date: '2026-12-01', time: '21:10', text: ' Evening ' },
+    { id: 'a', date: '2026-12-01', time: '08:00', text: 'Morning' },
+    { date: '2026-11-30', text: 'Yesterday' },
+    { id: 'b', date: '2026-12-02', text: 'Same id again' },
+    { date: 'someday', text: 'no date' }, { date: '2026-12-01', text: '   ' }, null, 'x',
+    { id: 'long', date: '2026-12-03', time: '99:99', text: 'y'.repeat(5000) },
+  ]);
+  assert.deepEqual(entries.map((e) => [e.date, e.time || '', e.text.slice(0, 13)]), [['2026-11-30', '', 'Yesterday'], ['2026-12-01', '08:00', 'Morning'], ['2026-12-01', '21:10', 'Evening'], ['2026-12-02', '', 'Same id again'], ['2026-12-03', '', 'yyyyyyyyyyyyy']]);
+  assert.equal(new Set(entries.map((e) => e.id)).size, entries.length, 'ids unique');
+  assert.equal(entries[4].text.length, DIARY_MAX_CHARS);
+  assert.deepEqual(cleanDiary('nope'), []);
+  const many = cleanDiary(Array.from({ length: DIARY_MAX_ENTRIES + 50 }, (_, i) => ({ date: addDays('2024-01-01', i), text: `day ${i}` })));
+  assert.equal(many.length, DIARY_MAX_ENTRIES);
+  assert.equal(many[many.length - 1].text, `day ${DIARY_MAX_ENTRIES + 49}`, 'the newest are the ones kept');
+
+  // Your journey by day, newest first: evening answers and diary entries side by side
+  const state = {
+    reflect: {
+      '2026-12-01': { rate: 4, good: 'A walk in the sun', hope: 'Coffee with Sam', missed: { walk_after_meal: 'forgot', water_meals: 'time' } },
+      '2026-11-29': { rate: 2 },
+      '2026-11-28': {},
+    },
+    habits: { log: { '2026-12-01': { water_meals: true } } },
+    diary: entries,
+  };
+  const days = diaryDays(state);
+  assert.deepEqual(days.map((d) => d.date), ['2026-12-03', '2026-12-02', '2026-12-01', '2026-11-30', '2026-11-29']);
+  const d1 = days.find((d) => d.date === '2026-12-01');
+  assert.equal(d1.rate, 4);
+  assert.deepEqual(d1.answers.map((a) => [a.key, a.q, a.text]), [['good', 'What went well today?', 'A walk in the sun'], ['hope', 'What are you looking forward to tomorrow?', 'Coffee with Sam']]);
+  assert.deepEqual(d1.missed, [{ id: 'walk_after_meal', reason: 'forgot' }], 'a habit ticked after all is no longer listed as missed');
+  assert.deepEqual(d1.entries.map((e) => e.text), ['Morning', 'Evening']);
+  assert.deepEqual(days.find((d) => d.date === '2026-11-29'), { date: '2026-11-29', rate: 2, note: '', answers: [], missed: [], entries: [] });
+  assert.deepEqual(diaryDays({}), []);
+
+  // Sharing a day: your words, not the habits you missed
+  const shared = dayText(d1, 'Tuesday 1 December');
+  assert.equal(shared, 'Tuesday 1 December\n\nWhat went well today?\nA walk in the sun\n\nWhat are you looking forward to tomorrow?\nCoffee with Sam\n\nMorning\n\nEvening');
+  assert.doesNotMatch(shared, /forgot|walk after a meal/i);
+
+  // Saved and loaded through the store
+  const { migrate, emptyState } = await import('../js/store.js');
+  const s = migrate({ ...emptyState(), reflect: { '2026-12-01': { good: ' fine ', missed: { walk_after_meal: 'tired' } }, nope: { rate: 3 } }, diary: [{ date: '2026-12-01', text: 'Hello' }, { date: 'x', text: 'y' }] });
+  assert.deepEqual(s.reflect, { '2026-12-01': { good: 'fine', missed: { walk_after_meal: 'tired' } } });
+  assert.deepEqual(s.diary.map((e) => [e.date, e.text]), [['2026-12-01', 'Hello']]);
+  assert.deepEqual(migrate({ ...emptyState(), diary: undefined }).diary, [], 'a save from before the diary');
+});
