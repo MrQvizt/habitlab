@@ -1,6 +1,7 @@
 package com.mrqvizt.habitlab.alarm;
 
 import android.app.AlarmManager;
+import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
@@ -11,6 +12,7 @@ import com.mrqvizt.habitlab.MainActivity;
 import java.util.Calendar;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * Schedules each alarm's next occurrence with AlarmManager.setAlarmClock: exact, allowed through
@@ -114,6 +116,39 @@ public final class AlarmScheduler {
             codes.append(s.code()).append(':').append(s.id).append(',');
         }
         AlarmStore.setScheduledCodes(ctx, codes.toString());
+    }
+
+    /**
+     * Meals you have logged in the app (`routes`: where their alarms lead) need no more asking: a snooze
+     * of that meal's alarm is dropped, one that is ringing stops, and its chime leaves the notification
+     * shade. Call before scheduleAll, which would otherwise line the snooze up again.
+     */
+    public static void silenceLogged(Context ctx, Set<String> routes) {
+        if (routes == null || routes.isEmpty()) return;
+        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        AlarmStore.Alarm s = AlarmStore.snoozed(ctx);
+        if (s != null && AlarmStore.isLoggedMeal(s.kind, s.route, routes)) {
+            AlarmStore.clearSnooze(ctx);
+            AlarmStore.setAutoPending(ctx, false);
+            if (nm != null) nm.cancel(AlarmService.AUTO_ID); // "Snoozed: … rings again at …"
+        }
+        if (AlarmService.ringingId != null && AlarmStore.isLoggedMeal(AlarmService.ringingKind, AlarmService.ringingRoute, routes)) {
+            try {
+                ctx.startService(new Intent(ctx, AlarmService.class).setAction(AlarmService.ACTION_DISMISS));
+            } catch (Exception ignored) {
+                // not allowed to start the service right now: the alarm's own buttons still stop it
+            }
+        }
+        String chime = AlarmStore.chimeRoute(ctx);
+        if (chime != null && routes.contains(chime)) {
+            AlarmStore.setChimeRoute(ctx, null);
+            if (nm != null) nm.cancel(AlarmService.CHIME_ID);
+            try {
+                ctx.startService(new Intent(ctx, AlarmService.class).setAction(AlarmService.ACTION_CHIME_STOP));
+            } catch (Exception ignored) {
+                // the notification is gone; a chime still playing ends by itself in a few seconds
+            }
+        }
     }
 
     /** Each unanswered ring lasts this long, then the alarm snoozes itself. */

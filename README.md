@@ -94,6 +94,8 @@ screenshot tour for design review.
 - **Alarms that lead somewhere:** a meal alarm says what time it is ("Time for lunch — how do you feel about lunch
   right now?") and its button is **Log it**, which opens that meal's log. The wind-down alarm's button is
   **Plan tomorrow**. Either can still be snoozed or switched off with "Not now".
+  - A meal you have already logged (eaten, something else, or skipped) doesn't ring that day: its alarm is
+    left out, a snooze of it is dropped, and a chime or "log it" reminder still on show is cleared.
 
 ## Plan tomorrow
 
@@ -120,6 +122,7 @@ at a glance. Planning earns XP once per evening. The next morning Today lists wh
 | --- | --- |
 | **Calories** | Mifflin–St Jeor × activity factor (1.4–1.85), minus a 350, 500 (default) or 750 kcal deficit. The deficit is capped at ≤1% of body weight and ≤1 kg per week, with floors of 1,200 kcal (women) and 1,500 kcal (men). Targets are recalculated for every 2 kg change in trend weight. |
 | **Learned energy needs** | With ≥14 days of data and ≥80% of days fully logged, the app estimates `TDEE_obs = mean intake − Δtrend × 7700 / days`. It moves 30% toward that estimate each week, capped at ±150 kcal. |
+| **Weigh-ins** | You choose how often (About you → Weight check): every day, once a week on your check-in day, or on weekdays you pick. Today, the quests and the morning reminder ask for a weigh-in only on those days. The trend's smoothing follows the days between weigh-ins (10% a day), so it reads the same daily and doesn't lag for months weekly. With too few weigh-ins in 3 weeks, the pace and the plateau check use the last 6 weeks instead. |
 | **Protein / fibre** | 1.4 g/kg (minimum 1.2) of body weight capped at BMI 30; at least 25 g fibre. |
 | **Meal plan** | 78 recipes. Nutrition is computed from per-ingredient data, and portions are scaled so each day lands within 5% of target. The plan respects diet (omnivore, pescatarian, vegetarian, vegan), 8 allergens, disliked foods, cooking time, budget and variety. It also offers leftovers, swaps, favourites, a recipe browser and an aisle-grouped shopping list. |
 | **Workouts** | Seven progression chains, from a chair sit-to-stand up to goblet squats. They are filtered by equipment (none, bands, dumbbells, gym) and by painful joints (knees, back, shoulders, wrists). Double progression is driven by per-exercise feedback ("too easy", "just right", "too hard", "it hurt"). Strength sessions fall on non-consecutive days. Cardio rises by about 10% a week (10–20 min) toward 150 and then 200–250 min a week. The step goal rises by 500 once it is met on 5 of 7 days, capped at 10,000 (8,000 at 60+). |

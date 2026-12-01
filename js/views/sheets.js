@@ -13,6 +13,7 @@ import { habitById, streak, habitLevels, levelIndex, levelValue } from '../engin
 import { round, weekStart, isoDate, addDays } from '../engine/util.js';
 import { toHHMM } from '../engine/schedule.js';
 import { HOW, howOf, howLabel, dayPlan } from '../engine/prep.js';
+import { weighsDaily, weighDaysText } from '../engine/weigh.js';
 
 const SLOT_ICON = { breakfast: 'today', lunch: 'meals', dinner: 'meals', snack: 'star', snack2: 'star', snack3: 'star' };
 export const slotIcon = (slot) => SLOT_ICON[slot] || 'meals';
@@ -215,7 +216,8 @@ function weighSheetHtml(state, withDate = false) {
   const v = round(weightNum(last, u), 0.1).toFixed(1);
   const step = u === 'imperial' ? 0.2 : 0.1;
   return `<div class="sheet-head"><div><div class="over">Weigh-in</div><h2>${todays ? 'Update today’s weight' : 'Today’s weight'}</h2></div><button class="icon-btn" data-action="sheetClose" aria-label="Close">${icon('x')}</button></div>
-    <p class="muted" style="margin:0">Same time each morning, after the bathroom. Daily numbers bounce with water — the trend is what counts.</p>
+    <p class="muted" style="margin:0">${weighsDaily(state) ? 'Same time each morning, after the bathroom. Daily numbers bounce with water — the trend is what counts.' : 'Same time of the morning each time, after the bathroom. A single number bounces with water — the trend is what counts.'}</p>
+    <p class="muted" style="margin:6px 0 0;font-size:var(--text-sm)">You weigh in ${esc(weighDaysText(state))}. <a href="#/settings/profile">Change how often</a></p>
     <form data-form="sheetWeigh">
       ${withDate ? dateChips() : ''}
       <div class="stepper">

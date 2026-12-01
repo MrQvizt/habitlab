@@ -8,6 +8,7 @@ import { daysBetween } from '../engine/util.js';
 import { openSheet, closeSheet, updateSheet } from '../ui/sheet.js';
 import { toggleHabit, habitLevelsHtml } from './sheets.js';
 import { habitLevels, levelIndex } from '../engine/habits.js';
+import { weighDaysText } from '../engine/weigh.js';
 
 let filter = 'all';
 const CONNECTOR = /^(after|when|before|as soon|once|while|every|at|on|during|whenever)\b/i;
@@ -141,6 +142,9 @@ export default {
     const activeIds = state.habits.active.map((a) => a.id);
     const allEstablished = active.every((a) => isEstablished(a, state.habits.log, date));
     const full = state.habits.active.length >= MAX_ACTIVE;
+    // Habits that wait for a setting (About you → What you track): said out loud, since they still hold a slot.
+    const paused = store.habitTracking(state) ? state.habits.active.filter((a) => store.habitHidden(state, a.id)) : [];
+    const pausedWhy = (id) => (id === 'weigh_daily' ? (store.weighing(state) ? `you weigh in ${weighDaysText(state)}` : 'the weight check is off') : 'calorie counting is off');
     const suggested = suggestNext(activeIds.concat(state.habits.retired.map((r) => r.id)), state.profile).slice(0, 3);
     const retiredIds = state.habits.retired.map((r) => r.id);
     const own = ownHabits();
@@ -168,6 +172,7 @@ export default {
     return `<header class="page-head"><div><div class="eyebrow">${state.habits.active.length} of ${MAX_ACTIVE} active</div><h1>Habits</h1></div>${state.habits.active.length ? '<button class="btn small tonal" data-action="quickHabits">Forgot one?</button>' : ''}</header>
       <p class="muted" style="margin:-8px 0 14px">Small actions tied to something you already do. One missed day doesn’t matter — just don’t miss twice.</p>
       ${active.length ? `<div class="card tight"><ul class="rows">${rows}</ul></div>` : `<div class="card empty-state">${icon('habits')}<strong>No active habits</strong>Pick one small habit from the library below.</div>`}
+      ${paused.length ? `<p class="muted habits-paused" style="font-size:var(--text-sm);margin:10px 2px 0">Paused: ${paused.map((a) => `“${esc(names[a.id] || habitById(a.id)?.title || a.id)}”, because ${esc(pausedWhy(a.id))}`).join('; ')}. ${paused.length > 1 ? 'They keep their places' : 'It keeps its place'} and history. <a href="#/settings/profile">Change</a></p>` : ''}
       ${active.length ? `<div class="section-head"><h2>Last 4 weeks</h2></div><div class="card">${habitGrid(active.map((a) => a.id), state.habits.log, date, 28, names)}</div>` : ''}
       ${full ? `${ownCard(true)}<details class="card" style="margin-top:12px" ${filter === 'own' ? 'open' : ''}><summary class="row nowrap" style="cursor:pointer;list-style:none"><span class="slot-ico">${icon('plus')}</span><span class="grow"><strong>Browse habits (${library.length})</strong><span style="display:block;font-size:var(--text-sm);color:var(--ink-3)">All 3 slots are in use — tap “Swap in” to trade one</span></span>${icon('chevron')}</summary><div style="margin-top:12px">${libraryBlock()}</div></details>`
         : `<div class="section-head"><h2>Add a habit</h2><span class="meta">${active.length && !allEstablished ? 'Add one when the current ones feel easy' : 'Start with one or two'}</span></div>${ownCard(false)}${libraryBlock()}`}

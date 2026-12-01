@@ -245,4 +245,19 @@ public final class AlarmStore {
     public static void clearSnooze(Context c) {
         prefs(c).edit().remove("snooze_alarm").remove("snooze_at").apply();
     }
+
+    // ---------- meals already logged: their alarm has nothing left to ask ----------
+    /** Is this the alarm of a meal the app says is logged? `routes`: where the alarms of today's logged meals lead. */
+    public static boolean isLoggedMeal(String kind, String route, Set<String> routes) {
+        return "meal".equals(kind) && route != null && routes != null && routes.contains(route);
+    }
+
+    /** Where the chime that is on show (or was shown last) leads, so it can be cleared once that meal is logged. */
+    public static String chimeRoute(Context c) {
+        return prefs(c).getString("chime_route", null);
+    }
+
+    public static void setChimeRoute(Context c, String route) {
+        prefs(c).edit().putString("chime_route", route).apply();
+    }
 }

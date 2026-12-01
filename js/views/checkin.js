@@ -4,6 +4,7 @@ import * as store from '../store.js';
 import { weeklyReview, applyRecs, BARRIER_OPTIONS } from '../engine/adjust.js';
 import { habitById, MAX_ACTIVE } from '../engine/habits.js';
 import { daysBetween, round } from '../engine/util.js';
+import { weighsDaily } from '../engine/weigh.js';
 
 let review = null; // {answers, result}
 
@@ -28,10 +29,12 @@ function form(state) {
   const u = state.profile.units === 'imperial' ? 'imperial' : 'metric';
   const weigh = store.weighing(state);
   const weighedToday = state.weights.some((w) => w.date === date);
+  // Weighing weekly with your check-in: this is the day, so the field leads with that.
+  const weighDay = !weighsDaily(state) && store.weighDue(state, date);
   return html`<header class="page-head"><div><div class="eyebrow">Weekly</div><h1>Check-in</h1></div></header>
     <p class="muted" style="margin:-8px 0 14px">Be honest — there are no wrong answers, and the plan only changes in small steps.</p>
     <form data-form="review" class="card">
-      ${weigh && !weighedToday ? `<label class="field"><span>Today’s weight (optional)</span><div class="inline-inputs"><input type="number" name="w" step="0.1" inputmode="decimal"><span class="unit">${u === 'imperial' ? 'lb' : 'kg'}</span></div></label>` : ''}
+      ${weigh && !weighedToday ? `<label class="field"><span>Today’s weight ${weighDay ? '<span class="hint">It’s your weigh-in day. Step on the scale first if you haven’t yet.</span>' : '(optional)'}</span><div class="inline-inputs"><input type="number" name="w" step="0.1" inputmode="decimal"><span class="unit">${u === 'imperial' ? 'lb' : 'kg'}</span></div></label>` : ''}
       ${scale('adherence', 'How closely did you follow the plan this week?', 'Not at all', 'Nearly always')}
       ${scale('hunger', 'How hungry have you felt?', 'Rarely', 'Very often')}
       ${scale('energy', 'How has your energy been?', 'Exhausted', 'Great')}

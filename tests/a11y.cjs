@@ -18,7 +18,34 @@ const routes = ['today', 'meals', 'move', 'habits', 'progress', 'journey', 'body
     const audit = async (label) => {
       await page.waitForTimeout(600);
       if (!(await page.evaluate(() => !!window.axe))) await page.addScriptTag({ content: axeSource });
-      const v = await page.evaluate(async () => (await window.axe.run(document, { resultTypes: ['violations'], runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa', 'best-practice'] })).violations);
+      const v = await page.evaluate(async () => {
+        const found = (await window.axe.run(document, { resultTypes: ['violations'], runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa', 'best-practice'] })).violations;
+        // A target that only fails because the sticky bars cover part of it where the page happens to be
+        // scrolled is not too small: bring it to the middle of the screen and measure it again. (Which row
+        // lands under the bars changes with the day's plan, so the result used to depend on the weekday.)
+        const out = [];
+        for (const x of found) {
+          if (x.id !== 'target-size') {
+            out.push(x);
+            continue;
+          }
+          const still = [];
+          for (const n of x.nodes) {
+            const el = n.target.length === 1 ? document.querySelector(n.target[0]) : null;
+            if (!el) {
+              still.push(n);
+              continue;
+            }
+            const y = window.scrollY;
+            el.scrollIntoView({ block: 'center', behavior: 'instant' });
+            const again = (await window.axe.run(el, { resultTypes: ['violations'], runOnly: { type: 'rule', values: ['target-size'] } })).violations;
+            window.scrollTo({ top: y, behavior: 'instant' });
+            if (again.length) still.push(n);
+          }
+          if (still.length) out.push({ ...x, nodes: still });
+        }
+        return out;
+      });
       checks++;
       for (const x of v) problems.push(`${scheme} ${label}: ${x.impact} ${x.id} — ${x.nodes.slice(0, 2).map((n) => n.target.join(' ')).join(', ')}`);
     };

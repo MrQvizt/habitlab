@@ -11,6 +11,7 @@ import { daySchedule } from './schedule.js';
 import { mealTimesOn, howOf } from './prep.js';
 import { weekBody } from './body.js';
 import { quietOn, isHeld, mealChimesOn } from './alarms.js';
+import { weighsOn, weighsDaily } from './weigh.js';
 
 export const DEFAULT_REMINDERS = {
   enabled: false,
@@ -57,6 +58,13 @@ export function reminderId(date, slot) {
   return 100000 + dayNum * 10 + DAY_SLOTS.indexOf(slot);
 }
 
+/** The ids of today's "log it" reminders for meals that are logged by now: one that already arrived can be cleared away. */
+export function loggedMealReminderIds(state, now = new Date()) {
+  const today = isoDate(now);
+  const log = state.mealLog?.[today] || {};
+  return ['breakfast', 'lunch', 'dinner'].filter((slot) => log[slot]).map((slot) => reminderId(today, slot));
+}
+
 function at(date, hhmm) {
   const [h, m] = String(hhmm || '12:00').split(':').map(Number);
   const d = parseDate(date);
@@ -84,7 +92,7 @@ export function buildReminders(state, now, ctx = {}) {
   const r = { ...DEFAULT_REMINDERS, ...(state.reminders || {}) };
   if (!r.enabled || !state.profile) return [];
   const habitsOnly = !!ctx.habitsOnly;
-  const weighing = ctx.weighing ?? !habitsOnly; // the morning reminder asks for a weigh-in only when you weigh
+  const weighs = ctx.weighing ?? !habitsOnly; // the morning reminder asks for a weigh-in only when you weigh
   const days = ctx.days ?? 7;
   const today = isoDate(now);
   const out = [];
@@ -99,7 +107,8 @@ export function buildReminders(state, now, ctx = {}) {
     const date = addDays(today, i);
     const isToday = i === 0;
     quiet = quietOn(state, date, now);
-    const q = isToday ? quests(state, date, { habitsOnly, weighing, habits: ctx.habits !== false }) : null;
+    const weighing = weighs && weighsOn(state, date); // … and only on your weigh-in days
+    const q = isToday ? quests(state, date, { habitsOnly, weighing: weighs, habits: ctx.habits !== false }) : null;
     const qDone = (id) => !!q?.find((x) => x.id === id)?.done;
     const meals = mealsFor(state, date);
     const log = state.mealLog?.[date] || {};
@@ -111,7 +120,7 @@ export function buildReminders(state, now, ctx = {}) {
       const first = meals[0] ? byId(meals[0].recipeId)?.name : null;
       // Packed something last night? The morning is when it needs remembering.
       const packed = meals.some((m) => howOf(state, date, m.slot) === 'packed') ? ' 🥡 Your packed food is in the fridge — take it with you.' : '';
-      push(date, 'morning', r.morning, weighing ? 'Good morning — weigh in' : 'Good morning',
+      push(date, 'morning', r.morning, weighing ? (weighsDaily(state) ? 'Good morning — weigh in' : 'Good morning — it’s weigh-in day') : 'Good morning',
         (weighing ? `Step on the scale for +5 XP, then ${first ? `breakfast: ${first}` : 'check today’s plan'}.` : `Today starts with ${first || 'a good breakfast'}. Your quests are ready.`) + packed, '#/today');
     } else if (r.morningOn && r.morning && !weighing && !isToday) {
       push(date, 'morning', r.morning, 'Good morning', 'Your quests for today are ready.', '#/today');

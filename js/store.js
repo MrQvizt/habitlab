@@ -2,6 +2,7 @@
 import { isoDate, weekStart, daysBetween, hashString, weekdayOf, dateInWeek, planDayFor, setWeekStart } from './engine/util.js';
 import { dailyTargets, estimateTdee } from './engine/calc.js';
 import { latestTrend } from './engine/trend.js';
+import { WEIGH_FREQS, weighsOn, weighsDaily } from './engine/weigh.js';
 import { planWeek } from './engine/meals.js';
 import { initialProgress, weekSchedule, applyMoves } from './engine/workouts.js';
 import { screen } from './engine/safety.js';
@@ -200,6 +201,9 @@ export function sanitize(s) {
       habitsOnly: !!p.habitsOnly,
       // "Weight check". Saves from before it had a switch of its own showed weighing exactly when they showed calories.
       weighing: typeof p.weighing === 'boolean' ? p.weighing : !p.habitsOnly,
+      // How often you weigh in: every day, on your check-in day, or on weekdays you chose (engine/weigh.js).
+      weighFreq: oneOf(p.weighFreq, WEIGH_FREQS, 'daily'),
+      weighDays: subset((Array.isArray(p.weighDays) ? p.weighDays : []).map(Number), [0, 1, 2, 3, 4, 5, 6]).sort(),
       habitTracking: p.habitTracking !== false,
       demo: !!p.demo,
     };
@@ -425,20 +429,28 @@ export function weighing(state) {
   return typeof p.weighing === 'boolean' ? p.weighing : !p.habitsOnly;
 }
 
+/** A weigh-in is asked for on this date: "Weight check" is on, and it is one of your weigh-in days. */
+export function weighDue(state, date = today()) {
+  return weighing(state) && weighsOn(state, date);
+}
+
 /** "Habit tracking" is on: your habits on Today, in the evening plan, the Habits ring and the habits quest. */
 export function habitTracking(state) {
   return state.profile?.habitTracking !== false;
 }
 
-/** A habit that is paused for now: any habit without habit tracking, logging calories without calorie numbers, weighing daily without weighing. */
+/**
+ * A habit that is paused for now: any habit without habit tracking, logging calories without calorie
+ * numbers, weighing daily without weighing — or when you chose to weigh in less often than every day.
+ */
 export function habitHidden(state, id) {
-  return !habitTracking(state) || (id === 'log_meals' && habitsOnly(state)) || (id === 'weigh_daily' && !weighing(state));
+  return !habitTracking(state) || (id === 'log_meals' && habitsOnly(state)) || (id === 'weigh_daily' && (!weighing(state) || !weighsDaily(state)));
 }
 /** Active habits to show (the paused ones left out; none at all without habit tracking). */
 export function visibleHabits(state) {
   if (!habitTracking(state)) return [];
   const noKcal = habitsOnly(state);
-  const noWeigh = !weighing(state);
+  const noWeigh = !weighing(state) || !weighsDaily(state);
   return noKcal || noWeigh ? state.habits.active.filter((a) => !((a.id === 'log_meals' && noKcal) || (a.id === 'weigh_daily' && noWeigh))) : state.habits.active;
 }
 
