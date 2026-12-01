@@ -4,24 +4,23 @@
 // Server side: functions (hl_publish / hl_calendar / hl_signups …) over locked tables.
 //
 // Supporters: someone with a supporter account can follow your link. You choose what your
-// supporters see besides that (streak, habits, movement, weight change): a default for everyone,
-// adjusted for one person where you like. Your phone then publishes a short summary of exactly
-// those parts, and nothing while nobody may see anything (js/engine/support.js).
+// supporters see besides that (streak, habits, movement, health rings, weight change): a default
+// that every new supporter starts with, then each person's own switches. Your phone publishes a
+// short summary of exactly the parts someone may see — a supporter, or whoever joins next through
+// the default — and nothing else (js/engine/support.js).
 import { esc, icon } from './ui/dom.js';
 import * as store from './store.js';
 import { addDays } from './engine/util.js';
 import { expand } from './engine/recur.js';
 import { progressSummary, cleanAccess, SECTION_IDS } from './engine/support.js';
+import { SUPABASE_URL, PUBLISHABLE_KEY, SHARE_BASE } from './config.js';
 
-export const SUPABASE_URL = 'https://jwjabhcebwnzhfphsuwg.supabase.co';
-// Publishable key: safe to ship in an app (it only reaches the four functions above).
-export const PUBLISHABLE_KEY = 'sb_publishable_wRKoEGC_8OtpR9SoT8tGkQ_Z9rhDWjl';
-export const SHARE_BASE = 'https://habitlab-eight.vercel.app/';
+export { SUPABASE_URL, PUBLISHABLE_KEY, SHARE_BASE };
 
 let signups = []; // [{event, name, at}] for your calendar
 let cheers = []; // [{id, name, message, at}] newest first
-let supporters = []; // [{id, name, access, own, at}] people with a supporter account who follow you (own: adjusted for them)
-let defaultAccess = []; // what everyone who supports you sees, unless you adjusted it for them
+let supporters = []; // [{id, name, access, at}] people with a supporter account who follow you, each with what they see
+let defaultAccess = []; // what a new supporter starts with
 let lastFetch = 0;
 
 export async function rpc(fn, args) {
@@ -44,7 +43,12 @@ export async function rpc(fn, args) {
 const randomHex = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, '0')).join('');
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : `${randomHex(4)}-${randomHex(2)}-4${randomHex(2).slice(1)}-a${randomHex(2).slice(1)}-${randomHex(6)}`);
 
-export const shareLink = (state) => (state.share?.id ? `${SHARE_BASE}#/join/${state.share.id}` : '');
+/**
+ * Your link. It goes to /j/<id>, which chat apps can read to draw a preview ("Alex has asked for your
+ * support") and which sends a person on to the invitation, #/join/<id> (api/invite.js). Links from
+ * before, ending in #/join/<id>, keep working.
+ */
+export const shareLink = (state) => (state.share?.id ? `${SHARE_BASE}j/${state.share.id}` : '');
 export const signupsFor = (eventId) => signups.filter((s) => s.event === eventId);
 export const cheersList = () => cheers;
 export const supportersList = () => supporters;
@@ -64,7 +68,7 @@ export function inboxItems(state) {
   const items = [
     ...cheers.map((c) => ({ kind: 'cheer', at: c.at, name: c.name, text: c.message, unread: seenAt == null ? c.id > (state.share?.seen || 0) : Date.parse(c.at) > seenAt })),
     ...signups.map((x) => ({ kind: 'join', at: x.at, name: x.name, text: titles[x.event] || 'one of your activities', unread: seenAt != null && Date.parse(x.at) > seenAt })),
-    ...supporters.map((x) => ({ kind: 'supporter', at: x.at, name: x.name, text: x.access.length ? (x.own ? 'Supports you' : 'Supports you — sees what you show by default') : 'Wants to support you — choose what they can see', unread: x.id > (state.share?.supSeen || 0), waiting: !x.access.length })),
+    ...supporters.map((x) => ({ kind: 'supporter', at: x.at, name: x.name, text: x.access.length ? 'Supports you' : 'Wants to support you — choose what they can see', unread: x.id > (state.share?.supSeen || 0), waiting: !x.access.length })),
   ];
   return items.sort((a, b) => String(b.at).localeCompare(String(a.at)));
 }
@@ -77,7 +81,7 @@ export function cheerCardHtml(state) {
   const first = fresh[0];
   if (fresh.length === 1 && first.kind === 'supporter') {
     const waiting = first.waiting; // they see nothing yet: you haven't chosen a default
-    return `<a class="card cheer-card inbox-note" href="#/supporters"><span class="cal-emoji" aria-hidden="true">🤝</span><span class="grow"><strong>${esc(first.name)} ${waiting ? 'wants to support you' : 'is supporting you now'}</strong><small class="muted">${waiting ? 'Choose what they can see' : 'They see what you show by default'}</small></span>${icon('chevron')}</a>`;
+    return `<a class="card cheer-card inbox-note" href="#/supporters"><span class="cal-emoji" aria-hidden="true">🤝</span><span class="grow"><strong>${esc(first.name)} ${waiting ? 'wants to support you' : 'is supporting you now'}</strong><small class="muted">${waiting ? 'Choose what they can see' : 'They started with your default — tap to change it for them'}</small></span>${icon('chevron')}</a>`;
   }
   const line = fresh.length === 1 ? (first.kind === 'cheer' ? `${esc(first.name)} sent you a cheer` : `${esc(first.name)} is joining you`) : `${fresh.length} new messages from friends`;
   return `<a class="card cheer-card inbox-note" href="#/inbox"><span class="cal-emoji" aria-hidden="true">💌</span><span class="grow"><strong>${line}</strong><small class="muted">Open your inbox</small></span>${icon('chevron')}</a>`;
@@ -139,7 +143,7 @@ export async function refresh(ctx, force = false) {
     if (sup) {
       const had = new Set(supporters.map((x) => x.id));
       const fresh = sup.filter((x) => !had.has(x.id) && x.id > (ctx.state.share?.supSeen || 0));
-      const waiting = fresh.some((x) => !x.access.length); // someone sees nothing yet: your default is empty
+      const waiting = fresh.some((x) => !x.access.length); // someone sees nothing yet: you have no default
       if (supportersLoaded && fresh.length && !location.hash.startsWith('#/supporters')) ctx.toast(fresh.length === 1 ? `🤝 ${fresh[0].name} ${waiting ? 'wants to support you' : 'is supporting you now'}` : `🤝 ${fresh.length} people ${waiting ? 'want to support you' : 'are supporting you now'}`, { action: { label: waiting ? 'Choose' : 'See', run: () => ctx.go('#/supporters') } });
       supporters = sup;
       defaultAccess = set.default;
@@ -167,16 +171,19 @@ export async function refresh(ctx, force = false) {
 
 // ---------- Supporters: who follows you, what each sees, and the summary your phone publishes ----------
 let supportersLoaded = false; // the list has come from the service at least once since the app opened
-const cleanSupporters = (list) => (Array.isArray(list) ? list.filter((x) => x && Number.isInteger(x.id) && typeof x.name === 'string').slice(0, 60).map((x) => ({ id: x.id, name: x.name.slice(0, 40), access: cleanAccess(x.access), own: x.own !== false, at: typeof x.at === 'string' ? x.at : '' })) : null);
+const cleanSupporters = (list) => (Array.isArray(list) ? list.filter((x) => x && Number.isInteger(x.id) && typeof x.name === 'string').slice(0, 60).map((x) => ({ id: x.id, name: x.name.slice(0, 40), access: cleanAccess(x.access), at: typeof x.at === 'string' ? x.at : '' })) : null);
 /** Your default and who supports you, as the service answers. */
 const cleanSettings = (r) => (r && typeof r === 'object' && Array.isArray(r.supporters) ? { default: cleanAccess(r.default), supporters: cleanSupporters(r.supporters) } : null);
 
 /** What you can offer a supporter right now (weight change only while "Weight check" is on). */
 export const shareable = (state) => SECTION_IDS.filter((id) => id !== 'weight' || store.weighing(state));
 
-/** The summary for your supporters: only the parts at least one of them may see. */
+/**
+ * The summary for your supporters: only the parts someone may see — one of them, or (through your
+ * default) whoever joins next, so a new supporter sees it the moment they join.
+ */
 export function summaryFor(state) {
-  const wanted = shareable(state).filter((id) => supporters.some((x) => x.access.includes(id)));
+  const wanted = shareable(state).filter((id) => defaultAccess.includes(id) || supporters.some((x) => x.access.includes(id)));
   if (!wanted.length || !state.profile) return {};
   const date = store.today();
   const plan = store.schedule(state, date);
@@ -229,27 +236,26 @@ export async function publishProgress(ctx) {
 
 /** After every change: your supporters see it a few seconds later (only if someone may see something). */
 export function queueProgress(ctx) {
-  if (!ctx.state.share?.id || !supporters.some((x) => x.access.length)) return;
+  if (!ctx.state.share?.id || !(defaultAccess.length || supporters.some((x) => x.access.length))) return;
   clearTimeout(progressTimer);
   progressTimer = setTimeout(() => publishProgress(ctx), 5000);
 }
 
-/** What everyone who supports you sees, unless you adjusted it for them. New supporters start with it. */
+/** What a new supporter starts with. The people already supporting you keep what they have. */
 export async function setDefaultAccess(ctx, access) {
   const s = ctx.state.share;
   const next = cleanAccess(access);
   await rpc('hl_set_default_access', { p_id: s.id, p_key: s.key, p_access: next });
   defaultAccess = next;
-  supporters = supporters.map((x) => (x.own ? x : { ...x, access: next }));
-  await publishProgress(ctx);
+  await publishProgress(ctx); // the default's parts are kept ready, so whoever joins next sees them at once
 }
 
-/** Adjust what one supporter sees — or, with `access` null, put them back on your default. */
+/** Choose what one supporter sees. */
 export async function setSupporterAccess(ctx, id, access) {
   const s = ctx.state.share;
-  const next = access == null ? null : cleanAccess(access);
+  const next = cleanAccess(access);
   await rpc('hl_set_supporter', { p_id: s.id, p_key: s.key, p_supporter: id, p_access: next });
-  supporters = supporters.map((x) => (x.id === id ? { ...x, access: next ?? defaultAccess, own: next != null } : x));
+  supporters = supporters.map((x) => (x.id === id ? { ...x, access: next } : x));
   await publishProgress(ctx);
 }
 
@@ -340,7 +346,7 @@ export const shareActions = {
   },
   async shareNative(el, ev, ctx) {
     try {
-      await navigator.share({ title: 'Join me', text: `I’m making some healthy changes — join me for a walk or two? ${ctx.state.share?.name ? `— ${ctx.state.share.name}` : ''}`, url: shareLink(ctx.state) });
+      await navigator.share({ title: 'Be in my corner', text: `I’m making some healthy changes — will you be in my corner? ${ctx.state.share?.name ? `— ${ctx.state.share.name}` : ''}`, url: shareLink(ctx.state) });
     } catch (e) {
       /* cancelled */
     }

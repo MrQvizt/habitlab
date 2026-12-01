@@ -1,6 +1,6 @@
 // Ready-made supporter screens for the suites that crawl every screen (a11y, textfit): the service
-// answers with one person followed (showing everything they can) and two supporters — one on the
-// default, one adjusted — so those
+// answers with one person followed (showing everything they can) and two supporters — one with
+// what the default gives, one with less — so those
 // screens open without walking through sign-up. Nothing real is called. See tests/support.cjs for
 // the walkthrough itself.
 const SUPA = 'https://jwjabhcebwnzhfphsuwg.supabase.co';
@@ -31,7 +31,7 @@ async function mockService(context) {
     const answers = {
       hl_following: [person()],
       hl_calendar: { name: 'Alexandra', events: person().events.map(({ mine, ...e }) => e) }, // the invitation behind the link
-      hl_supporter_settings: { default: ['streak'], supporters: [{ id: 3, name: 'Sam', access: ['streak'], own: false, at: now() }, { id: 4, name: 'Maria-Christina', access: ['streak', 'habits'], own: true, at: now() }] },
+      hl_supporter_settings: { default: ['streak', 'habits', 'move', 'rings'], supporters: [{ id: 3, name: 'Sam', access: ['streak', 'habits', 'move', 'rings'], own: false, at: now() }, { id: 4, name: 'Maria-Christina', access: ['streak', 'habits'], own: true, at: now() }] },
       hl_signups: [], hl_cheers: [],
     };
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answers[fn] ?? null) });

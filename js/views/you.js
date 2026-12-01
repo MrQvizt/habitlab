@@ -13,7 +13,7 @@ const row = (href, ic, title, sub = '') => `<li><a class="you-row" href="${href}
 function supportersSub(state) {
   if (!state.share?.id) return 'Let someone follow your progress and cheer you on';
   const list = share.supportersList();
-  const waiting = list.filter((s) => !s.own && !s.access.length).length; // on a default that shows nothing yet
+  const waiting = list.filter((s) => !s.access.length).length; // they see nothing yet
   if (!list.length) return 'Send your link to someone you’d like on your side';
   return `${list.length} ${list.length === 1 ? 'person' : 'people'}${waiting ? ` · ${waiting} waiting for you to choose what they see` : ' · you choose what they see'}`;
 }

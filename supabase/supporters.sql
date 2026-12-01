@@ -1,5 +1,5 @@
 -- Supporters (applied to project "habitlab" as migrations "supporters", "supporter_defaults",
--- "supporter_rings" and "accounts_only"): a second kind of account.
+-- "supporter_rings", "accounts_only" and "supporter_default_start"): a second kind of account.
 -- A supporter logs in, follows the people they support through those people's shared-calendar
 -- links, sees the progress each person chose to show them, joins their open activities and sends
 -- cheers.
@@ -21,8 +21,9 @@
 --   streak  day streak, level, days in        habits  the habits the person shares and the days they were done
 --   move    this week's movement              rings   this week's health rings, as percentages
 --   weight  the change since the start (never the weight itself)
--- The person sets a default for everyone who supports them (nothing, until they choose), and can
--- adjust it for one supporter. A supporter's own `access` is null while they follow the default.
+-- The person sets a default: what a new supporter starts with (nothing, until they choose). Each
+-- supporter then has a list of their own — a copy of the default from the moment they join — which
+-- the person changes for them alone. Changing the default later doesn't change anyone's list.
 create or replace function hl.parts()
 returns text[] language sql immutable set search_path = '' as $$
   select array['streak', 'habits', 'move', 'rings', 'weight']::text[];
@@ -38,7 +39,7 @@ create table if not exists hl.supporters (
   calendar_id uuid not null references hl.calendars(id) on delete cascade,
   user_id uuid not null references auth.users(id) on delete cascade,
   name text not null check (char_length(name) between 1 and 40),
-  access text[], -- null: the person's default
+  access text[], -- their own list: the person's default when they joined, then whatever the person chose for them
   created_at timestamptz not null default now(),
   unique (calendar_id, user_id)
 );
@@ -47,15 +48,15 @@ alter table hl.calendars drop constraint if exists calendars_default_access_chec
 alter table hl.calendars add constraint calendars_default_access_check check (default_access <@ hl.parts());
 alter table hl.supporters drop constraint if exists supporters_access_check;
 alter table hl.supporters add constraint supporters_access_check check (access <@ hl.parts());
--- From the first version (every supporter had a list of their own, empty to start with): a supporter
--- who had been given nothing follows the default from now on; one who had been given something keeps it.
+-- From earlier versions: the column had a default of its own (the first), and for a while a supporter
+-- "on the default" had no list at all (null). Those get the default as it is now, as their own list.
 do $$ begin
   if exists (select 1 from information_schema.columns where table_schema = 'hl' and table_name = 'supporters' and column_name = 'access' and is_nullable = 'NO') then
     alter table hl.supporters alter column access drop not null;
     alter table hl.supporters alter column access drop default;
-    update hl.supporters set access = null where access = '{}';
   end if;
 end $$;
+update hl.supporters s set access = c.default_access from hl.calendars c where c.id = s.calendar_id and s.access is null;
 create index if not exists supporters_user_id_idx on hl.supporters (user_id);
 alter table hl.supporters enable row level security;
 revoke all on hl.supporters from anon, authenticated;
@@ -64,12 +65,14 @@ revoke all on hl.supporters from anon, authenticated;
 alter table hl.signups add column if not exists user_id uuid references auth.users(id) on delete set null;
 create index if not exists signups_user_id_idx on hl.signups (user_id) where user_id is not null;
 
--- Keep only the parts of the summary that at least one supporter may see (nothing is stored "just in case").
+-- Keep only the parts of the summary that someone may see: a supporter, or — through the default —
+-- whoever joins next, so a new supporter sees it at once. Nothing else is stored.
 create or replace function hl.prune_progress(p_id uuid)
 returns void language sql security definer set search_path = '' as $$
   update hl.calendars c
   set progress = (select coalesce(jsonb_object_agg(x.k, x.v), '{}'::jsonb) from jsonb_each(c.progress) as x(k, v)
-                  where exists (select 1 from hl.supporters s where s.calendar_id = c.id and x.k = any(coalesce(s.access, c.default_access))))
+                  where x.k = any(c.default_access)
+                     or exists (select 1 from hl.supporters s where s.calendar_id = c.id and x.k = any(coalesce(s.access, c.default_access))))
   where c.id = p_id;
 $$;
 revoke all on function hl.prune_progress(uuid) from public, anon, authenticated;
@@ -87,17 +90,18 @@ begin
   select coalesce(jsonb_object_agg(x.k, x.v), '{}'::jsonb) into clean
   from jsonb_each(p_progress) as x(k, v)
   where x.k = any(hl.parts()) and jsonb_typeof(x.v) = 'object'
-    and exists (select 1 from hl.supporters s join hl.calendars c on c.id = s.calendar_id
-                where s.calendar_id = p_id and x.k = any(coalesce(s.access, c.default_access)));
+    and (exists (select 1 from hl.calendars c where c.id = p_id and x.k = any(c.default_access))
+      or exists (select 1 from hl.supporters s join hl.calendars c on c.id = s.calendar_id
+                 where s.calendar_id = p_id and x.k = any(coalesce(s.access, c.default_access))));
   update hl.calendars set progress = clean, progress_at = now()
   where id = p_id and key_hash = encode(extensions.digest(coalesce(p_key, ''), 'sha256'), 'hex');
   if not found then raise exception 'not allowed'; end if;
 end $$;
 
--- Who supports you, and what each of them sees ("own": you adjusted it for them; otherwise it is your default).
+-- Who supports you, and what each of them sees ("own": it differs from your default now).
 create or replace function public.hl_supporters(p_id uuid, p_key text)
 returns jsonb language sql security definer set search_path = '' stable as $$
-  select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name, 'access', to_jsonb(coalesce(s.access, c.default_access)), 'own', s.access is not null, 'at', s.created_at) order by s.created_at, s.id), '[]'::jsonb)
+  select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name, 'access', to_jsonb(coalesce(s.access, c.default_access)), 'own', coalesce(s.access, c.default_access) is distinct from c.default_access, 'at', s.created_at) order by s.created_at, s.id), '[]'::jsonb)
   from hl.supporters s join hl.calendars c on c.id = s.calendar_id
   where c.id = p_id and c.key_hash = encode(extensions.digest(coalesce(p_key, ''), 'sha256'), 'hex');
 $$;
@@ -109,7 +113,7 @@ returns jsonb language sql security definer set search_path = '' stable as $$
   from (select 1) one left join hl.calendars c on c.id = p_id and c.key_hash = encode(extensions.digest(coalesce(p_key, ''), 'sha256'), 'hex');
 $$;
 
--- What everyone who supports you sees, unless you adjusted it for them. New supporters start with it.
+-- What a new supporter starts with. It doesn't change what the people already supporting you see.
 create or replace function public.hl_set_default_access(p_id uuid, p_key text, p_access text[])
 returns void language plpgsql security definer set search_path = '' as $$
 declare
@@ -122,12 +126,13 @@ begin
   perform hl.prune_progress(p_id);
 end $$;
 
--- Adjust what one supporter sees — or, with no list at all (null), put them back on your default.
+-- Choose what one supporter sees — or, with no list at all (null), set it to your default as it is now.
 create or replace function public.hl_set_supporter(p_id uuid, p_key text, p_supporter bigint, p_access text[])
 returns void language plpgsql security definer set search_path = '' as $$
 begin
   if not (coalesce(p_access, '{}') <@ hl.parts()) then raise exception 'bad access'; end if;
-  update hl.supporters s set access = case when p_access is null then null else (select coalesce(array_agg(distinct v order by v), '{}') from unnest(p_access) as v) end
+  update hl.supporters s set access = case when p_access is null then (select c.default_access from hl.calendars c where c.id = p_id)
+                                           else (select coalesce(array_agg(distinct v order by v), '{}') from unnest(p_access) as v) end
   where s.id = p_supporter and s.calendar_id = p_id
     and exists (select 1 from hl.calendars c where c.id = p_id and c.key_hash = encode(extensions.digest(coalesce(p_key, ''), 'sha256'), 'hex'));
   if not found then raise exception 'not allowed'; end if;
@@ -152,8 +157,8 @@ end $$;
 -- ---------------------------------------------------------------------------------------------
 -- A supporter (logged in)
 
--- Start supporting the person whose link this is. You see what they show their supporters by default
--- (nothing, until they have chosen).
+-- Start supporting the person whose link this is. You start with what they show a new supporter by
+-- default (nothing, until they have chosen); from then on your list is yours, and theirs to change.
 create or replace function public.hl_follow(p_id uuid, p_name text)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -170,7 +175,8 @@ begin
   else
     if (select count(*) from hl.supporters where calendar_id = p_id) >= 50 then raise exception 'They have a lot of supporters already'; end if;
     if (select count(*) from hl.supporters where user_id = uid) >= 30 then raise exception 'You support a lot of people already'; end if;
-    insert into hl.supporters (calendar_id, user_id, name) values (p_id, uid, n)
+    insert into hl.supporters (calendar_id, user_id, name, access)
+    values (p_id, uid, n, (select c.default_access from hl.calendars c where c.id = p_id))
     on conflict (calendar_id, user_id) do update set name = excluded.name; -- two taps at once: still one supporter
   end if;
   return jsonb_build_object('id', p_id, 'name', host);

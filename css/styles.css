@@ -1957,6 +1957,8 @@ body.no-nav .sup-page { padding-top: 8px; }
 .sup-row { width: 100%; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
 .sup-people .you-row small { white-space: normal; }
 .sup-access { margin: 0 -4px 10px; }
+.sup-saved { min-height: 1.5em; margin: 0 0 8px; font-size: var(--text-sm); }
+.btn[hidden] { display: none; }
 .sup-how { margin: 8px 0 0; padding-left: 18px; color: var(--ink-2); display: grid; gap: 4px; }
 .join-follow { margin-top: 14px; }
 .join-follow h2 { font-size: var(--text-lg); margin: 0 0 6px; }

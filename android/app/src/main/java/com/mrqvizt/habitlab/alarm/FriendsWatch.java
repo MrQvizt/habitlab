@@ -181,11 +181,11 @@ public final class FriendsWatch {
                 if (s == null) continue;
                 long sid = s.optLong("id");
                 if (sid > last && !first) {
-                    // Nothing to see yet (your default is empty): ask. Otherwise say what happened.
+                    // Nothing to see yet (you have no default): ask. Otherwise say what happened.
                     JSONArray access = s.optJSONArray("access");
                     boolean waiting = access == null || access.length() == 0;
                     notify(c, (int) (9000 + (sid % 1000)), "🤝 " + s.optString("name") + (waiting ? " wants to support you" : " is supporting you now"),
-                        waiting ? "Choose what they can see" : "They see what you show by default", "#/supporters");
+                        waiting ? "Choose what they can see" : "They started with your default — tap to change it for them", "#/supporters");
                 }
                 max = Math.max(max, sid);
             }

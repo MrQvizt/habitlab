@@ -186,7 +186,7 @@ const base = process.argv[2] || 'http://localhost:8771/';
   await page.click('form[data-form=shareCreate] button');
   await page.waitForSelector('.share-link input');
   const link = await page.inputValue('.share-link input');
-  if (!/^https:\/\/habitlab-eight\.vercel\.app\/#\/join\/[0-9a-f-]{36}$/.test(link)) errors.push('share link: ' + link);
+  if (!/^https:\/\/habitlab-eight\.vercel\.app\/j\/[0-9a-f-]{36}$/.test(link)) errors.push('share link: ' + link);
   const pub = calls.filter((c) => c.fn === 'hl_publish').at(-1);
   if (!pub || pub.body.p_events.length !== 1 || pub.body.p_events[0].title !== 'Walk with friends' || 'public' in pub.body.p_events[0]) errors.push('publish payload: ' + JSON.stringify(pub?.body));
   if (!pub || pub.body.p_key.length < 32 || pub.body.p_name !== 'Alex') errors.push('publish key/name');
