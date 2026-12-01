@@ -2,6 +2,10 @@
 // new phone. Uses Supabase Auth (same project as the shared calendar) over plain fetch. Your data is
 // stored as one private copy that only you can read (functions hl_my_data / hl_save_my_data, which
 // check who is logged in). The login itself is kept on this device, outside your app data.
+//
+// There are two kinds of account. One is for your own plan. The other is a supporter's: no plan,
+// just a login to follow the people you support (js/support.js). Which kind it is travels with the
+// login ("role"), so logging in on another phone opens the right app.
 import { SUPABASE_URL, PUBLISHABLE_KEY, SHARE_BASE } from './share.js';
 import { mergeStates, isDemo } from './sync.js';
 import * as store from './store.js';
@@ -34,8 +38,9 @@ const listeners = new Set();
 const notify = () => listeners.forEach((f) => f());
 export const onChange = (f) => listeners.add(f);
 
-export const current = () => (session ? { email: session.email, lastSync: session.lastSync || 0, pending: !!pushTimer, confirmed: !!justConfirmed } : null);
+export const current = () => (session ? { email: session.email, lastSync: session.lastSync || 0, pending: !!pushTimer, confirmed: !!justConfirmed, arriving, role: session.role === 'supporter' ? 'supporter' : '', name: session.name || '', follow: session.follow || '' } : null);
 let justConfirmed = false;
+let arriving = false; // just in from an email link: which kind of account it is isn't known yet
 /** Opened from the confirmation email (in a browser): the account page says what to do next. */
 export function markConfirmed() {
   justConfirmed = true;
@@ -79,14 +84,27 @@ async function auth(path, body, { method = 'POST', token } = {}) {
   return json;
 }
 
+/** What the account says about itself: its kind, the name a supporter goes by, a link waiting to be followed. */
+function about(user) {
+  const m = user?.user_metadata && typeof user.user_metadata === 'object' ? user.user_metadata : null;
+  if (!m) return null;
+  return {
+    role: m.role === 'supporter' ? 'supporter' : '',
+    name: typeof m.name === 'string' ? m.name.trim().slice(0, 40) : '',
+    follow: typeof m.follow === 'string' && /^[0-9a-f-]{36}$/i.test(m.follow) ? m.follow : '',
+  };
+}
+
 function keep(tokens, extra = {}) {
   if (!tokens?.access_token) return null;
+  const who = about(tokens.user) || { role: session?.role || '', name: session?.name || '', follow: session?.follow || '' };
   session = {
     access_token: tokens.access_token,
     refresh_token: tokens.refresh_token,
     expires_at: tokens.expires_at || Math.floor(Date.now() / 1000) + (Number(tokens.expires_in) || 3600),
     email: tokens.user?.email || extra.email || session?.email || '',
     lastSync: session?.lastSync || 0,
+    ...who,
     ...extra,
   };
   write(session);
@@ -110,7 +128,8 @@ async function token() {
   }
 }
 
-async function rpc(fn, args = {}) {
+/** Call one of the functions that act for whoever is logged in. */
+export async function rpc(fn, args = {}) {
   const t = await token();
   if (!t) throw new Error('Log in first.');
   let res;
@@ -125,14 +144,33 @@ async function rpc(fn, args = {}) {
   return json;
 }
 
-/** Create an account. Returns { confirm: true } when an email confirmation is needed first. */
-export async function signUp(email, password) {
-  const r = await auth(`signup?redirect_to=${encodeURIComponent(SHARE_BASE)}`, { email, password });
+/**
+ * Create an account. Returns { confirm: true } when an email confirmation is needed first.
+ * `supporter` = { name, follow? } makes it a supporter's account: the name people will see, and the
+ * link they came from, kept with the account so it is followed once they're in (the confirmation
+ * email may open in another browser, where nothing typed here is remembered).
+ */
+export async function signUp(email, password, supporter = null) {
+  const data = supporter ? { role: 'supporter', name: String(supporter.name || '').trim().slice(0, 40), ...(supporter.follow ? { follow: supporter.follow } : {}) } : null;
+  const r = await auth(`signup?redirect_to=${encodeURIComponent(SHARE_BASE)}`, { email, password, ...(data ? { data } : {}) });
   if (r?.access_token) {
-    keep(r, { email });
+    keep(r, { email, ...(data ? { role: data.role, name: data.name, follow: data.follow || '' } : {}) });
     return { confirm: false };
   }
   return { confirm: true };
+}
+
+/** Change what the account says about itself (a supporter's name, or the link that has now been followed). */
+export async function setAbout(data) {
+  const t = await token();
+  if (!t) return;
+  const u = await auth('user', { data }, { method: 'PUT', token: t });
+  const who = about(u);
+  if (who && session) {
+    session = { ...session, ...who };
+    write(session);
+    notify();
+  }
 }
 
 export async function logIn(email, password) {
@@ -177,12 +215,13 @@ export function takeTokensFromUrl() {
   const p = new URLSearchParams(h.slice(1));
   keep({ access_token: p.get('access_token'), refresh_token: p.get('refresh_token'), expires_in: p.get('expires_in'), expires_at: Number(p.get('expires_at')) || undefined });
   const type = p.get('type') || 'signup';
+  arriving = type !== 'recovery';
   history.replaceState(null, '', location.pathname + location.search + (type === 'recovery' ? '#/account/new-password' : '#/account'));
   return { type };
 }
 
-/** Fill in the email for a login that came from a link. */
-async function whoAmI() {
+/** Fill in the email and the kind of account for a login that came from a link. */
+export async function whoAmI() {
   if (session && !session.email) {
     try {
       const u = await auth('user', null, { method: 'GET', token: await token() });
@@ -191,6 +230,7 @@ async function whoAmI() {
       /* fine */
     }
   }
+  arriving = false;
 }
 
 /**

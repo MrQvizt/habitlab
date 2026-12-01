@@ -2,10 +2,15 @@
 // database (project "habitlab"); friends open your link and tap "I'll join". Only what, when and
 // where is shared, plus the names people type when they join. Nothing else leaves the device.
 // Server side: four functions (hl_publish / hl_calendar / hl_join / hl_signups) over locked tables.
+//
+// Supporters: someone with a supporter account can follow your link. You choose, person by person,
+// what else they see (streak, habits, movement, weight change); your phone then publishes a short
+// summary of exactly those parts, and nothing while nobody may see anything (js/engine/support.js).
 import { esc, icon } from './ui/dom.js';
 import * as store from './store.js';
 import { addDays } from './engine/util.js';
 import { expand } from './engine/recur.js';
+import { progressSummary, cleanAccess, SECTION_IDS } from './engine/support.js';
 
 export const SUPABASE_URL = 'https://jwjabhcebwnzhfphsuwg.supabase.co';
 // Publishable key: safe to ship in an app (it only reaches the four functions above).
@@ -14,6 +19,7 @@ export const SHARE_BASE = 'https://habitlab-eight.vercel.app/';
 
 let signups = []; // [{event, name, at}] for your calendar
 let cheers = []; // [{id, name, message, at}] newest first
+let supporters = []; // [{id, name, access, at}] people with a supporter account who follow you
 let lastFetch = 0;
 
 export async function rpc(fn, args) {
@@ -39,6 +45,9 @@ const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : `${randomHex(4)}-$
 export const shareLink = (state) => (state.share?.id ? `${SHARE_BASE}#/join/${state.share.id}` : '');
 export const signupsFor = (eventId) => signups.filter((s) => s.event === eventId);
 export const cheersList = () => cheers;
+export const supportersList = () => supporters;
+/** Supporters you haven't looked at yet. */
+export const newSupporters = (state) => supporters.filter((s) => s.id > (state.share?.supSeen || 0));
 /** Cheers you haven't seen yet (newer than the last one you dismissed). */
 export const newCheers = (state) => cheers.filter((c) => c.id > (state.share?.seen || 0));
 
@@ -52,6 +61,7 @@ export function inboxItems(state) {
   const items = [
     ...cheers.map((c) => ({ kind: 'cheer', at: c.at, name: c.name, text: c.message, unread: seenAt == null ? c.id > (state.share?.seen || 0) : Date.parse(c.at) > seenAt })),
     ...signups.map((x) => ({ kind: 'join', at: x.at, name: x.name, text: titles[x.event] || 'one of your activities', unread: seenAt != null && Date.parse(x.at) > seenAt })),
+    ...supporters.map((x) => ({ kind: 'supporter', at: x.at, name: x.name, text: x.access.length ? 'Supports you' : 'Wants to support you — choose what they can see', unread: x.id > (state.share?.supSeen || 0) })),
   ];
   return items.sort((a, b) => String(b.at).localeCompare(String(a.at)));
 }
@@ -62,6 +72,7 @@ export function cheerCardHtml(state) {
   const fresh = inboxItems(state).filter((x) => x.unread);
   if (!fresh.length) return '';
   const first = fresh[0];
+  if (fresh.length === 1 && first.kind === 'supporter') return `<a class="card cheer-card inbox-note" href="#/supporters"><span class="cal-emoji" aria-hidden="true">🤝</span><span class="grow"><strong>${esc(first.name)} wants to support you</strong><small class="muted">Choose what they can see</small></span>${icon('chevron')}</a>`;
   const line = fresh.length === 1 ? (first.kind === 'cheer' ? `${esc(first.name)} sent you a cheer` : `${esc(first.name)} is joining you`) : `${fresh.length} new messages from friends`;
   return `<a class="card cheer-card inbox-note" href="#/inbox"><span class="cal-emoji" aria-hidden="true">💌</span><span class="grow"><strong>${line}</strong><small class="muted">Open your inbox</small></span>${icon('chevron')}</a>`;
 }
@@ -116,8 +127,15 @@ export async function refresh(ctx, force = false) {
   if (!s?.id || (!force && Date.now() - lastFetch < 20000)) return;
   lastFetch = Date.now();
   try {
-    const [list, ch] = await Promise.all([rpc('hl_signups', { p_id: s.id, p_key: s.key }), rpc('hl_cheers', { p_id: s.id, p_key: s.key }).catch(() => cheers)]);
-    const changed = (Array.isArray(list) && JSON.stringify(list) !== JSON.stringify(signups)) || (Array.isArray(ch) && JSON.stringify(ch) !== JSON.stringify(cheers));
+    const [list, ch, sup] = await Promise.all([rpc('hl_signups', { p_id: s.id, p_key: s.key }), rpc('hl_cheers', { p_id: s.id, p_key: s.key }).catch(() => cheers), rpc('hl_supporters', { p_id: s.id, p_key: s.key }).then(cleanSupporters).catch(() => null)]);
+    const changed = (Array.isArray(list) && JSON.stringify(list) !== JSON.stringify(signups)) || (Array.isArray(ch) && JSON.stringify(ch) !== JSON.stringify(cheers)) || (sup && JSON.stringify(sup) !== JSON.stringify(supporters));
+    if (sup) {
+      const had = new Set(supporters.map((x) => x.id));
+      const fresh = sup.filter((x) => !had.has(x.id) && x.id > (ctx.state.share?.supSeen || 0));
+      if (supportersLoaded && fresh.length && !location.hash.startsWith('#/supporters')) ctx.toast(fresh.length === 1 ? `🤝 ${fresh[0].name} wants to support you` : `🤝 ${fresh.length} people want to support you`, { action: { label: 'Choose', run: () => ctx.go('#/supporters') } });
+      supporters = sup;
+      supportersLoaded = true;
+    }
     if (loadedOnce && Array.isArray(list)) {
       const had = new Set(signups.map((x) => `${x.event}|${x.name}`));
       const titles = titlesFor(ctx.state);
@@ -130,11 +148,105 @@ export async function refresh(ctx, force = false) {
     loadedOnce = true;
     // Seen in the app: the phone won't notify about these again.
     const p = window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.HabitAlarm : null;
-    p?.friendsSeen?.({ signups, cheer: cheers[0]?.id || 0 }).catch(() => {});
+    p?.friendsSeen?.({ signups, cheer: cheers[0]?.id || 0, supporter: supporters.reduce((m, x) => Math.max(m, x.id), 0) }).catch(() => {});
     if (changed) ctx.rerender();
+    publishProgress(ctx); // a new day, or a supporter's access changed on another phone
   } catch (e) {
     /* offline: keep what we have */
   }
+}
+
+// ---------- Supporters: who follows you, what each sees, and the summary your phone publishes ----------
+let supportersLoaded = false; // the list has come from the service at least once since the app opened
+const cleanSupporters = (list) => (Array.isArray(list) ? list.filter((x) => x && Number.isInteger(x.id) && typeof x.name === 'string').slice(0, 60).map((x) => ({ id: x.id, name: x.name.slice(0, 40), access: cleanAccess(x.access), at: typeof x.at === 'string' ? x.at : '' })) : null);
+
+/** What you can offer a supporter right now (weight change only while "Weight check" is on). */
+export const shareable = (state) => SECTION_IDS.filter((id) => id !== 'weight' || store.weighing(state));
+
+/** The summary for your supporters: only the parts at least one of them may see. */
+export function summaryFor(state) {
+  const wanted = shareable(state).filter((id) => supporters.some((x) => x.access.includes(id)));
+  if (!wanted.length || !state.profile) return {};
+  const date = store.today();
+  const plan = store.schedule(state, date);
+  return progressSummary(state, wanted, {
+    today: date,
+    game: store.game(state),
+    habits: store.visibleHabits(state),
+    weighing: store.weighing(state),
+    trendKg: store.trendWeight(state),
+    cardioMin: plan.cardioMin,
+    strengthPlanned: plan.schedule.reduce((n, d) => n + d.items.filter((i) => i.kind === 'strength').length, 0),
+  });
+}
+
+const SENT_KEY = 'habitlab.progressSent'; // what was last published (per calendar), so it's only sent when it changes
+const lastSent = () => {
+  try {
+    return localStorage.getItem(SENT_KEY) || '';
+  } catch (e) {
+    return '';
+  }
+};
+let progressTimer = null;
+
+/** Publish the summary if it differs from what your supporters have. */
+export async function publishProgress(ctx) {
+  clearTimeout(progressTimer);
+  progressTimer = null;
+  const s = ctx.state.share;
+  if (!s?.id || !supportersLoaded) return;
+  let summary;
+  try {
+    summary = summaryFor(ctx.state);
+  } catch (e) {
+    return; // nothing is sent rather than something half-made
+  }
+  const stamp = `${s.id}|${JSON.stringify(summary)}`;
+  if (stamp === lastSent() || (!Object.keys(summary).length && !lastSent().startsWith(`${s.id}|`))) return; // nothing new; and nothing to take back
+  try {
+    await rpc('hl_publish_progress', { p_id: s.id, p_key: s.key, p_progress: summary });
+    try {
+      localStorage.setItem(SENT_KEY, stamp);
+    } catch (e) {
+      /* private mode: it is sent again next time, which is harmless */
+    }
+  } catch (e) {
+    /* offline: sent with the next change */
+  }
+}
+
+/** After every change: your supporters see it a few seconds later (only if someone may see something). */
+export function queueProgress(ctx) {
+  if (!ctx.state.share?.id || !supporters.some((x) => x.access.length)) return;
+  clearTimeout(progressTimer);
+  progressTimer = setTimeout(() => publishProgress(ctx), 5000);
+}
+
+/** Choose what one supporter sees. */
+export async function setSupporterAccess(ctx, id, access) {
+  const s = ctx.state.share;
+  const next = cleanAccess(access);
+  await rpc('hl_set_supporter', { p_id: s.id, p_key: s.key, p_supporter: id, p_access: next });
+  supporters = supporters.map((x) => (x.id === id ? { ...x, access: next } : x));
+  await publishProgress(ctx);
+}
+
+export async function removeSupporter(ctx, id) {
+  const s = ctx.state.share;
+  await rpc('hl_remove_supporter', { p_id: s.id, p_key: s.key, p_supporter: id });
+  supporters = supporters.filter((x) => x.id !== id);
+  await publishProgress(ctx);
+}
+
+/** You've seen who supports you: nobody in the list counts as new any more. */
+export function markSupportersSeen(ctx) {
+  const top = supporters.reduce((m, x) => Math.max(m, x.id), 0);
+  if (!ctx.state.share || top <= (ctx.state.share.supSeen || 0)) return;
+  ctx.update((st) => {
+    if (st.share) st.share = { ...st.share, supSeen: top };
+    return st;
+  }, { quiet: true, render: false });
 }
 
 export function shareCardHtml(state, pubCount) {
@@ -157,8 +269,9 @@ export function shareCardHtml(state, pubCount) {
 export function markInboxRead(ctx) {
   if (!ctx.state.share || !unreadCount(ctx.state)) return;
   const top = cheers.reduce((m, c) => Math.max(m, c.id || 0), 0);
+  const topSup = supporters.reduce((m, x) => Math.max(m, x.id), 0);
   ctx.update((st) => {
-    if (st.share) st.share = { ...st.share, seen: Math.max(st.share.seen || 0, top), inboxSeen: new Date().toISOString() };
+    if (st.share) st.share = { ...st.share, seen: Math.max(st.share.seen || 0, top), inboxSeen: new Date().toISOString(), ...(topSup ? { supSeen: Math.max(st.share.supSeen || 0, topSup) } : {}) };
     return st;
   }, { quiet: true, render: false });
 }
@@ -212,7 +325,7 @@ export const shareActions = {
     }
   },
   async shareStop(el, ev, ctx) {
-    if (!(await ctx.confirm('Stop sharing? Your link stops working and the list of who’s joining is deleted.', { ok: 'Stop sharing' }))) return;
+    if (!(await ctx.confirm(supporters.length ? 'Stop sharing? Your link stops working, the list of who’s joining is deleted, and your supporters stop seeing anything of yours.' : 'Stop sharing? Your link stops working and the list of who’s joining is deleted.', { ok: 'Stop sharing' }))) return;
     const s = ctx.state.share;
     try {
       await rpc('hl_unpublish', { p_id: s.id, p_key: s.key });
@@ -221,6 +334,12 @@ export const shareActions = {
     }
     signups = [];
     cheers = [];
+    supporters = [];
+    try {
+      localStorage.removeItem(SENT_KEY);
+    } catch (e) {
+      /* private mode */
+    }
     ctx.update((st) => {
       delete st.share;
       return st;

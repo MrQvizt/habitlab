@@ -54,18 +54,19 @@ const P = (tag) => `"><img src=x data-xss="${tag}" onerror="window.__xss=(window
     const rit = { situations: ['tired'], plans: [{ sit: 'tired', text: payloads.ritual }] };
     s.ritual = { [iso]: rit, [tmr]: rit };
     s.foods = { own: [{ id: 'food_xss1', name: payloads.food, portion: payloads.food, kcal: 100, p: 5, c: 5, f: 5 }], meals: [] };
+    s.supporter = { name: payloads.supporter }; // the name a supporter goes by (filled into the supporter sign-up)
     void today;
     // Prototype pollution attempt via import-shaped JSON
     localStorage.setItem('habitlab.v1', JSON.stringify(s).replace('"profile":', '"__proto__":{"polluted":"yes"},"constructor":{"prototype":{"polluted2":"yes"}},"profile":'));
   }, {
     activity: P('activity'), extra: P('extra'), cue: P('cue'), workout: P('workout'), value: P('value'), own: P('own'), why: P('why'), custom: P('custom'), fav: P('fav'),
     sound: P('sound').replace(/\|/g, ''), units: P('units'), pace: P('pace'), diet: P('diet'), dislike: P('dislike'), note: P('note'), applied: P('applied'),
-    mindful: P('mindful'), prep: P('prep'), event: P('event'), place: P('place'), reflect: P('reflect'), good: P('good'), proud: P('proud'), hope: P('hope'), missed: P('missed'), why2: P('why2'), diary: P('diary'), diary2: P('diary2'), diaryId: P('diaryId'), diaryTime: P('diaryTime'), ritual: P('ritual'), food: P('food'),
+    mindful: P('mindful'), prep: P('prep'), event: P('event'), place: P('place'), reflect: P('reflect'), good: P('good'), proud: P('proud'), hope: P('hope'), missed: P('missed'), why2: P('why2'), diary: P('diary'), diary2: P('diary2'), diaryId: P('diaryId'), diaryTime: P('diaryTime'), ritual: P('ritual'), food: P('food'), supporter: P('supporter'),
   });
   await page.reload();
   await page.waitForSelector('.tg-hero');
 
-  const routes = ['today', 'diary', 'meals', 'move', 'habits', 'progress', 'journey', 'body', 'rewards', 'learn', 'shopping', 'checkin', 'settings', 'settings/profile', 'settings/day', 'settings/food', 'settings/movement', 'settings/alarms', 'settings/reminders', 'settings/appearance', 'settings/data', 'wake', 'you', 'plan', 'plan/today', 'plan/habits', 'plan/meals', 'plan/move', 'plan/whatif', 'plan/wake', 'calendar'];
+  const routes = ['today', 'diary', 'meals', 'move', 'habits', 'progress', 'journey', 'body', 'rewards', 'learn', 'shopping', 'checkin', 'settings', 'settings/profile', 'settings/day', 'settings/food', 'settings/movement', 'settings/alarms', 'settings/reminders', 'settings/appearance', 'settings/data', 'wake', 'you', 'plan', 'plan/today', 'plan/habits', 'plan/meals', 'plan/move', 'plan/whatif', 'plan/wake', 'calendar', 'supporters', 'support', 'account/supporter'];
   for (const r of routes) {
     await page.goto(base + '#/' + r);
     await page.waitForTimeout(250);

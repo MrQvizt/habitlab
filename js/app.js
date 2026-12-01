@@ -50,15 +50,21 @@ import { openQuickLog, quickActions } from './views/quicklog.js';
 import { logPlannedActivity } from './views/move.js';
 import diaryView from './views/diary.js';
 import { diaryActions, resetDiary } from './views/diary.js';
+import supportView from './views/support.js';
+import { resetSupport } from './views/support.js';
+import supportersView from './views/supporters.js';
+import { resetSupporters } from './views/supporters.js';
+import { enterSupporter } from './views/account.js';
+import * as support from './support.js';
 
-const VIEWS = { diary: diaryView, you: youView, inbox: inboxView, account: accountView, sos: sosView, plan: planView, calendar: calendarView, join: joinView, rewards, journey: journeyView, wrap: wrapView, wake: wakeView, body: bodyView, start: onboarding, today: todayView, meals, move, habits, progress, checkin, learn, settings, shopping };
+const VIEWS = { support: supportView, supporters: supportersView, diary: diaryView, you: youView, inbox: inboxView, account: accountView, sos: sosView, plan: planView, calendar: calendarView, join: joinView, rewards, journey: journeyView, wrap: wrapView, wake: wakeView, body: bodyView, start: onboarding, today: todayView, meals, move, habits, progress, checkin, learn, settings, shopping };
 // Screens without their own tab light up the tab they belong to.
 // Five tabs: Today · Plan · (+) · Progress · You. Screens without their own tab light up the one they belong to.
 const TAB_OF = {
   journey: 'progress', body: 'progress', checkin: 'progress', wrap: 'progress',
   calendar: 'planner', meals: 'planner', move: 'planner', shopping: 'planner',
   rewards: 'progress', learn: 'progress',
-  habits: 'you', settings: 'you', account: 'you', inbox: 'you', diary: 'you',
+  habits: 'you', settings: 'you', account: 'you', inbox: 'you', diary: 'you', support: 'you', supporters: 'you',
   plan: 'planner', wake: 'today', sos: 'today',
 };
 const NAV = [
@@ -115,6 +121,7 @@ const ctx = {
     scheduleSync();
     const saved = store.save(state);
     account.queue(ctx); // logged in: saved to your account a few seconds later
+    share.queueProgress(ctx); // supporters who may see something: they see the change a few seconds later
     if (!saved && !saveFailing) ctx.toast('Couldn’t save — this device’s storage is full or blocked.');
     saveFailing = !saved;
     if (render) renderRoute();
@@ -267,6 +274,21 @@ function parseRoute() {
   return { name: parts[0] || 'today', params: parts.slice(1) };
 }
 
+/** A supporter's account with no plan of their own: the app is about the people they support. */
+const supporterOnly = () => !state.profile && (!!state.supporter || account.current()?.role === 'supporter');
+
+/**
+ * The screen an address leads to, for whoever is using the app: someone with a plan, a supporter
+ * without one (opens on the people they support), or nobody yet (the welcome screen).
+ */
+function resolveRoute() {
+  const { name, params } = parseRoute();
+  if (state.profile) return name === 'start' ? { name: 'today', params: [] } : { name, params };
+  const open = ['start', 'learn', 'join', 'account'];
+  if (supporterOnly()) return open.includes(name) || name === 'support' ? { name, params } : { name: 'support', params: [] };
+  return open.includes(name) ? { name, params } : { name: 'start', params: [] };
+}
+
 function navHtml(active, kind) {
   if (kind !== 'side') active = TAB_OF[active] || active;
   const links = NAV.map(([id, label, ic]) => (id === '+'
@@ -300,9 +322,7 @@ let lastRoute = '';
 function renderRoute() {
   setOwnHabits(state.habits?.own); // your own habits, for every screen that looks habits up
   setOwnFoods(state.foods?.own);
-  let { name, params } = parseRoute();
-  if (!state.profile && name !== 'start' && name !== 'learn' && name !== 'join' && name !== 'account') name = 'start';
-  if (state.profile && name === 'start') name = 'today';
+  let { name, params } = resolveRoute();
   if (name === 'planner') {
     name = lastPlanTab();
     history.replaceState(null, '', `#/${name}`);
@@ -347,8 +367,7 @@ function renderRoute() {
 }
 
 function currentView() {
-  const { name } = parseRoute();
-  return VIEWS[state.profile || name === 'join' || name === 'account' ? name : 'start'] || todayView;
+  return VIEWS[resolveRoute().name] || todayView;
 }
 
 function dispatch(kind, el, ev) {
@@ -511,6 +530,8 @@ function navigate(ev) {
   if (ev?.oldURL != null && !/#\/sos(\/|$)/.test(ev.oldURL) && /^#\/sos(\/|$)/.test(location.hash)) resetSos();
   if (ev?.oldURL != null && /#\/inbox(\/|$)/.test(ev.oldURL) && !/^#\/inbox(\/|$)/.test(location.hash)) resetInbox();
   if (ev?.oldURL != null && /#\/diary(\/|$)/.test(ev.oldURL) && !/^#\/diary(\/|$)/.test(location.hash)) resetDiary();
+  if (ev?.oldURL != null && /#\/support(\/|$)/.test(ev.oldURL) && !/^#\/support(\/|$)/.test(location.hash)) resetSupport();
+  if (ev?.oldURL != null && /#\/supporters(\/|$)/.test(ev.oldURL) && !/^#\/supporters(\/|$)/.test(location.hash)) resetSupporters();
   closeSheet(true);
   // A message belongs to the screen it was about: an old one goes when you move on (Undo, and anything said about leaving, stay).
   if (!toastEl.querySelector('button') && Date.now() - toastAt > 800) toastEl.classList.remove('show');
@@ -527,24 +548,40 @@ window.addEventListener('hashchange', navigate);
 window.addEventListener('scroll', () => document.querySelector('.topbar')?.classList.toggle('scrolled', window.scrollY > 4), { passive: true });
 // A link from an account email (confirm your address / new password) carries a login in the address.
 const fromEmail = account.takeTokensFromUrl();
+// Logged in with a supporter's account: this phone is for supporting (the name comes with the account).
+if (!fromEmail && account.current()?.role === 'supporter' && !state.supporter) enterSupporter(ctx);
 renderRoute();
 scheduleSync();
-account.onChange(() => parseRoute().name === 'account' && !document.querySelector('.sheet-wrap.open') && renderRoute());
+account.onChange(() => {
+  const on = resolveRoute().name;
+  if (document.querySelector('.sheet.open')) return;
+  // The account page follows the login; the people you support too, unless you're in the middle of writing a cheer.
+  if (on === 'account' || (on === 'support' && !document.activeElement?.matches?.('input, textarea'))) renderRoute();
+});
 if (fromEmail?.error) ctx.toast(fromEmail.error);
 else if (fromEmail?.type === 'recovery') ctx.toast('Choose a new password');
 else if (fromEmail) {
-  // On a phone the email link opens the browser, not the app: with nothing here yet, say where to go next.
-  if (state.profile) {
-    ctx.toast('Email confirmed — you’re logged in.');
-    afterLogin(ctx);
-  } else {
-    account.markConfirmed();
-    ctx.go('#/account');
-  }
+  // The link carries a login but not whose it is: ask first, so a supporter's account opens on the people they support.
+  account.whoAmI().finally(() => {
+    if (account.current()?.role === 'supporter') return afterLogin(ctx);
+    // On a phone the email link opens the browser, not the app: with nothing here yet, say where to go next.
+    if (state.profile) {
+      ctx.toast('Email confirmed — you’re logged in.');
+      afterLogin(ctx);
+    } else {
+      account.markConfirmed();
+      ctx.go('#/account');
+    }
+  });
 } else account.start(ctx);
 // Shared calendar: background notifications on the phone, and a quick in-app check every minute.
 share.watch(state);
 setInterval(() => document.visibilityState === 'visible' && state.share?.id && share.refresh(ctx), 60000);
+// The people you support: while that screen is open, pick up what they've done (not while you're typing a cheer).
+setInterval(() => {
+  if (document.visibilityState !== 'visible' || resolveRoute().name !== 'support' || !account.current()) return;
+  support.load().then((changed) => changed && resolveRoute().name === 'support' && !document.activeElement?.matches?.('input, textarea') && renderRoute()).catch(() => {});
+}, 60000);
 // Android app: recover from the native copy if the WebView's storage is empty or older.
 store.nativeRestoreCandidate(state).then((restored) => {
   if (!restored) return;

@@ -2,9 +2,13 @@
 // account: it says who asked for their support, lets them join an activity with just a first name
 // (and add it to their own calendar), or send a short cheer. Nothing is stored on their phone except
 // the name they typed, so it's filled in next time.
+// With a supporter account they can also follow the person: the link is where that starts.
 import { esc, icon, fmtDate } from '../ui/dom.js';
 import { rpc } from '../share.js';
 import { EVENT_KINDS } from './calendar.js';
+import * as account from '../account.js';
+import * as support from '../support.js';
+import { enterSupporter } from './account.js';
 
 let data = null; // { id, cal, error }
 const joined = new Set();
@@ -76,6 +80,18 @@ function cheerBlock(host) {
     </form></div>`;
 }
 
+/** Follow this person with a supporter account: one tap when logged in, otherwise the way to make one. */
+function followBlock(state, id, host) {
+  if (state.share?.id === id) return ''; // your own link
+  const me = account.current();
+  const h = esc(host);
+  if (me && support.person(id)) return `<div class="card join-follow"><div class="notice ok" style="margin:0">${icon('check')}<div class="grow">You’re supporting ${h}.</div><a class="btn small" href="#/support/${id}">Open</a></div></div>`;
+  return `<div class="card join-follow"><h2>🤝 Follow how ${h} is doing</h2>
+    <p class="muted" style="font-size:var(--text-sm);margin-top:-4px">With a supporter account you see the progress ${h} chooses to show you, and the activities you join stay in one place.</p>
+    <button class="btn block" data-action="joinFollow">${me ? `Support ${h} with my account` : 'Create a supporter account'}</button>
+    ${me ? '' : '<p class="muted" style="font-size:var(--text-xs);margin:8px 0 0;text-align:center">Already have one? <a href="#/account/supporter/login" data-action="joinFollowLogin">Log in</a></p>'}</div>`;
+}
+
 export default {
   render(state, params) {
     const id = params[0] || '';
@@ -102,6 +118,7 @@ export default {
       <h2 class="join-h">Join ${esc(host)}</h2>
       ${cal.events.length ? `<ul class="join-list">${cal.events.map((e) => eventCard(e, id, host)).join('')}</ul>` : `<p class="muted">Nothing to join right now — ${esc(host)} will add plans soon. Keep this link.</p>`}
       ${cheerBlock(host)}
+      ${followBlock(state, id, host)}
       <p class="muted join-foot">Want a plan of your own? Habit Lab is free and private. <a href="#/start">Make your own</a></p>
     </div>`;
   },
@@ -167,6 +184,35 @@ export default {
     joinReload(el, ev, ctx) {
       data = null;
       ctx.rerender();
+    },
+    /** Follow the person behind this link — now if logged in, otherwise once the account exists. */
+    async joinFollow(el, ev, ctx) {
+      const id = data?.id;
+      if (!id) return;
+      if (!account.current()) {
+        support.setPending(id);
+        return ctx.go('#/account/supporter');
+      }
+      const name = ctx.state.supporter?.name || account.current().name || ctx.state.share?.name || myName();
+      if (!name) {
+        support.setPending(id); // the people-you-support screen asks for a name, with this link filled in
+        enterSupporter(ctx);
+        return ctx.go('#/support');
+      }
+      el.disabled = true;
+      try {
+        const r = await support.follow(id, name);
+        enterSupporter(ctx, name);
+        ctx.toast(`You’re now supporting ${r.name}.`);
+        ctx.go(`#/support/${id}`);
+      } catch (e) {
+        el.disabled = false;
+        ctx.toast(e.message || 'Couldn’t follow — try again.');
+      }
+    },
+    joinFollowLogin(el, ev, ctx) {
+      if (data?.id) support.setPending(data.id);
+      ctx.go('#/account/supporter/login');
     },
   },
 };

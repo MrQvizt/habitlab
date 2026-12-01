@@ -4,8 +4,23 @@ import * as store from '../store.js';
 import * as account from '../account.js';
 import { habitById } from '../engine/habits.js';
 import { alarmsSummary } from './alarms.js';
+import * as share from '../share.js';
+import * as support from '../support.js';
 
 const row = (href, ic, title, sub = '') => `<li><a class="you-row" href="${href}"><span class="you-ico" aria-hidden="true">${icon(ic)}</span><span class="grow"><strong>${esc(title)}</strong>${sub ? `<small>${esc(sub)}</small>` : ''}</span>${icon('chevron')}</a></li>`;
+
+/** Who is in your corner, in a few words. */
+function supportersSub(state) {
+  if (!state.share?.id) return 'Let someone follow your progress and cheer you on';
+  const list = share.supportersList();
+  const waiting = list.filter((s) => !s.access.length).length;
+  if (!list.length) return 'Send your link to someone you’d like on your side';
+  return `${list.length} ${list.length === 1 ? 'person' : 'people'}${waiting ? ` · ${waiting} waiting for you to choose what they see` : ' · you choose what each one sees'}`;
+}
+function supportingSub(me) {
+  const people = me ? support.list() || [] : [];
+  return people.length ? people.map((p) => p.name).slice(0, 3).join(', ') : 'Follow a friend’s progress, join their walks, send a cheer';
+}
 
 export default {
   render(state) {
@@ -36,6 +51,11 @@ export default {
         ${row('#/checkin', 'calendar', 'Weekly check-in')}
         ${row('#/learn', 'learn', 'The evidence', 'Why the plan works')}
       </ul>
+      <h2 class="you-h">Together</h2>
+      <ul class="you-list">
+        ${row('#/supporters', 'star', 'Supporters', supportersSub(state))}
+        ${row('#/support', 'user', me && (support.list() || []).length ? 'People you support' : 'Support someone', supportingSub(me))}
+      </ul>
       <h2 class="you-h">Account & settings</h2>
       <ul class="you-list">
         ${row('#/account', 'user', me ? 'Saved online' : 'Save your progress', me ? me.email : 'Log in so nothing gets lost')}
@@ -45,5 +65,8 @@ export default {
         ${row('#/settings/appearance', 'settings', 'Appearance', 'Theme, sounds, vibration')}
         ${row('#/settings/data', 'info', 'Your data', 'Backup, import, delete')}
       </ul>`;
+  },
+  after(root, ctx) {
+    share.refresh(ctx); // who supports you (no-op if you haven't shared a link)
   },
 };

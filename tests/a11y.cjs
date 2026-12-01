@@ -4,8 +4,9 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const axeSource = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
+const { mockService, givePersonALink, becomeSupporter } = require('./support-fixtures.cjs');
 const base = process.argv[2] || 'http://localhost:8765/';
-const routes = ['today', 'meals', 'move', 'habits', 'diary', 'progress', 'journey', 'body', 'rewards', 'learn', 'shopping', 'checkin', 'settings', 'settings/profile', 'settings/day', 'settings/food', 'settings/movement', 'settings/alarms', 'settings/reminders', 'settings/appearance', 'settings/data', 'wake', 'wrap', 'calendar', 'plan', 'plan/habits', 'plan/meals', 'plan/move', 'plan/whatif', 'plan/wake', 'sos', 'account', 'inbox', 'you', 'today/' + new Date(Date.now() - 864e5).toISOString().slice(0, 10)];
+const routes = ['today', 'meals', 'move', 'habits', 'diary', 'progress', 'journey', 'body', 'rewards', 'learn', 'shopping', 'checkin', 'settings', 'settings/profile', 'settings/day', 'settings/food', 'settings/movement', 'settings/alarms', 'settings/reminders', 'settings/appearance', 'settings/data', 'wake', 'wrap', 'calendar', 'plan', 'plan/habits', 'plan/meals', 'plan/move', 'plan/whatif', 'plan/wake', 'sos', 'account', 'inbox', 'you', 'today/' + new Date(Date.now() - 864e5).toISOString().slice(0, 10), 'supporters', 'support', 'account/supporter'];
 
 (async () => {
   const browser = await chromium.launch();
@@ -127,6 +128,25 @@ const routes = ['today', 'meals', 'move', 'habits', 'diary', 'progress', 'journe
     await page.goto(base + '#/today');
     await page.waitForSelector('.tg-hero');
     await audit('today after planning');
+    // Supporters: who supports you and the sheet to choose what one sees; then a supporter's own screens
+    await mockService(context);
+    await givePersonALink(page);
+    await page.goto(base + '#/supporters');
+    await page.reload();
+    await page.waitForSelector('[data-action=supporterOpen]');
+    await audit('supporters with people');
+    await page.click('[data-action=supporterOpen] >> nth=1');
+    await page.waitForSelector('.sheet.open form[data-form=supporterSave]');
+    await audit('supporter access sheet');
+    await page.keyboard.press('Escape');
+    await becomeSupporter(page);
+    await page.goto(base + '#/support');
+    await page.reload();
+    await page.waitForSelector('.sup-progress');
+    await audit('supporter: the person they support');
+    await page.goto(base + '#/account');
+    await page.waitForSelector('form[data-form=accountName]');
+    await audit('supporter: account');
     await context.close();
   }
   await browser.close();

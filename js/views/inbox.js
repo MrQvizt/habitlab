@@ -1,5 +1,5 @@
-// Inbox: cheers from friends and people joining your activities, newest first. Opening it marks
-// everything as read; new ones show a dot this visit so you can see what came in.
+// Inbox: cheers from friends, people joining your activities and new supporters, newest first.
+// Opening it marks everything as read; new ones show a dot this visit so you can see what came in.
 import { esc, icon } from '../ui/dom.js';
 import * as share from '../share.js';
 
@@ -34,12 +34,12 @@ export default {
     }
     const row = (x) => {
       const isNew = shownUnread.has(`${x.kind}|${x.at}|${x.name}`);
-      return `<li class="inbox-item ${isNew ? 'new' : ''}"><span class="inbox-ico" aria-hidden="true">${x.kind === 'cheer' ? '💌' : '🙌'}</span>
+      return `<li class="inbox-item ${isNew ? 'new' : ''}"><span class="inbox-ico" aria-hidden="true">${x.kind === 'cheer' ? '💌' : x.kind === 'supporter' ? '🤝' : '🙌'}</span>
         <div class="grow"><div class="row between nowrap"><strong>${esc(x.name)}</strong><span class="muted inbox-when">${esc(when(x.at))}${isNew ? ' <span class="inbox-dot" aria-label="new"></span>' : ''}</span></div>
-        <div class="inbox-text">${x.kind === 'cheer' ? esc(x.text) : `Joining you: ${esc(x.text)}`}</div></div></li>`;
+        <div class="inbox-text">${x.kind === 'cheer' ? esc(x.text) : x.kind === 'supporter' ? `${esc(x.text)} <a href="#/supporters">Supporters</a>` : `Joining you: ${esc(x.text)}`}</div></div></li>`;
     };
     return `${head}<ul class="card tight inbox-list" aria-label="Messages">${items.map(row).join('')}</ul>
-      <p class="muted" style="font-size:var(--text-xs)">Cheers and joins come from the people you shared <a href="#/calendar">your calendar</a> with.</p>`;
+      <p class="muted" style="font-size:var(--text-xs)">Cheers and joins come from the people you shared <a href="#/calendar">your calendar</a> with. <a href="#/supporters">Your supporters</a> are the ones who follow you with an account.</p>`;
   },
   after(root, ctx) {
     if (fresh) share.refresh(ctx, true); // once per visit: pick up anything just sent

@@ -7,21 +7,30 @@ Habit Lab ships as two artefacts built from the same code:
 | **Web app** (`www/`: one HTML file + manifest + service worker) | `npm run build` | Vercel (preview per push; production from `main`) |
 | **Android app** (`habit-lab.apk`, Capacitor) | `npm run android:apk` | GitHub Actions artefact; "latest" GitHub release from `main` |
 
-Everything you log lives on your own device. The one exception is **calendar sharing** (opt-in): the
-activities you mark "Open to friends" (what, when, where) and the names friends type when they join are stored
-in the Supabase project `habitlab` (eu-north-1). Schema and functions: `supabase/shared_calendars.sql`.
+Everything you log lives on your own device. The exceptions are opt-in and stored in the Supabase project
+`habitlab` (eu-north-1):
+- **Calendar sharing:** the activities you mark "Open to friends" (what, when, where) and the names friends type
+  when they join. Schema and functions: `supabase/shared_calendars.sql`.
+- **Your account:** a private copy of your data, readable only by you (`supabase/account_data.sql`).
+- **Supporters:** who follows your link with a supporter's account, what you let each of them see, and a short
+  summary of exactly those parts (`supabase/supporters.sql`).
+
+Database changes are migrations applied to that project (shared_calendars, cheers, account_data_sync,
+shared_event_length, supporters). Each must leave the functions older app versions call unchanged, because
+installed apps keep calling them: add functions rather than change their arguments.
 
 ## Quality gates (all must pass)
 
 ```bash
 npm ci
-npm test                                   # 56 unit tests (engines, store, fuzzing, performance budgets, CSP hash)
+npm test                                   # 106 unit tests (engines, store, fuzzing, performance budgets, CSP hash)
 npm install --no-save playwright@1.63.0 axe-core@4.10.2 && npx playwright install chromium
-npm run build && npm run test:browser      # 11 browser suites against the production build and headers
+npm run build && npm run test:browser      # 18 browser suites against the production build and headers
 cd android && ./gradlew testDebugUnitTest  # native alarm scheduling
+tools/sql-tests.sh --browser               # supporters: SQL access rules in a scratch Postgres, then the app against it
 ```
 
-CI runs the same gates on every push and pull request (`.github/workflows/android.yml`: jobs `browser-tests` and `build`).
+CI runs the same gates on every push and pull request (`.github/workflows/android.yml`: jobs `browser-tests`, `database-tests` and `build`).
 
 `tests/build.test.mjs` fails if `vercel.json` is stale. The Content-Security-Policy contains the hash of the app's inline
 script; a stale hash would make browsers block the app. **After any code change, run `npm run build` and commit
@@ -114,5 +123,12 @@ battery management).
   links are random UUIDs (unguessable), only the owner's secret key can publish, read names or delete, and
   joining is limited to 100 per activity. Friends can also send a short cheer (owner-only; 50 a day per calendar). There's no account system, so names aren't verified. The Supabase
   advisor flags the public functions and the no-policy tables — both intentional (see the SQL file).
+- **Supporters:** a supporter account is an email and a password; names are what people type, not verified.
+  Anyone holding a person's link can follow it, and then sees only the open activities until the person
+  switches something on for them — so the person should recognise the name before sharing more. Removing a
+  supporter doesn't stop them using the link itself; "Stop sharing" ends the link for everyone. Each person's
+  summary is published by their own phone, so a supporter sees it as of the last time that app was open.
+  The Android app tells the person about a new supporter within about 15 minutes; supporters themselves get no
+  notifications yet (they see changes when they open the app).
 - **Join links point at the production web app** (`habitlab-eight.vercel.app`), so they work once this is
   merged and deployed. Other `*.vercel.app` aliases of the project are behind Vercel login.

@@ -1,0 +1,336 @@
+// Supporters: the two kinds of account. Alex has a plan and a link; Sam signs up from the welcome
+// screen's second option ("Support someone"), follows the link, sees only what Alex switches on,
+// joins a walk and sends a cheer. Then: taking access back, removing a supporter, logging in again
+// on a new phone, following from the link page, and the confirmation email.
+// The service (Supabase Auth + the hl_* functions) is a stand-in with the same rules as
+// supabase/supporters.sql — no real accounts or data. With HL_PG set (tools/sql-tests.sh --browser)
+// the functions are the real SQL in a scratch Postgres instead. Usage: node tests/support.cjs [baseUrl]
+const { chromium } = require('playwright');
+const { standIn, postgres } = require('./support-service.cjs');
+const base = process.argv[2] || 'http://localhost:8771/';
+const SHOTS = process.env.SHOTS || ''; // a folder: also save screenshots of the new screens there
+
+(async () => {
+  const browser = await chromium.launch();
+  const errors = [];
+  const SUPA = 'https://jwjabhcebwnzhfphsuwg.supabase.co';
+  const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const tomorrow = ymd(new Date(Date.now() + 864e5));
+
+  // ---------- the service: accounts here, the hl_* functions in tests/support-service.cjs ----------
+  const svc = process.env.HL_PG ? postgres(process.env.HL_PG) : standIn();
+  const db = { users: {}, confirmEmail: false };
+  const calls = [];
+  const problems = []; // calls the service refused (none are expected, except the ones a step asks for)
+  const session = (u) => ({ access_token: `tok_${u.email}`, refresh_token: `ref_${u.email}`, expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: { email: u.email, user_metadata: u.meta } });
+  const userOf = (req) => db.users[(req.headers().authorization || '').replace(/^Bearer tok_/, '')] || null;
+  const mock = async (ctx) => {
+    await ctx.route(`${SUPA}/auth/v1/**`, async (route) => {
+      const req = route.request();
+      const url = req.url();
+      const body = req.postDataJSON() || {};
+      const json = (status, b) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(b) });
+      if (url.includes('/signup')) {
+        if (db.users[body.email]) return json(422, { error_code: 'user_already_exists', msg: 'User already registered' });
+        db.users[body.email] = { email: body.email, password: body.password, meta: body.data || {} };
+        svc.addUser(body.email);
+        calls.push({ fn: 'signup', body });
+        return json(200, db.confirmEmail ? { id: 'u1', email: body.email } : session(db.users[body.email]));
+      }
+      if (url.includes('grant_type=password')) return db.users[body.email]?.password === body.password ? json(200, session(db.users[body.email])) : json(400, { error_code: 'invalid_credentials', msg: 'Invalid login credentials' });
+      if (url.includes('/logout')) return route.fulfill({ status: 204, body: '' });
+      if (url.endsWith('/auth/v1/user')) {
+        const u = userOf(req);
+        if (!u) return json(401, { msg: 'no' });
+        if (req.method() === 'PUT') {
+          u.meta = { ...u.meta, ...(body.data || {}) };
+          calls.push({ fn: 'user', body });
+        }
+        return json(200, { email: u.email, user_metadata: u.meta });
+      }
+      return json(404, { msg: 'not mocked' });
+    });
+    await ctx.route(`${SUPA}/rest/v1/rpc/*`, async (route) => {
+      const req = route.request();
+      const fn = req.url().split('/').pop();
+      const body = req.postDataJSON() || {};
+      const u = userOf(req);
+      calls.push({ fn, body, user: u?.email || null });
+      const out = (status, b) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(b) });
+      const r = svc.rpc(fn, body, u?.email || null);
+      if (r?.__status) problems.push(`${fn}: ${r.message}`);
+      return r?.__status ? out(r.__status, { message: r.message }) : out(200, r);
+    });
+  };
+  const open = async (label, { width = 390 } = {}) => {
+    const ctx = await browser.newContext({ viewport: { width, height: 844 } });
+    await mock(ctx);
+    const page = await ctx.newPage();
+    page.on('pageerror', (e) => errors.push(`${label} pageerror: ${e.message}`));
+    page.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && errors.push(`${label} console: ${m.text()}`));
+    return { ctx, page };
+  };
+  const toast = (page) => page.textContent('.toast');
+  const text = (page) => page.textContent('main');
+  const expect = (cond, msg) => cond || errors.push(msg);
+  let shotN = 0;
+  const shot = async (page, name) => {
+    if (!SHOTS) return;
+    await page.waitForTimeout(350);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({ path: `${SHOTS}/${String(++shotN).padStart(2, '0')}-${name}.png`, fullPage: true });
+  };
+  const noSideScroll = async (page, label) => expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${label}: the page scrolls sideways`);
+
+  // ---------- Alex: has a plan, makes a link, opens a walk to friends ----------
+  const { page: alex } = await open('alex');
+  await alex.goto(base);
+  await alex.evaluate(() => localStorage.clear());
+  await alex.goto(base);
+  await alex.click('text=Explore with demo data first');
+  await alex.waitForSelector('.tg-hero');
+  await alex.evaluate((date) => {
+    const s = JSON.parse(localStorage.getItem('habitlab.v1'));
+    s.profile.demo = false; // sample data is never shown to supporters: make it "real"
+    s.events = [{ id: 'ev1', title: 'Walk with friends', date, time: '18:00', place: 'Lake loop', kind: 'walk', notes: '', public: true, dur: 60 }];
+    localStorage.setItem('habitlab.v1', JSON.stringify(s));
+  }, tomorrow);
+  await alex.reload();
+  await alex.addLocatorHandler(alex.locator('.modal-wrap'), async () => alex.click('.modal-wrap button >> nth=-1'));
+  await alex.goto(base + '#/you');
+  await alex.click('a[href="#/supporters"]');
+  await alex.waitForSelector('form[data-form=shareCreate]');
+  await shot(alex, 'person-supporters-empty');
+  await alex.fill('form[data-form=shareCreate] input[name=name]', 'Alex');
+  await alex.click('form[data-form=shareCreate] button');
+  await alex.waitForSelector('.share-link input');
+  const link = await alex.inputValue('.share-link input');
+  const calId = link.split('/').pop();
+  expect(/#\/join\/[0-9a-f-]{36}$/.test(link), 'Alex should get a link: ' + link);
+  expect(/No supporters yet/.test(await text(alex)), 'with a link and nobody following, the page says so');
+  expect(svc.peek(calId)?.events.length === 1, 'the walk opened to friends is published');
+
+  // ---------- Sam: the welcome screen's other option → a supporter account ----------
+  const { page: sam } = await open('sam');
+  await sam.goto(base);
+  await sam.waitForSelector('button[data-action=supportStart]');
+  expect(await sam.locator('button[data-action=next]:has-text("Get started")').count(), 'the welcome screen keeps "Get started"');
+  expect(/Support someone/.test(await sam.textContent('button[data-action=supportStart]')), 'and offers "Support someone"');
+  expect(await sam.evaluate(() => {
+    const a = document.querySelector('button[data-action=next]').getBoundingClientRect();
+    const b = document.querySelector('button[data-action=supportStart]').getBoundingClientRect();
+    return a.top >= 0 && b.bottom <= window.innerHeight && b.top >= a.bottom;
+  }), 'both choices are on screen when the app opens, one under the other');
+  await shot(sam, 'welcome-two-options');
+  await noSideScroll(sam, 'welcome');
+  await sam.click('button[data-action=supportStart]');
+  await sam.waitForSelector('form[data-form=accountSubmit] input[name=name]');
+  expect(/Create a supporter account/.test(await sam.textContent('h1')), 'the supporter sign-up says what it is: ' + (await sam.textContent('h1')));
+  await shot(sam, 'supporter-signup');
+  await sam.fill('input[name=name]', 'Sam');
+  await sam.fill('input[name=email]', 'sam@example.com');
+  await sam.fill('input[name=password]', 'longenough1');
+  await sam.click('form[data-form=accountSubmit] button.primary');
+  await sam.waitForFunction(() => location.hash.startsWith('#/support'));
+  await sam.waitForSelector('form[data-form=supportAdd]');
+  expect(db.users['sam@example.com']?.meta.role === 'supporter' && db.users['sam@example.com'].meta.name === 'Sam', 'the account is a supporter’s, with the name: ' + JSON.stringify(db.users['sam@example.com']?.meta));
+  expect(!(await sam.locator('.bottomnav a').count()), 'a supporter has no plan navigation');
+  expect(!(await sam.evaluate(() => JSON.parse(localStorage.getItem('habitlab.v1')).profile)), 'and no plan was made for them');
+  expect(/Nobody yet/.test(await text(sam)), 'nobody followed yet');
+  await shot(sam, 'supporter-home-empty');
+  // A bad link, then the real one
+  await sam.fill('form[data-form=supportAdd] input[name=link]', 'hello');
+  await sam.click('form[data-form=supportAdd] button');
+  await sam.waitForSelector('.toast.show >> text=doesn’t look like');
+  await sam.fill('form[data-form=supportAdd] input[name=link]', link);
+  await sam.click('form[data-form=supportAdd] button');
+  await sam.waitForSelector('.sup-person h1 >> text=Alex');
+  expect(/hasn’t chosen what to show you yet/.test(await text(sam)), 'a new supporter sees no progress: ' + (await text(sam)).slice(0, 300));
+  expect(!(await sam.locator('.sup-progress').count()), 'no progress card before Alex chooses');
+  expect(await sam.locator('.join-ev >> text=Walk with friends').count(), 'but sees the walk Alex opened to friends');
+  await shot(sam, 'supporter-person-nothing-shared');
+  // Join the walk, as Sam (no name to type), and send a cheer
+  await sam.click('button[data-action=supportJoin]');
+  await sam.waitForSelector('.join-ev >> text=You’re in!');
+  expect(svc.peek(calId).signups.some((s) => s.name === 'Sam' && s.user === 'sam@example.com'), 'the join is Sam’s: ' + JSON.stringify(svc.peek(calId).signups));
+  await sam.click('button[data-action=supportCheerQuick] >> nth=0');
+  await sam.click('form[data-form=supportCheer] button:has-text("Send cheer")');
+  await sam.waitForSelector('.join-cheer >> text=Sent!');
+  expect(svc.peek(calId).cheers[0]?.name === 'Sam' && svc.peek(calId).cheers[0].message === 'So proud of you!', 'the cheer arrives under Sam’s name');
+
+  // ---------- Alex: sees Sam, chooses what Sam can see ----------
+  await alex.goto(base + '#/today');
+  await alex.waitForSelector('.inbox-note');
+  await alex.goto(base + '#/you');
+  await alex.waitForSelector('a[href="#/supporters"] >> text=waiting for you to choose');
+  await alex.click('a[href="#/supporters"]');
+  await alex.waitForSelector('button[data-action=supporterOpen]');
+  expect(/Sam/.test(await alex.textContent('.sup-people')) && /Sees only the activities you open to friends/.test(await alex.textContent('.sup-people')), 'Sam is listed, seeing only open activities: ' + (await alex.textContent('.sup-people')));
+  expect(!calls.some((c) => c.fn === 'hl_publish_progress'), 'nothing is published while nobody may see anything');
+  await shot(alex, 'person-supporters-list');
+  await alex.click('button[data-action=supporterOpen]');
+  await alex.waitForSelector('.sheet.open form[data-form=supporterSave]');
+  expect((await alex.locator('.sheet input[name=access]').count()) === 4 && !(await alex.locator('.sheet input[name=access]:checked').count()), 'four things to share, none on to start with');
+  await shot(alex, 'person-choose-access');
+  await alex.click('.sheet .switch:has(input[value=streak])');
+  await alex.click('.sheet .switch:has(input[value=habits])');
+  await alex.click('.sheet form[data-form=supporterSave] button.primary');
+  await alex.waitForSelector('.sup-people >> text=Sees your streak and level, habits');
+  const sent = calls.filter((c) => c.fn === 'hl_publish_progress').at(-1)?.body.p_progress;
+  expect(sent && Object.keys(sent).sort().join() === 'habits,streak', 'only what was switched on leaves the phone: ' + JSON.stringify(sent && Object.keys(sent)));
+  expect(sent?.streak?.days >= 0 && sent?.streak?.level >= 1 && Array.isArray(sent?.habits?.list) && sent.habits.list[0]?.week.length === 7, 'the summary has a streak, a level and the week of each habit: ' + JSON.stringify(sent));
+  expect(!JSON.stringify(sent).match(/kcal|weightKg|kg"/), 'no weight or food in it');
+  // The cheer and the join are in the inbox, with the new supporter
+  await alex.goto(base + '#/inbox');
+  await alex.waitForSelector('.inbox-list');
+  const inbox = await alex.textContent('.inbox-list');
+  expect(/So proud of you!/.test(inbox) && /Joining you: Walk with friends/.test(inbox) && /Supports you/.test(inbox), 'inbox: cheer, join and the supporter: ' + inbox);
+
+  // ---------- Sam: now sees the streak and the habits, nothing else ----------
+  await sam.click('.sup-top .brand'); // back to the top of "People you support"
+  await sam.reload();
+  await sam.waitForSelector('.sup-progress');
+  const seen = await sam.textContent('.sup-progress');
+  expect(/Day streak/.test(seen) && /Level/.test(seen) && /Habits/.test(seen), 'Sam sees streak, level and habits: ' + seen);
+  expect(!/Movement|Weight/.test(seen), 'and not movement or weight: ' + seen);
+  expect((await sam.locator('.sup-week span').count()) % 7 === 0 && (await sam.locator('.sup-week').count()) >= 1, 'each habit shows its last seven days');
+  expect(await sam.locator('.join-ev.sup-mine').count(), 'the walk is still marked as joined after a reload');
+  await shot(sam, 'supporter-person-progress');
+  await noSideScroll(sam, 'person page');
+  // Hostile text from the service is shown as text
+  svc.poke(calId, { name: '<img src=x onerror=window.__x=1>', habitTitle: '<script>window.__x=1</script><b>bold</b>', streakTitle: '"><svg onload=window.__x=1>' });
+  await sam.reload();
+  await sam.waitForSelector('.sup-progress');
+  expect(!(await sam.evaluate(() => window.__x)) && !(await sam.locator('.sup-page img, .sup-page b:has-text("bold")').count()), 'markup from the service is not run or rendered');
+  svc.poke(calId, { name: 'Alex' });
+
+  // ---------- Alex gives more, then takes it back; Sam follows along ----------
+  await alex.goto(base + '#/supporters');
+  await alex.click('button[data-action=supporterOpen]');
+  await alex.waitForSelector('.sheet.open form[data-form=supporterSave]');
+  await alex.click('.sheet .switch:has(input[value=move])');
+  await alex.click('.sheet .switch:has(input[value=weight])');
+  await alex.click('.sheet form[data-form=supporterSave] button.primary');
+  await alex.waitForFunction(() => !document.querySelector('.sheet.open'));
+  await alex.waitForTimeout(300);
+  const all = calls.filter((c) => c.fn === 'hl_publish_progress').at(-1)?.body.p_progress;
+  expect(all && Object.keys(all).sort().join() === 'habits,move,streak,weight', 'all four are published once switched on: ' + JSON.stringify(all && Object.keys(all)));
+  expect(all?.weight && Object.keys(all.weight).sort().join() === 'change,units' && Math.abs(all.weight.change) < 60, 'weight is a change, not the weight: ' + JSON.stringify(all?.weight));
+  await sam.reload();
+  await sam.waitForSelector('.sup-progress >> text=Movement');
+  expect(/change since the start/.test(await sam.textContent('.sup-progress')), 'Sam now sees the weight change');
+  await shot(sam, 'supporter-person-everything');
+  // Logging something reaches the supporter a few seconds later
+  const before = calls.filter((c) => c.fn === 'hl_publish_progress').length;
+  await alex.goto(base + '#/today');
+  await alex.waitForSelector('.tg-hero');
+  await alex.evaluate(() => document.querySelector('.bottomnav .tab-log').click());
+  await alex.click('.sheet .ql-tile[data-action=openWeigh]');
+  await alex.click('.sheet button[data-action=sheetStep][data-d^="-"]');
+  await alex.click('.sheet button:has-text("Save weigh-in")');
+  await alex.waitForTimeout(6200);
+  expect(calls.filter((c) => c.fn === 'hl_publish_progress').length > before, 'a change is published to supporters in the background');
+  // Take the weight back
+  await alex.goto(base + '#/supporters');
+  await alex.click('button[data-action=supporterOpen]');
+  await alex.waitForSelector('.sheet.open form[data-form=supporterSave]');
+  await alex.click('.sheet .switch:has(input[value=weight])');
+  await alex.click('.sheet form[data-form=supporterSave] button.primary');
+  await alex.waitForFunction(() => !document.querySelector('.sheet.open'));
+  await alex.waitForTimeout(300);
+  expect(!('weight' in svc.peek(calId).progress), 'weight is no longer stored once nobody may see it: ' + JSON.stringify(Object.keys(svc.peek(calId).progress)));
+  await sam.reload();
+  await sam.waitForSelector('.sup-progress');
+  expect(!/change since the start/.test(await sam.textContent('.sup-progress')), 'and Sam no longer sees it');
+
+  // ---------- Sam changes their mind about the walk ----------
+  await sam.click('button[data-action=supportLeave]');
+  await sam.waitForSelector('button[data-action=supportJoin]');
+  expect(!svc.peek(calId).signups.length, 'leaving removes the join');
+  await sam.click('button[data-action=supportJoin]');
+  await sam.waitForSelector('.join-ev.sup-mine');
+
+  // ---------- Sam on a new phone: logging in opens the people they support ----------
+  const { page: sam2 } = await open('sam2');
+  await sam2.goto(base);
+  await sam2.click('a[href="#/account"]');
+  await sam2.fill('form[data-form=accountSubmit] input[name=email]', 'sam@example.com');
+  await sam2.fill('form[data-form=accountSubmit] input[name=password]', 'longenough1');
+  await sam2.click('form[data-form=accountSubmit] button.primary');
+  await sam2.waitForSelector('.sup-person h1 >> text=Alex');
+  expect(await sam2.locator('.join-ev.sup-mine').count(), 'the join made on the other phone shows here too');
+  expect((await sam2.evaluate(() => JSON.parse(localStorage.getItem('habitlab.v1')).supporter?.name)) === 'Sam', 'the name comes with the account');
+  // The account page is a supporter's: a name, log out, and a way to a plan of their own
+  await sam2.click('.sup-top a[href="#/account"]');
+  await sam2.waitForSelector('form[data-form=accountName]');
+  expect(/Supporter account/.test(await sam2.textContent('h1')) && (await sam2.locator('a[href="#/start"]').count()), 'a supporter’s account page');
+  await shot(sam2, 'supporter-account');
+  await sam2.fill('form[data-form=accountName] input[name=name]', 'Sammy');
+  await sam2.click('form[data-form=accountName] button:has-text("Save name")');
+  await sam2.waitForSelector('.toast.show >> text=that’s the name');
+  expect(svc.peek(calId).supporters[0].name === 'Sammy', 'a new name reaches the person: ' + JSON.stringify(svc.peek(calId).supporters));
+  // Log out: back to the welcome screen, nothing kept
+  await sam2.click('[data-action=accountLogout]');
+  await sam2.click('.modal-wrap button >> nth=-1');
+  await sam2.waitForSelector('button[data-action=supportStart]');
+  expect(!(await sam2.evaluate(() => localStorage.getItem('habitlab.following') || localStorage.getItem('habitlab.account'))), 'logging out forgets the login and the people');
+
+  // ---------- Alex removes Sam ----------
+  await alex.goto(base + '#/supporters');
+  await alex.click('button[data-action=supporterOpen]');
+  await alex.waitForSelector('.sheet.open [data-action=supporterRemove]');
+  await alex.click('.sheet [data-action=supporterRemove]');
+  await alex.waitForSelector('main >> text=No supporters yet');
+  expect(!svc.peek(calId).supporters.length && !svc.peek(calId).signups.length && !Object.keys(svc.peek(calId).progress).length, 'removed: no supporter, no join of theirs, nothing stored for them: ' + JSON.stringify(svc.peek(calId)));
+  await sam.reload();
+  await sam.waitForSelector('main >> text=Nobody yet');
+
+  // ---------- From the link page: make a supporter account and follow in one go ----------
+  db.confirmEmail = true; // this time the service asks to confirm the email first
+  const { page: bea } = await open('bea');
+  await bea.goto(base + '#/join/' + calId);
+  await bea.waitForSelector('.join-follow');
+  expect(/No app, no account/.test(await text(bea)), 'the link page still works without an account');
+  await shot(bea, 'link-page-follow');
+  await bea.click('button[data-action=joinFollow]');
+  await bea.waitForSelector('form[data-form=accountSubmit] input[name=name]');
+  await bea.fill('input[name=name]', 'Bea');
+  await bea.fill('input[name=email]', 'bea@example.com');
+  await bea.fill('input[name=password]', 'longenough1');
+  await bea.click('form[data-form=accountSubmit] button.primary');
+  await bea.waitForSelector('main >> text=Check your email');
+  expect(db.users['bea@example.com']?.meta.follow === calId, 'the link they came from is kept with the account');
+  // The confirmation email opens in another browser: logged in, the link is followed, and they land on Alex
+  const { page: mail } = await open('mail');
+  await mail.goto(base + '#access_token=tok_bea%40example.com&refresh_token=ref_x&expires_in=3600&token_type=bearer&type=signup');
+  await mail.waitForSelector('.sup-person h1 >> text=Alex');
+  expect(svc.peek(calId).supporters.some((s) => s.user === 'bea@example.com' && s.name === 'Bea'), 'Bea follows Alex: ' + JSON.stringify(svc.peek(calId).supporters));
+  expect(!/access_token/.test(await mail.evaluate(() => location.href)), 'the login is removed from the address');
+  await mail.waitForFunction(() => true);
+  await mail.waitForTimeout(400);
+  expect(db.users['bea@example.com'].meta.follow == null, 'and the link isn’t followed a second time later');
+
+  // ---------- Someone with a plan can support a friend too ----------
+  await alex.goto(base + '#/support');
+  await alex.waitForSelector('a[href="#/account/supporter"]');
+  expect(await alex.locator('.bottomnav a').count(), 'with a plan of your own the app navigation stays');
+  await shot(alex, 'person-support-someone');
+
+  // ---------- A supporter can start a plan of their own and keeps supporting ----------
+  db.confirmEmail = false;
+  await sam.click('a[href="#/start"]');
+  await sam.waitForSelector('button[data-action=next]');
+  expect(await sam.locator('a[href="#/support"] >> text=Back to the people you support').count(), 'the welcome screen leads back');
+  expect(!(await sam.locator('button[data-action=supportStart]').count()), 'and doesn’t offer "Support someone" again');
+
+  await browser.close();
+  expect(!problems.length, 'the service refused: ' + problems.join(' | '));
+  if (errors.length) {
+    console.error(errors.join('\n'));
+    process.exit(1);
+  }
+  console.log(`support ok${svc.kind === 'postgres' ? ' (against the real SQL)' : ''}`);
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

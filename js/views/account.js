@@ -1,9 +1,19 @@
 // Account: log in so your progress is saved online and comes back on a new phone. Works before
 // onboarding too ("Already have an account?"), so a new phone can pull everything down.
+//
+// #/account/supporter is the same screen for the other kind of account: a supporter's. It asks for
+// a first name as well, opens on "Create account", and leads to the people you support.
 import { esc, icon } from '../ui/dom.js';
 import * as account from '../account.js';
+import * as support from '../support.js';
 
 let mode = 'login'; // 'login' | 'signup' | 'forgot'
+let typedName = ''; // a supporter's first name, kept like the email
+/** The supporter's way in: which step the address says ("" = create account). */
+const supporterPath = () => {
+  const m = location.hash.match(/^#\/account\/supporter(?:\/(login|forgot))?/);
+  return m ? m[1] || 'signup' : '';
+};
 let sent = ''; // 'confirm' | 'reset' — an email is on its way
 let busy = false;
 let typedEmail = ''; // kept when the screen redraws (e.g. after a wrong password)
@@ -24,28 +34,60 @@ const MESSAGES = {
   same: 'You’re logged in — everything is up to date.',
 };
 
-/** After logging in: bring the phone and the account together, then say what happened. */
-export async function afterLogin(ctx) {
-  try {
-    const outcome = await account.syncNow(ctx);
-    if (ctx.state.profile?.demo) ctx.toast('Logged in. Demo data isn’t saved to your account — start your own plan and it will be.');
-    else ctx.toast(MESSAGES[outcome] || MESSAGES.same);
-    ctx.go(ctx.state.profile ? '#/today' : '#/start');
-  } catch (e) {
-    ctx.toast(`Logged in, but couldn’t reach your saved data: ${e.message}`);
-    ctx.rerender();
+/**
+ * This phone is used to support someone: remember it (and the name they see). An account that came
+ * in this way without a plan is a supporter's from now on, so it opens the same way on another phone.
+ */
+export function enterSupporter(ctx, name = '') {
+  const me = account.current();
+  const known = ctx.state.supporter?.name || me?.name || String(name || '').trim().slice(0, 40);
+  if (!ctx.state.supporter || (!ctx.state.supporter.name && known)) {
+    ctx.update((st) => {
+      st.supporter = { name: known };
+      return st;
+    }, { quiet: true, render: false });
   }
+  if (me && !ctx.state.profile && (me.role !== 'supporter' || (known && !me.name))) account.setAbout({ role: 'supporter', ...(known ? { name: known } : {}) }).catch(() => {});
+}
+
+/**
+ * After logging in: bring the phone and the account together, then say what happened.
+ * `supporter`: they came in to support someone (or the account is a supporter's) — go to their people.
+ */
+export async function afterLogin(ctx, { supporter = false, name = '' } = {}) {
+  const asSupporter = supporter || account.current()?.role === 'supporter';
+  let outcome = '';
+  try {
+    outcome = await account.syncNow(ctx); // a plan saved with the account comes back, whatever kind it is
+  } catch (e) {
+    if (!asSupporter) {
+      ctx.toast(`Logged in, but couldn’t reach your saved data: ${e.message}`);
+      return ctx.rerender();
+    }
+  }
+  if (asSupporter) {
+    enterSupporter(ctx, name);
+    if (supporter || !ctx.state.profile) {
+      ctx.toast(ctx.state.supporter?.name ? `You’re in, ${ctx.state.supporter.name}.` : 'You’re in.');
+      return ctx.go('#/support');
+    }
+  }
+  if (ctx.state.profile?.demo) ctx.toast('Logged in. Demo data isn’t saved to your account — start your own plan and it will be.');
+  else ctx.toast(MESSAGES[outcome] || MESSAGES.same);
+  ctx.go(ctx.state.profile ? '#/today' : '#/start');
 }
 
 function loggedOut(state) {
-  const back = state.profile ? '#/settings' : '#/start';
-  const head = `<a class="btn ghost small" href="${back}" style="margin:0 0 6px -10px">${icon('back')}${state.profile ? 'Settings' : 'Back'}</a>`;
+  const sup = supporterPath();
+  const back = sup ? (state.profile || state.supporter ? '#/support' : '#/start') : state.profile ? '#/settings' : '#/start';
+  const head = `<a class="btn ghost small" href="${back}" style="margin:0 0 6px -10px">${icon('back')}${sup ? 'Back' : state.profile ? 'Settings' : 'Back'}</a>`;
   if (sent) {
     return `${head}<header class="page-head"><div><h1>Check your email</h1></div></header>
-      <div class="card"><p style="margin-top:0">${sent === 'confirm' ? 'We sent you a link to confirm your email. Open it, then come back here and log in.' : 'If there’s an account with that email, we sent a link to choose a new password.'}</p>
+      <div class="card"><p style="margin-top:0">${sent === 'confirm' ? (sup ? 'We sent you a link to confirm your email. Open it and you’re in. In the Habit Lab app on your phone, come back here afterwards and log in.' : 'We sent you a link to confirm your email. Open it, then come back here and log in.') : 'If there’s an account with that email, we sent a link to choose a new password.'}</p>
       <p class="muted" style="font-size:var(--text-sm)">Nothing there after a few minutes? Check spam.</p>
       <button class="btn primary" data-action="accountMode" data-m="login">Back to log in</button></div>`;
   }
+  if (sup) return head + supporterForm(state, sup);
   if (mode === 'forgot') {
     return `${head}<header class="page-head"><div><h1>Forgot your password?</h1></div></header>
       <form class="card" data-form="accountForgot"><p class="muted" style="margin-top:0">We’ll email you a link to choose a new one.</p>
@@ -66,7 +108,42 @@ function loggedOut(state) {
     <p class="muted" style="font-size:var(--text-xs)">Your data is stored privately with your account and only you can read it. Your shared calendar and friends’ names stay separate.</p>`;
 }
 
+/** A supporter's way in: create the account (with the name people will see) or log in. */
+function supporterForm(state, step) {
+  if (step === 'forgot') {
+    return `<header class="page-head"><div><h1>Forgot your password?</h1></div></header>
+      <form class="card" data-form="accountForgot"><p class="muted" style="margin-top:0">We’ll email you a link to choose a new one.</p>
+        <label class="field"><span>Email</span><input type="email" name="email" required autocomplete="email" inputmode="email" value="${esc(typedEmail)}"></label>
+        <button class="btn primary block" ${busy ? 'disabled' : ''}>Send the link</button>
+        <button type="button" class="btn ghost block" data-action="accountMode" data-m="login" style="margin-top:6px">Back to log in</button></form>`;
+  }
+  const signup = step === 'signup';
+  return `<header class="page-head"><div><div class="eyebrow">Support someone</div><h1>${signup ? 'Create a supporter account' : 'Log in'}</h1></div></header>
+    <p class="muted" style="margin:-8px 0 14px">${signup ? 'An account for cheering someone on: follow how it’s going — the parts they choose to show you — join their walks and send a cheer. No plan to fill in.' : 'Log in to see the people you support.'}${state.profile && !state.profile.demo ? ' Your own progress on this phone is kept, and saved to the account too.' : ''}</p>
+    <div class="segmented" role="tablist" aria-label="Create a supporter account or log in" style="margin-bottom:12px"><button role="tab" class="${signup ? 'on' : ''}" aria-selected="${signup}" data-action="accountMode" data-m="signup">Create account</button><button role="tab" class="${signup ? '' : 'on'}" aria-selected="${!signup}" data-action="accountMode" data-m="login">Log in</button></div>
+    <form class="card" data-form="accountSubmit">
+      ${signup ? `<label class="field"><span>Your first name <span class="hint">What the people you support see</span></span><input type="text" name="name" required maxlength="40" autocomplete="given-name" value="${esc(typedName || state.supporter?.name || '')}"></label>` : ''}
+      <label class="field"><span>Email</span><input type="email" name="email" required autocomplete="email" inputmode="email" value="${esc(typedEmail)}"></label>
+      <label class="field"><span>Password${signup ? ' <span class="hint">at least 8 characters</span>' : ''}</span><input type="password" name="password" required minlength="${signup ? 8 : 1}" autocomplete="${signup ? 'new-password' : 'current-password'}"></label>
+      <button class="btn primary large block" ${busy ? 'disabled' : ''}>${busy ? 'One moment…' : signup ? 'Create supporter account' : 'Log in'}</button>
+      ${signup ? '' : '<button type="button" class="btn ghost block" data-action="accountMode" data-m="forgot" style="margin-top:6px">Forgot password?</button>'}
+    </form>
+    <p class="muted" style="font-size:var(--text-xs)">You only ever see what someone has chosen to show you. Your email is used to log in and isn’t shown to them.</p>`;
+}
+
+/** Logged in with a supporter's account and no plan of your own. */
+function supporterAccount(state, me) {
+  return `<a class="btn ghost small" href="#/support" style="margin:0 0 6px -10px">${icon('back')}People you support</a>
+    <header class="page-head"><div><div class="eyebrow">Your account</div><h1>Supporter account</h1></div></header>
+    <div class="card"><div class="row between nowrap"><div style="min-width:0"><strong style="overflow-wrap:anywhere">${esc(me.email || 'Logged in')}</strong><small class="muted" style="display:block">For supporting someone — no plan of your own</small></div><span class="tag green">${icon('check')}Logged in</span></div>
+      <form data-form="accountName" style="margin-top:14px"><label class="field"><span>Your first name <span class="hint">What the people you support see when you join or cheer</span></span><input type="text" name="name" required maxlength="40" autocomplete="given-name" value="${esc(state.supporter?.name || me.name || '')}"></label>
+        <div class="row" style="flex-wrap:wrap;gap:8px"><button class="btn" ${busy ? 'disabled' : ''}>Save name</button><button type="button" class="btn ghost" data-action="accountLogout">Log out</button></div></form></div>
+    <div class="card flat"><strong>Want a plan of your own too?</strong><p class="muted" style="font-size:var(--text-sm);margin:4px 0 10px">Meals, movement and a few small habits, built around you. You keep supporting the same people.</p><a class="btn small" href="#/start">Start my own plan</a></div>`;
+}
+
 function loggedIn(state, me) {
+  if (me.arriving) return '<p class="muted" style="padding:28px 4px">One moment…</p>'; // from an email link: finding out whose account it is
+  if (!state.profile && (state.supporter || me.role === 'supporter')) return supporterAccount(state, me);
   if (me.confirmed && !state.profile) {
     return `<header class="page-head"><div><div class="eyebrow">Your account</div><h1>Email confirmed ✓</h1></div></header>
       <div class="card"><p style="margin-top:0"><strong>${esc(me.email || 'Your account')}</strong> is ready.</p>
@@ -99,20 +176,25 @@ export default {
   },
   actions: {
     accountMode(el, ev, ctx) {
-      mode = el.dataset.m;
       sent = '';
+      // A supporter's way in keeps its step in the address, so Back and a reload land on the same one.
+      if (supporterPath()) return ctx.go(el.dataset.m === 'signup' ? '#/account/supporter' : `#/account/supporter/${el.dataset.m}`);
+      mode = el.dataset.m;
       ctx.rerender();
     },
     async accountSubmit(form, ev, ctx, data) {
       const email = String(data.email || '').trim();
       const password = String(data.password || '');
-      if (!email || !password || busy) return;
+      const sup = supporterPath();
+      const name = String(data.name || '').trim().slice(0, 40);
+      if (!email || !password || busy || (sup === 'signup' && !name)) return;
       typedEmail = email;
+      if (name) typedName = name;
       busy = true;
       ctx.rerender();
       try {
-        if (mode === 'signup') {
-          const r = await account.signUp(email, password);
+        if ((sup || mode) === 'signup') {
+          const r = await account.signUp(email, password, sup ? { name, follow: support.pending() } : null);
           if (r.confirm) sent = 'confirm';
         } else await account.logIn(email, password);
       } catch (e) {
@@ -121,7 +203,26 @@ export default {
         return ctx.toast(e.message);
       }
       busy = false;
-      if (account.current()) return afterLogin(ctx);
+      if (account.current()) return afterLogin(ctx, { supporter: !!sup, name });
+      ctx.rerender();
+    },
+    /** A supporter changes the name the people they support see. */
+    async accountName(form, ev, ctx, data) {
+      const name = String(data.name || '').trim().slice(0, 40);
+      if (!name || busy) return;
+      busy = true;
+      ctx.update((st) => {
+        st.supporter = { ...(st.supporter || {}), name };
+        return st;
+      }, { quiet: true });
+      try {
+        await account.setAbout({ role: 'supporter', name });
+        for (const p of support.list() || []) await support.follow(p.id, name);
+        ctx.toast('Saved — that’s the name they’ll see.');
+      } catch (e) {
+        ctx.toast(`Saved on this phone, but couldn’t update it everywhere: ${e.message}`);
+      }
+      busy = false;
       ctx.rerender();
     },
     async accountForgot(form, ev, ctx, data) {
@@ -162,10 +263,19 @@ export default {
       ctx.rerender();
     },
     async accountLogout(el, ev, ctx) {
-      if (!(await ctx.confirm('Log out on this phone? Your progress stays here and in your account.', { ok: 'Log out' }))) return;
+      const only = !ctx.state.profile; // a supporter's account with no plan: nothing of theirs is on this phone
+      if (!(await ctx.confirm(only ? 'Log out on this phone? You keep supporting the same people — log in again to see them.' : 'Log out on this phone? Your progress stays here and in your account.', { ok: 'Log out' }))) return;
       await account.logOut();
+      support.forget();
       mode = 'login';
       ctx.toast('Logged out');
+      if (only && ctx.state.supporter) {
+        ctx.update((st) => {
+          delete st.supporter;
+          return st;
+        }, { quiet: true, render: false });
+        return ctx.go('#/start');
+      }
       ctx.rerender();
     },
     async accountDeleteCloud(el, ev, ctx) {
@@ -173,6 +283,7 @@ export default {
       try {
         await account.deleteCloudCopy();
         await account.logOut();
+        support.forget();
         ctx.toast('Your saved copy is deleted and you’re logged out.');
       } catch (e) {
         ctx.toast(e.message);

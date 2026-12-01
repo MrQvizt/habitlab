@@ -34,7 +34,7 @@ export const DEFAULT_REMINDERS = {
   checkinAt: '18:00',
   planOn: true, // plan tomorrow in the evening (only when the wind-down alarm isn't doing it)
   habitsOn: true, // each habit at its time of day (habits set to "any time" have none)
-  friendsOn: true, // a notification when a friend joins your activity or sends a cheer (Android app)
+  friendsOn: true, // a notification when a friend joins your activity, sends a cheer or starts supporting you (Android app)
 };
 
 export const ENCOURAGEMENTS = [

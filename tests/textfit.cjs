@@ -4,7 +4,8 @@
 // Usage: node tests/textfit.cjs [baseUrl]
 const { chromium } = require('playwright');
 const base = process.argv[2] || 'http://localhost:8771/';
-const routes = ['today', 'calendar', 'meals', 'move', 'progress', 'you', 'habits', 'diary', 'journey', 'body', 'rewards', 'checkin', 'learn', 'settings', 'settings/profile', 'settings/day', 'settings/food', 'settings/movement', 'settings/alarms', 'settings/reminders', 'account', 'inbox', 'plan', 'sos', 'shopping', 'wrap', 'move/session/A'];
+const { mockService, givePersonALink, becomeSupporter } = require('./support-fixtures.cjs');
+const routes = ['today', 'calendar', 'meals', 'move', 'progress', 'you', 'habits', 'diary', 'journey', 'body', 'rewards', 'checkin', 'learn', 'settings', 'settings/profile', 'settings/day', 'settings/food', 'settings/movement', 'settings/alarms', 'settings/reminders', 'account', 'inbox', 'plan', 'sos', 'shopping', 'wrap', 'move/session/A', 'supporters', 'support', 'account/supporter'];
 const shotDir = '';
 
 const AUDIT = (scale) => {
@@ -125,6 +126,17 @@ async function run(scale, width) {
     await p.click('.tg-day button[data-action=openMeal][data-slot=dinner]');
     await p.waitForSelector('.sheet.open .meal-plan-note');
   });
+  // Supporters: who supports you and what one sees; then a supporter's screens, with long names
+  await mockService(ctx);
+  await givePersonALink(p);
+  await sheet('supporters with people', async () => { await p.goto(base + '#/supporters'); await p.reload(); await p.waitForSelector('[data-action=supporterOpen]'); });
+  await sheet('sheet: what a supporter sees', async () => { await p.goto(base + '#/supporters'); await p.click('[data-action=supporterOpen] >> nth=1'); await p.waitForSelector('.sheet.open form[data-form=supporterSave]'); });
+  await becomeSupporter(p);
+  await p.goto(base + '#/support'); await p.reload();
+  await p.waitForSelector('.sup-progress');
+  await check('supporter: the person they support');
+  await p.goto(base + '#/account'); await p.waitForSelector('form[data-form=accountName]');
+  await check('supporter: account');
   await b.close();
   const bad = [];
   for (const [k, v] of Object.entries(report)) for (const x of v) if (!x.startsWith('cut vertically')) bad.push(`${Math.round(scale * 100)}% text, ${width}px · ${k}: ${x}`);
