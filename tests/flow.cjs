@@ -392,6 +392,9 @@ const shots = process.argv[3] || null;
     // Three questions, saved as you go (the plan isn't finished)
     const labels = await page.evaluate(() => [...document.querySelectorAll('.rit-three .rit-q')].map((l) => l.querySelector('.rit-aim').textContent + ': ' + l.querySelector('textarea').dataset.ritAnswer));
     if (labels.join(' | ') !== 'Happiness: good | Keeping going: proud | Hope: hope') errors.push('three questions: happiness, keeping going, hope — got ' + labels.join(' | '));
+    // The wording turns from day to day; whatever tonight asks is what the diary shows next to the answer
+    const asked = await page.evaluate(() => [...document.querySelectorAll('.rit-three .rit-q')].map((l) => l.querySelector('.rit-ask').textContent.trim()));
+    if (asked.length !== 3 || !asked.every((q) => q.endsWith('?'))) errors.push('each of the three should be a question: ' + asked.join(' | '));
     await page.fill('textarea[data-rit-answer=good]', 'A walk in the sun after lunch');
     await page.fill('textarea[data-rit-answer=proud]', 'I logged dinner <b>honestly</b>');
     await page.fill('textarea[data-rit-answer=hope]', 'Coffee with Sam');
@@ -407,7 +410,7 @@ const shots = process.argv[3] || null;
     await page.waitForSelector('.diary-day');
     const dayTextNow = async () => (await page.textContent('.diary-day >> nth=0')).replace(/\s+/g, ' ');
     let text = await dayTextNow();
-    for (const want of ['Today', 'What went well today?', 'A walk in the sun after lunch', 'I logged dinner <b>honestly</b>', 'Coffee with Sam', 'Not today:', '(no time)']) if (!text.includes(want)) errors.push(`diary should show “${want}”: ${text}`);
+    for (const want of ['Today', ...asked, 'A walk in the sun after lunch', 'I logged dinner <b>honestly</b>', 'Coffee with Sam', 'Not today:', '(no time)']) if (!text.includes(want)) errors.push(`diary should show “${want}”: ${text}`);
     if (await page.locator('.diary-day b').count()) errors.push('what you write must be shown as text, not as markup');
     await page.click('header button[data-action=diaryWrite]');
     await page.waitForSelector('.sheet form[data-form=diarySave]');

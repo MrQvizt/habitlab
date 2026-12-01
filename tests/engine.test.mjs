@@ -1912,11 +1912,49 @@ test('habit times: a time of day you set, or any time — the timeline and the r
 });
 
 test('evening reflection and diary: three questions, missed habits, and your own entries, kept safely', async () => {
-  const { REFLECT_QUESTIONS, MISS_REASONS, MISS_KEYS, missTip, cleanReflect, cleanDiary, diaryDays, dayText, ANSWER_MAX, DIARY_MAX_CHARS, DIARY_MAX_ENTRIES } = await import('../js/engine/diary.js');
-  // Three questions, one each for happiness, keeping going and hope — and every one has what a field needs
+  const { REFLECT_QUESTIONS, MISS_REASONS, MISS_KEYS, missTip, cleanReflect, cleanDiary, diaryDays, dayText, ANSWER_MAX, DIARY_MAX_CHARS, DIARY_MAX_ENTRIES, questionsFor, questionAsked } = await import('../js/engine/diary.js');
+  // Three questions, one each for happiness, keeping going and hope — and every wording has what a field needs
   assert.deepEqual(REFLECT_QUESTIONS.map((x) => x.key), ['good', 'proud', 'hope']);
   assert.deepEqual(REFLECT_QUESTIONS.map((x) => x.aim), ['Happiness', 'Keeping going', 'Hope']);
-  for (const x of REFLECT_QUESTIONS) assert.ok(x.q.endsWith('?') && x.hint && x.placeholder);
+  const ids = [];
+  for (const x of REFLECT_QUESTIONS) for (const v of x.variants) {
+    assert.ok(/^[a-z]+$/.test(v.id) && v.q.endsWith('?') && v.hint && v.placeholder.startsWith('e.g. '), `${x.key}/${v.id}`);
+    assert.ok(v.q.length <= 70, `short enough to read at a glance: ${v.q}`);
+    ids.push(v.id);
+  }
+  assert.equal(new Set(ids).size, ids.length, 'every wording has its own id');
+  // The first wording of each is the one the app began with (and what an answer saved without a note belongs to)
+  assert.deepEqual(REFLECT_QUESTIONS.map((x) => x.variants[0].q), ['What went well today?', 'What did you do today that you’re proud of?', 'What are you looking forward to tomorrow?']);
+  // The course's exercises are all there: gratitude, savouring, kindness and connection, strengths, and WOOP's wish and obstacle
+  assert.deepEqual(REFLECT_QUESTIONS.map((x) => x.variants.map((v) => v.id)), [['well', 'grateful', 'savor', 'kind'], ['proud', 'strength'], ['forward', 'woop']]);
+  assert.match(questionAsked('hope', 'woop').q, /good day.*get in the way/);
+
+  // One evening: always three, one per aim, and the same day always asks the same thing
+  for (let i = 0; i < 40; i++) {
+    const date = addDays('2026-11-20', i);
+    const qs = questionsFor(date);
+    assert.deepEqual(qs.map((x) => [x.key, x.aim]), [['good', 'Happiness'], ['proud', 'Keeping going'], ['hope', 'Hope']]);
+    assert.deepEqual(questionsFor(date), qs);
+  }
+  // The wording turns: four evenings running are four different trios, every wording comes up, and then it repeats
+  const trio = (date) => questionsFor(date).map((x) => x.id).join();
+  const four = [0, 1, 2, 3].map((i) => trio(addDays('2026-12-01', i)));
+  assert.equal(new Set(four).size, 4, four.join(' / '));
+  assert.deepEqual([...new Set(four.join().split(','))].sort(), [...ids].sort());
+  assert.equal(trio('2026-12-05'), trio('2026-12-01'));
+  assert.notEqual(questionsFor('2026-12-01')[0].id, questionsFor('2026-12-02')[0].id, 'the happiness question changes every day');
+  // Dates long ago or far ahead are no trouble
+  assert.equal(questionsFor('2019-03-09').length, 3);
+  assert.equal(questionsFor('2031-07-01').length, 3);
+  // What a day was already asked and answered stays, whatever the turn says now; nonsense is ignored
+  assert.deepEqual(questionsFor('2026-12-03', { good: 'kind', hope: 'woop' }).map((x) => x.id), ['kind', 'proud', 'woop']);
+  assert.deepEqual(questionsFor('2026-12-03', { good: 'nope', proud: 7 }).map((x) => x.id), questionsFor('2026-12-03').map((x) => x.id));
+  assert.equal(questionAsked('good', 'nope').id, 'well');
+  assert.equal(questionAsked('good').id, 'well');
+  assert.equal(questionAsked('nothing', 'well'), null);
+  // …and is saved with the answer, so the diary can show the question that was really asked
+  assert.deepEqual(cleanReflect({ good: 'The first coffee', asked: { good: 'savor', proud: 'strength', hope: 'bad' } }), { good: 'The first coffee', asked: { good: 'savor' } }, 'only for answers that exist, only known wordings');
+  assert.deepEqual(diaryDays({ reflect: { '2026-12-01': { good: 'The first coffee', hope: 'No snacking', asked: { good: 'savor', hope: 'woop' } } } })[0].answers.map((x) => x.q), ['Which moment today would you like to remember?', 'What would make tomorrow a good day, and what could get in the way?']);
 
   // A day's reflection: any part on its own is worth keeping; rubbish is dropped
   assert.deepEqual(cleanReflect({ rate: 4 }), { rate: 4 });

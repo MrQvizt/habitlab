@@ -23,7 +23,7 @@ import { weekdayOf, daysBetween, parseDate, planDayFor } from '../engine/util.js
 import { itemKey } from '../engine/workouts.js';
 import { byId } from '../engine/meals.js';
 import { habitById, streak, suggestNext, ownHabits, MAX_ACTIVE, habitLevels } from '../engine/habits.js';
-import { REFLECT_QUESTIONS, REFLECT_KEYS, ANSWER_MAX, MISS_REASONS, MISS_KEYS, missTip, cleanReflect } from '../engine/diary.js';
+import { REFLECT_KEYS, ANSWER_MAX, MISS_REASONS, MISS_KEYS, missTip, cleanReflect, questionsFor } from '../engine/diary.js';
 import { itemName, planEmoji, planKind } from './planmove.js';
 import { eventsOn, EVENT_KINDS } from './calendar.js';
 import { mealsFor, slotLabel } from './shared.js';
@@ -62,9 +62,14 @@ function draftFor(state, date) {
   if (draft?.date === date) return draft;
   const saved = state.ritual?.[date];
   const r = state.reflect?.[store.today()];
-  draft = { date, rate: r?.rate || 0, note: r?.note || '', answers: Object.fromEntries(REFLECT_KEYS.map((k) => [k, r?.[k] || ''])), missed: { ...(r?.missed || {}) }, situations: saved?.situations?.slice() || [], plans: Object.fromEntries((saved?.plans || []).map((p) => [p.sit, p.text])) };
+  draft = { date, rate: r?.rate || 0, note: r?.note || '', answers: Object.fromEntries(REFLECT_KEYS.map((k) => [k, r?.[k] || ''])), asked: { ...(r?.asked || {}) }, missed: { ...(r?.missed || {}) }, situations: saved?.situations?.slice() || [], plans: Object.fromEntries((saved?.plans || []).map((p) => [p.sit, p.text])) };
   return draft;
 }
+
+/** Tonight's three questions: the wording of the day, or the one an answer was already given to. */
+const tonight = () => questionsFor(store.today(), draft?.asked);
+/** The draft as a day's reflection, noting which wording each answer belongs to. */
+const reflectOf = (d) => ({ rate: d.rate, note: d.note, ...d.answers, asked: Object.fromEntries(questionsFor(store.today(), d.asked).map((x) => [x.key, x.id])), missed: d.missed });
 
 /**
  * Tonight's reflection as it stands in the draft, saved for today straight away — so it is in your
@@ -72,7 +77,7 @@ function draftFor(state, date) {
  */
 function saveReflect(ctx, opts = { render: false }) {
   const today = store.today();
-  const entry = cleanReflect({ rate: draft.rate, note: draft.note, ...draft.answers, missed: draft.missed });
+  const entry = cleanReflect(reflectOf(draft));
   ctx.update((st) => {
     const all = { ...(st.reflect || {}) };
     if (entry) all[today] = entry;
@@ -233,7 +238,7 @@ function todayStep(state, d, n, total) {
     ${habitCard}
     <div class="card rit-card rit-three"><h2>Three questions to end the day</h2>
       <p class="muted">A sentence each is plenty, and every one is optional. Your answers are kept in your <a href="#/diary">diary</a>.</p>
-      ${REFLECT_QUESTIONS.map((x) => `<label class="field rit-q"><span><em class="rit-aim">${esc(x.aim)}</em>${esc(x.q)} <span class="hint">${esc(x.hint)}</span></span><textarea rows="2" maxlength="${ANSWER_MAX}" data-rit-answer="${x.key}" data-change="ritAnswer" placeholder="${esc(x.placeholder)}" enterkeyhint="done">${esc(d.answers[x.key] || '')}</textarea></label>`).join('')}
+      ${tonight().map((x) => `<label class="field rit-q"><span><em class="rit-aim">${esc(x.aim)}</em><span class="rit-ask">${esc(x.q)}</span> <span class="hint">${esc(x.hint)}</span></span><textarea rows="2" maxlength="${ANSWER_MAX}" data-rit-answer="${x.key}" data-change="ritAnswer" placeholder="${esc(x.placeholder)}" enterkeyhint="done">${esc(d.answers[x.key] || '')}</textarea></label>`).join('')}
       <p class="muted" style="margin:0;font-size:var(--text-sm)">Why these three? <a href="#/learn/reflect">The evidence</a></p>
     </div>`;
 }
@@ -536,6 +541,7 @@ export default {
       const k = el.dataset.ritAnswer;
       if (!REFLECT_KEYS.includes(k)) return;
       draft.answers[k] = el.value.trim().slice(0, ANSWER_MAX);
+      draft.asked[k] = tonight().find((x) => x.key === k).id; // the wording this answer belongs to
       saveReflect(ctx); // no redraw: you may be on your way to the next field or the Next button
     },
     /** A habit that wasn't ticked: it did happen. */
@@ -709,7 +715,7 @@ export default {
         const kept = st.ritual?.[date]?.kept;
         st.ritual = { ...(st.ritual || {}), [date]: { situations: d.situations.slice(), plans, ...(kept && JSON.stringify(st.ritual[date].plans) === JSON.stringify(plans) ? { kept } : {}) } };
         // (What you answered about today is saved as you go — see saveReflect — and kept as it is here.)
-        const r = cleanReflect({ rate: d.rate, note: d.note, ...d.answers, missed: d.missed });
+        const r = cleanReflect(reflectOf(d));
         if (r) st.reflect = { ...(st.reflect || {}), [store.today()]: r };
         // Ticks for reminders that no longer apply (you changed your mind about a meal) are dropped.
         const p = dayPlan(st, date);
