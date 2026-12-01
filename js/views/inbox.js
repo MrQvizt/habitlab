@@ -41,7 +41,7 @@ export default {
     const row = (x) => {
       const isNew = shownUnread.has(`${x.kind}|${x.at}|${x.name}`);
       return `<li class="inbox-item ${isNew ? 'new' : ''}"><span class="inbox-ico" aria-hidden="true">${x.kind === 'cheer' ? '💌' : x.kind === 'supporter' ? '🤝' : '🙌'}</span>
-        <div class="grow"><div class="row between nowrap"><strong>${esc(x.name)}</strong><span class="muted inbox-when">${esc(when(x.at))}${isNew ? ' <span class="inbox-dot" aria-label="new"></span>' : ''}</span></div>
+        <div class="grow"><div class="row between nowrap"><strong>${esc(x.name)}</strong><span class="muted inbox-when">${esc(when(x.at))}${isNew ? ' <span class="inbox-dot" aria-hidden="true"></span><span class="sr-only">new</span>' : ''}</span></div>
         <div class="inbox-text">${x.kind === 'cheer' ? esc(x.text) : x.kind === 'supporter' ? `${esc(x.text)} <a href="#/supporters">Supporters</a>` : `Joining you: ${esc(x.text)}`}</div></div>
         ${x.kind === 'cheer' && x.reach ? reactRow(x) : ''}</li>`;
     };

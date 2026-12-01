@@ -26,7 +26,7 @@ it is applied only after the app that asks for a supporter account is live.
 
 ```bash
 npm ci
-npm test                                   # 117 unit tests (engines, store, fuzzing, performance budgets, CSP hash)
+npm test                                   # 120 unit tests (engines, store, fuzzing, performance budgets, CSP hash)
 npm install --no-save playwright@1.63.0 axe-core@4.10.2 && npx playwright install chromium
 npm run build && npm run test:browser      # 18 browser suites against the production build and headers
 cd android && ./gradlew testDebugUnitTest  # native alarm scheduling
