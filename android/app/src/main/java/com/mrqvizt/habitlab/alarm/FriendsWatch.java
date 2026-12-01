@@ -180,7 +180,13 @@ public final class FriendsWatch {
                 JSONObject s = list.optJSONObject(i);
                 if (s == null) continue;
                 long sid = s.optLong("id");
-                if (sid > last && !first) notify(c, (int) (9000 + (sid % 1000)), "🤝 " + s.optString("name") + " wants to support you", "Choose what they can see", "#/supporters");
+                if (sid > last && !first) {
+                    // Nothing to see yet (your default is empty): ask. Otherwise say what happened.
+                    JSONArray access = s.optJSONArray("access");
+                    boolean waiting = access == null || access.length() == 0;
+                    notify(c, (int) (9000 + (sid % 1000)), "🤝 " + s.optString("name") + (waiting ? " wants to support you" : " is supporting you now"),
+                        waiting ? "Choose what they can see" : "They see what you show by default", "#/supporters");
+                }
                 max = Math.max(max, sid);
             }
             if (max > last) prefs(c).edit().putLong("supporter", max).apply();

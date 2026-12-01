@@ -9,21 +9,23 @@ Habit Lab ships as two artefacts built from the same code:
 
 Everything you log lives on your own device. The exceptions are opt-in and stored in the Supabase project
 `habitlab` (eu-north-1):
-- **Calendar sharing:** the activities you mark "Open to friends" (what, when, where) and the names friends type
-  when they join. Schema and functions: `supabase/shared_calendars.sql`.
+- **Calendar sharing:** the activities you mark "Open to friends" (what, when, where) and the names of the
+  supporters who join. Schema and functions: `supabase/shared_calendars.sql`.
 - **Your account:** a private copy of your data, readable only by you (`supabase/account_data.sql`).
 - **Supporters:** who follows your link with a supporter's account, what you let each of them see, and a short
   summary of exactly those parts (`supabase/supporters.sql`).
 
 Database changes are migrations applied to that project (shared_calendars, cheers, account_data_sync,
-shared_event_length, supporters). Each must leave the functions older app versions call unchanged, because
-installed apps keep calling them: add functions rather than change their arguments.
+shared_event_length, supporters, supporter_defaults, supporter_rings, accounts_only). Each must leave the functions older app versions call unchanged, because
+installed apps keep calling them: add functions rather than change their arguments. The one deliberate
+exception is `accounts_only`, which closes joining and cheering with just a first name (`hl_join`, `hl_cheer`);
+it is applied only after the app that asks for a supporter account is live.
 
 ## Quality gates (all must pass)
 
 ```bash
 npm ci
-npm test                                   # 106 unit tests (engines, store, fuzzing, performance budgets, CSP hash)
+npm test                                   # 108 unit tests (engines, store, fuzzing, performance budgets, CSP hash)
 npm install --no-save playwright@1.63.0 axe-core@4.10.2 && npx playwright install chromium
 npm run build && npm run test:browser      # 18 browser suites against the production build and headers
 cd android && ./gradlew testDebugUnitTest  # native alarm scheduling
@@ -119,13 +121,15 @@ battery management).
 - **The CSP applies to the web build only.** Inside the Android app, Capacitor injects its own bridge script, so the
   page-level policy isn't used there; script injection is still prevented by escaping (verified by `xss`).
 - **Research content is general information,** not medical advice; sources are cited in-app and in `RESEARCH.md`.
-- **Shared calendars:** anyone with a link can read that calendar's open activities and join with any name;
-  links are random UUIDs (unguessable), only the owner's secret key can publish, read names or delete, and
-  joining is limited to 100 per activity. Friends can also send a short cheer (owner-only; 50 a day per calendar). There's no account system, so names aren't verified. The Supabase
-  advisor flags the public functions and the no-policy tables — both intentional (see the SQL file).
+- **Shared calendars:** anyone with a link can read that calendar's open activities (the invitation page);
+  joining and cheering need a supporter account that follows the link. Links are random UUIDs (unguessable),
+  only the owner's secret key can publish, read names or delete, joining is limited to 100 per activity and
+  cheers to 50 a day per calendar. The Supabase advisor flags the public functions and the no-policy tables —
+  both intentional (see the SQL files).
 - **Supporters:** a supporter account is an email and a password; names are what people type, not verified.
-  Anyone holding a person's link can follow it, and then sees only the open activities until the person
-  switches something on for them — so the person should recognise the name before sharing more. Removing a
+  Anyone holding a person's link can follow it, and then sees the open activities plus whatever the person
+  shows by default — so the default should hold only what they'd show anyone they send the link to, with
+  more given to one person by adjusting them. Removing a
   supporter doesn't stop them using the link itself; "Stop sharing" ends the link for everyone. Each person's
   summary is published by their own phone, so a supporter sees it as of the last time that app was open.
   The Android app tells the person about a new supporter within about 15 minutes; supporters themselves get no

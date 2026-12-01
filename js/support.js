@@ -3,11 +3,11 @@
 // (hl_following) and kept on this phone only so the screen isn't empty while it loads; logging out
 // forgets it. Server side: supabase/supporters.sql.
 import * as account from './account.js';
-import { rpc as open } from './share.js';
 import { cleanPeople, linkId } from './engine/support.js';
 
 const KEY = 'habitlab.following'; // the last list, for a quick start
 const PENDING = 'habitlab.follow'; // a link you opened before you had an account
+const PENDING_NAME = 'habitlab.followName'; // whose link it is, to say so while the account is being made
 const EVERY = 30000;
 
 const readJson = (k) => {
@@ -94,13 +94,24 @@ export async function leave(id, eventId) {
   patchEvent(id, eventId, (e) => ({ mine: false, going: Number.isFinite(Number(r?.going)) ? Number(r.going) : Math.max(0, e.going - 1) }));
 }
 
-/** A cheer lands in their inbox, like one sent from the link. */
-export function cheer(id, name, message) {
-  return open('hl_cheer', { p_id: id, p_name: String(name || '').trim().slice(0, 40), p_message: String(message || '').trim().slice(0, 200) });
+/** A cheer lands in their inbox, under the name they know you by. */
+export function cheer(id, message) {
+  return account.rpc('hl_cheer_me', { p_id: id, p_message: String(message || '').trim().slice(0, 200) });
 }
 
 /** A link opened before there was an account: remembered here, and with the account when it is created. */
-export const setPending = (id) => keepLocal(PENDING, linkId(id) || null);
+export function setPending(id, name = '') {
+  keepLocal(PENDING, linkId(id) || null);
+  keepLocal(PENDING_NAME, linkId(id) && name ? String(name).slice(0, 40) : null);
+}
+/** Whose link is waiting (known only on the phone where it was opened). */
+export function pendingName() {
+  try {
+    return linkId(localStorage.getItem(PENDING)) ? (localStorage.getItem(PENDING_NAME) || '').slice(0, 40) : '';
+  } catch (e) {
+    return '';
+  }
+}
 export function pending() {
   let local = '';
   try {
@@ -112,6 +123,7 @@ export function pending() {
 }
 export function clearPending() {
   keepLocal(PENDING, null);
+  keepLocal(PENDING_NAME, null);
   if (account.current()?.follow) account.setAbout({ follow: null }).catch(() => {});
 }
 
@@ -122,6 +134,7 @@ export function forget() {
   loadedAt = 0;
   keepLocal(KEY, null);
   keepLocal(PENDING, null);
+  keepLocal(PENDING_NAME, null);
 }
 // The login ran out on its own (not a tap on "Log out"): the list goes too. A link waiting for an account stays.
 account.onChange(() => {

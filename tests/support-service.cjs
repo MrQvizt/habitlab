@@ -8,8 +8,8 @@
 // into (peek) and tampered with (poke) by the tests. Accounts are kept here in both cases.
 const { spawnSync } = require('child_process');
 
-const SECTIONS = ['streak', 'habits', 'move', 'weight'];
-const NEED_LOGIN = ['hl_follow', 'hl_unfollow', 'hl_following', 'hl_join_me', 'hl_leave', 'hl_my_data', 'hl_save_my_data', 'hl_delete_my_data'];
+const SECTIONS = ['streak', 'habits', 'move', 'rings', 'weight'];
+const NEED_LOGIN = ['hl_follow', 'hl_unfollow', 'hl_following', 'hl_join_me', 'hl_cheer_me', 'hl_leave', 'hl_my_data', 'hl_save_my_data', 'hl_delete_my_data'];
 const fail = (message, status = 400) => ({ __status: status, message });
 
 function standIn() {
@@ -17,13 +17,15 @@ function standIn() {
   const data = {};
   let seq = 1;
   const owner = (b) => (cals[b.p_id]?.key === b.p_key ? cals[b.p_id] : null);
+  const sees = (c, s) => s.access ?? c.defaultAccess; // a supporter's own list, or the person's default
   const prune = (c) => {
-    c.progress = Object.fromEntries(Object.entries(c.progress).filter(([k]) => c.supporters.some((s) => s.access.includes(k))));
+    c.progress = Object.fromEntries(Object.entries(c.progress).filter(([k]) => c.supporters.some((s) => sees(c, s).includes(k))));
   };
+  const listOf = (c) => c.supporters.map((s) => ({ id: s.id, name: s.name, access: sees(c, s), own: s.access != null, at: s.at }));
   const going = (c, ev) => c.signups.filter((s) => s.event === ev).length;
   const fns = {
     hl_publish(b) {
-      const c = (cals[b.p_id] ||= { key: b.p_key, name: '', events: [], progress: {}, progressAt: null, supporters: [], signups: [], cheers: [] });
+      const c = (cals[b.p_id] ||= { key: b.p_key, name: '', events: [], progress: {}, progressAt: null, defaultAccess: [], supporters: [], signups: [], cheers: [] });
       if (c.key !== b.p_key) return fail('not allowed');
       c.name = b.p_name;
       c.events = b.p_events;
@@ -34,26 +36,26 @@ function standIn() {
       return null;
     },
     hl_calendar: (b) => (cals[b.p_id] ? { name: cals[b.p_id].name, events: cals[b.p_id].events.map((e) => ({ ...e, going: going(cals[b.p_id], e.id) })) } : null),
-    hl_join(b) {
-      const c = cals[b.p_id];
-      if (!c?.events.some((e) => e.id === b.p_event)) return fail('This activity is no longer on the calendar');
-      if (!c.signups.some((s) => s.event === b.p_event && s.name.toLowerCase() === b.p_name.toLowerCase())) c.signups.push({ event: b.p_event, name: b.p_name, at: new Date().toISOString(), user: null });
-      return { going: going(c, b.p_event) };
-    },
-    hl_cheer(b) {
-      const c = cals[b.p_id];
-      if (!c) return fail('This calendar isn’t shared any more');
-      c.cheers.unshift({ id: seq++, name: b.p_name, message: b.p_message, at: new Date().toISOString() });
-      return null;
-    },
+    // A first name used to be enough to join or cheer; both are closed now (an account is needed).
+    hl_join: () => fail('permission denied for function hl_join', 401),
+    hl_cheer: () => fail('permission denied for function hl_cheer', 401),
     hl_signups: (b) => (owner(b) ? owner(b).signups.map(({ event, name, at }) => ({ event, name, at })) : []),
     hl_cheers: (b) => (owner(b) ? owner(b).cheers : []),
-    hl_supporters: (b) => (owner(b) ? owner(b).supporters.map(({ id, name, access, at }) => ({ id, name, access, at })) : []),
+    hl_supporters: (b) => (owner(b) ? listOf(owner(b)) : []),
+    hl_supporter_settings: (b) => (owner(b) ? { default: owner(b).defaultAccess, supporters: listOf(owner(b)) } : null),
+    hl_set_default_access(b) {
+      const c = owner(b);
+      if (!c) return fail('not allowed');
+      if (!(b.p_access || []).every((a) => SECTIONS.includes(a))) return fail('bad access');
+      c.defaultAccess = [...new Set(b.p_access || [])].sort();
+      prune(c);
+      return null;
+    },
     hl_set_supporter(b) {
       const s = owner(b)?.supporters.find((x) => x.id === b.p_supporter);
       if (!s) return fail('not allowed');
-      if (!b.p_access.every((a) => SECTIONS.includes(a))) return fail('bad access');
-      s.access = [...new Set(b.p_access)].sort();
+      if (!(b.p_access || []).every((a) => SECTIONS.includes(a))) return fail('bad access');
+      s.access = b.p_access == null ? null : [...new Set(b.p_access)].sort(); // null: back on the default
       prune(owner(b));
       return null;
     },
@@ -69,7 +71,7 @@ function standIn() {
     hl_publish_progress(b) {
       const c = owner(b);
       if (!c) return fail('not allowed');
-      c.progress = Object.fromEntries(Object.entries(b.p_progress).filter(([k, v]) => SECTIONS.includes(k) && v && typeof v === 'object' && c.supporters.some((s) => s.access.includes(k))));
+      c.progress = Object.fromEntries(Object.entries(b.p_progress).filter(([k, v]) => SECTIONS.includes(k) && v && typeof v === 'object' && c.supporters.some((s) => sees(c, s).includes(k))));
       c.progressAt = new Date().toISOString();
       return null;
     },
@@ -79,7 +81,7 @@ function standIn() {
       if (!c) return fail('This link isn’t shared any more');
       const mine = c.supporters.find((s) => s.user === u);
       if (mine) mine.name = b.p_name;
-      else c.supporters.push({ id: seq++, user: u, name: b.p_name, access: [], at: new Date().toISOString() });
+      else c.supporters.push({ id: seq++, user: u, name: b.p_name, access: null, at: new Date().toISOString() });
       return { id: b.p_id, name: c.name };
     },
     hl_unfollow(b, u) {
@@ -93,9 +95,9 @@ function standIn() {
     hl_following: (b, u) => Object.entries(cals).filter(([, c]) => c.supporters.some((s) => s.user === u)).map(([id, c]) => {
       const s = c.supporters.find((x) => x.user === u);
       return {
-        id, name: c.name, me: s.name, since: s.at, access: s.access,
-        progress: Object.fromEntries(Object.entries(c.progress).filter(([k]) => s.access.includes(k))),
-        progress_at: s.access.length ? c.progressAt : null,
+        id, name: c.name, me: s.name, since: s.at, access: sees(c, s),
+        progress: Object.fromEntries(Object.entries(c.progress).filter(([k]) => sees(c, s).includes(k))),
+        progress_at: sees(c, s).length ? c.progressAt : null,
         events: c.events.map((e) => ({ ...e, going: going(c, e.id), mine: c.signups.some((g) => g.event === e.id && g.user === u) })),
       };
     }),
@@ -106,6 +108,14 @@ function standIn() {
       if (!c.events.some((e) => e.id === b.p_event)) return fail('This activity is no longer on the calendar');
       if (!c.signups.some((g) => g.event === b.p_event && g.user === u)) c.signups.push({ event: b.p_event, name: s.name, at: new Date().toISOString(), user: u });
       return { going: going(c, b.p_event) };
+    },
+    hl_cheer_me(b, u) {
+      const c = cals[b.p_id];
+      const s = c?.supporters.find((x) => x.user === u);
+      if (!s) return fail('You’re not supporting this person any more');
+      if (!String(b.p_message || '').trim()) return fail('Please write a short message (up to 200 characters)');
+      c.cheers.unshift({ id: seq++, name: s.name, message: b.p_message.trim(), at: new Date().toISOString() });
+      return null;
     },
     hl_leave(b, u) {
       const c = cals[b.p_id];
@@ -129,7 +139,7 @@ function standIn() {
     /** What is stored for a calendar. */
     peek(id) {
       const c = cals[id];
-      return c ? { name: c.name, events: c.events.map((e) => e.id), progress: c.progress, signups: c.signups.map(({ event, name, user }) => ({ event, name, user })), supporters: c.supporters.map(({ name, user, access }) => ({ name, user, access })), cheers: c.cheers.map(({ name, message }) => ({ name, message })) } : null;
+      return c ? { name: c.name, events: c.events.map((e) => e.id), progress: c.progress, default: c.defaultAccess, signups: c.signups.map(({ event, name, user }) => ({ event, name, user })), supporters: c.supporters.map((x) => ({ name: x.name, user: x.user, access: x.access, sees: sees(c, x) })), cheers: c.cheers.map(({ name, message }) => ({ name, message })) } : null;
     },
     /** Put hostile text where a person's name and their summary are stored. */
     poke(id, { name, habitTitle, streakTitle }) {
@@ -167,7 +177,7 @@ function postgres(conn) {
       const list = f.names.map((n, i) => {
         const v = body[n];
         const t = f.types[i];
-        return `${n} => ${v === null ? 'null' : t === 'jsonb' ? lit(JSON.stringify(v)) : t.endsWith('[]') ? `array[${v.map(lit).join(',')}]` : lit(v)}::${t}`;
+        return `${n} => ${v === null ? 'null' : t === 'jsonb' ? lit(JSON.stringify(v)) : t.endsWith('[]') ? `array[${v.map(lit).join(',')}]` : lit(v)}::${t}`; // (null stays null: "use my default")
       }).join(', ');
       const call = `public.${fn}(${list})`;
       try {
@@ -180,10 +190,10 @@ function postgres(conn) {
     },
     peek(id) {
       const emails = Object.fromEntries(Object.entries(ids).map(([e, u]) => [u, e]));
-      const c = one(`select to_json(x) from (select c.name, c.progress,
+      const c = one(`select to_json(x) from (select c.name, c.progress, c.default_access as default,
         (select coalesce(json_agg(e.id), '[]') from hl.events e where e.calendar_id = c.id) as events,
         (select coalesce(json_agg(json_build_object('event', g.event_id, 'name', g.name, 'user', g.user_id) order by g.id), '[]') from hl.signups g where g.calendar_id = c.id) as signups,
-        (select coalesce(json_agg(json_build_object('name', s.name, 'user', s.user_id, 'access', s.access) order by s.id), '[]') from hl.supporters s where s.calendar_id = c.id) as supporters,
+        (select coalesce(json_agg(json_build_object('name', s.name, 'user', s.user_id, 'access', s.access, 'sees', coalesce(s.access, c.default_access)) order by s.id), '[]') from hl.supporters s where s.calendar_id = c.id) as supporters,
         (select coalesce(json_agg(json_build_object('name', h.name, 'message', h.message) order by h.id desc), '[]') from hl.cheers h where h.calendar_id = c.id) as cheers
         from (select 1) o left join hl.calendars c on c.id = ${lit(id)}) x`);
       if (!c?.name && !c?.events?.length) return null;

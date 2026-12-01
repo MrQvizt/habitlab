@@ -1946,6 +1946,10 @@ body.no-nav .sup-page { padding-top: 8px; }
 .sup-week .small i { background: color-mix(in srgb, var(--ring-habits) 35%, var(--surface)); box-shadow: inset 0 0 0 2px var(--ring-habits); }
 .sup-week .full i { background: var(--ring-habits); box-shadow: none; }
 .sup-week em { font-style: normal; font-size: 11px; color: var(--ink-3); font-weight: 600; }
+.sup-rings { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 10px 4px; }
+.sup-ring { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; text-align: center; }
+.sup-ring small { font-size: 11px; font-weight: 700; color: var(--ink-3); line-height: 1.15; }
+.sup-ring b { font-size: 11px; font-weight: 800; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .sup-weight { margin: 4px 0 0; }
 .sup-weight strong { font-size: var(--text-lg); font-variant-numeric: tabular-nums; }
 .sup-note { font-size: var(--text-xs); margin: 16px 0 0; }
@@ -7765,7 +7769,7 @@ function sanitize(s) {
   s.habits.active = (Array.isArray(s.habits.active) ? s.habits.active : [])
     .filter((a) => a && habitIds.includes(a.id))
     .slice(0, 3)
-    .map((a) => ({ id: a.id, cue: String(a.cue ?? '').slice(0, 160), started: isoOr(a.started, isoDate()), automaticity: num(a.automaticity, 1, 5, null), ...(validHabitTime(a.time) ? { time: a.time } : {}) }));
+    .map((a) => ({ id: a.id, cue: String(a.cue ?? '').slice(0, 160), started: isoOr(a.started, isoDate()), automaticity: num(a.automaticity, 1, 5, null), ...(validHabitTime(a.time) ? { time: a.time } : {}), ...(a.share === false ? { share: false } : {}) })); // share: false = kept from supporters
   s.habits.retired = (Array.isArray(s.habits.retired) ? s.habits.retired : []).filter((r) => r && habitIds.includes(r.id)).map((r) => ({ id: r.id, date: isoOr(r.date, isoDate()) }));
   // Habit log values: true (full habit) or a 1-based small-win level.
   s.habits.log = dateMap(s.habits.log, (v) => (v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k, x]) => habitIds.includes(k) && x).map(([k, x]) => [k, x === true ? true : Number.isInteger(x) && x >= 1 && x <= 3 ? x : true])) : null));
@@ -8687,17 +8691,20 @@ Object.assign(__m, { FREQS, occursOn, expand, repeatLabel });
 // Your phone builds a short summary — only the parts at least one supporter may see — and publishes
 // it; a supporter's app reads it back. Both ends treat what arrives as untrusted and clean it.
 //
-// The summary is about showing up (streak, habits, movement). Weight is a change since the start,
-// never the weight itself, and is left out whenever "Weight check" is off.
+// The summary is about showing up (streak, habits, movement, health rings). Weight is a change since
+// the start, never the weight itself, and is left out whenever "Weight check" is off. A habit you
+// keep to yourself (its "Share with supporters" switch) is left out of the habits.
 const { addDays, round, weekStart } = __req(0);
 const { creditedMinutes } = __req(12);
 const { habitById, habitLevels, levelIndex, streak: habitStreak } = __req(15);
+const { ORGANS, weekBody } = __req(19);
 
 /** What a supporter can be shown: [id, name, what it is]. A new supporter starts with none. */
 const SECTIONS = [
   ['streak', 'Streak and level', 'Your day streak, your level and how long you’ve been going'],
-  ['habits', 'Habits', 'The habits you’re building and the days you did them'],
+  ['habits', 'Habits', 'The habits you share and the days you did them — each habit has its own switch'],
   ['move', 'Movement', 'This week’s active minutes and strength sessions'],
+  ['rings', 'Health rings', 'This week’s rings for your heart, muscles, gut and more — how full each one is'],
   ['weight', 'Weight change', 'How much has changed since you started — never your actual weight'],
 ];
 const SECTION_IDS = SECTIONS.map(([id]) => id);
@@ -8718,6 +8725,7 @@ function linkId(pasted) {
  * The summary for your supporters.
  * @param wanted the parts at least one supporter may see
  * @param d { today, game: {streak, level, title}, habits: your visible active habits, weighing, trendKg, cardioMin, strengthPlanned }
+ *   Habits marked share: false (kept to yourself) are left out.
  */
 function progressSummary(state, wanted, d) {
   const p = state?.profile;
@@ -8728,7 +8736,7 @@ function progressSummary(state, wanted, d) {
   if (want.has('streak') && d.game) out.streak = { days: d.game.streak, level: d.game.level, title: d.game.title, since: p.startDate };
   if (want.has('habits') && d.habits?.length) {
     const log = state.habits?.log || {};
-    const list = d.habits.slice(0, 3).map((a) => {
+    const list = d.habits.filter((a) => a.share !== false).slice(0, 3).map((a) => {
       const h = habitById(a.id);
       if (!h) return null;
       const full = habitLevels(a.id).length - 1;
@@ -8755,6 +8763,12 @@ function progressSummary(state, wanted, d) {
     }
     out.move = { minutes: Math.round(minutes), goal: Math.round(d.cardioMin || 0), sessions, strength, strengthGoal: d.strengthPlanned || 0 };
   }
+  if (want.has('rings')) {
+    // How full each ring is this week, nothing else. Counted without your weight, so a ring can't hint
+    // at kilos lost (your own kidneys ring gets a boost at 5% lost; this one doesn't).
+    const w = weekBody(state, weekStart(today), { asOf: today, weighing: false });
+    out.rings = { week: w.ws, list: w.organs.map((o) => ({ id: o.id, pct: Math.round(Math.min(1, o.pct) * 100) })) };
+  }
   if (want.has('weight') && d.weighing && p.startWeightKg && d.trendKg) out.weight = { change: round(d.trendKg - p.startWeightKg, 0.1), units: p.units === 'imperial' ? 'imperial' : 'metric' };
   return out;
 }
@@ -8777,6 +8791,13 @@ function cleanProgress(raw) {
   }
   const m = obj(r.move);
   if (m) out.move = { minutes: int(m.minutes, 0, 20000), goal: int(m.goal, 0, 2000), sessions: int(m.sessions, 0, 200), strength: int(m.strength, 0, 100), strengthGoal: int(m.strengthGoal, 0, 14) };
+  const g = obj(r.rings);
+  if (g && Array.isArray(g.list)) {
+    const known = ORGANS.map((o) => o.id);
+    const seen = new Set();
+    const list = g.list.filter((x) => obj(x) && known.includes(x.id) && !seen.has(x.id) && seen.add(x.id)).map((x) => ({ id: x.id, pct: int(x.pct, 0, 100) }));
+    if (list.length) out.rings = { week: ISO.test(g.week) ? g.week : '', list };
+  }
   const w = obj(r.weight);
   if (w && Number.isFinite(Number(w.change))) out.weight = { change: Math.min(300, Math.max(-300, round(Number(w.change), 0.1))), units: w.units === 'imperial' ? 'imperial' : 'metric' };
   return out;
@@ -8828,13 +8849,14 @@ Object.assign(__m, { SECTIONS, SECTION_IDS, cleanAccess, linkId, progressSummary
 },
 /* js/share.js */ 34: function (__m, __req) {
 // Sharing your calendar: the activities you open to friends are published to a small Supabase
-// database (project "habitlab"); friends open your link and tap "I'll join". Only what, when and
-// where is shared, plus the names people type when they join. Nothing else leaves the device.
-// Server side: four functions (hl_publish / hl_calendar / hl_join / hl_signups) over locked tables.
+// database (project "habitlab"); friends open your link, make a supporter account and tap "I'll
+// join". Only what, when and where is shared, plus the names of the people who join.
+// Server side: functions (hl_publish / hl_calendar / hl_signups …) over locked tables.
 //
-// Supporters: someone with a supporter account can follow your link. You choose, person by person,
-// what else they see (streak, habits, movement, weight change); your phone then publishes a short
-// summary of exactly those parts, and nothing while nobody may see anything (js/engine/support.js).
+// Supporters: someone with a supporter account can follow your link. You choose what your
+// supporters see besides that (streak, habits, movement, weight change): a default for everyone,
+// adjusted for one person where you like. Your phone then publishes a short summary of exactly
+// those parts, and nothing while nobody may see anything (js/engine/support.js).
 const { esc, icon } = __req(26);
 const store = __req(25);
 const { addDays } = __req(0);
@@ -8848,7 +8870,8 @@ const SHARE_BASE = 'https://habitlab-eight.vercel.app/';
 
 let signups = []; // [{event, name, at}] for your calendar
 let cheers = []; // [{id, name, message, at}] newest first
-let supporters = []; // [{id, name, access, at}] people with a supporter account who follow you
+let supporters = []; // [{id, name, access, own, at}] people with a supporter account who follow you (own: adjusted for them)
+let defaultAccess = []; // what everyone who supports you sees, unless you adjusted it for them
 let lastFetch = 0;
 
 async function rpc(fn, args) {
@@ -8875,6 +8898,7 @@ const shareLink = (state) => (state.share?.id ? `${SHARE_BASE}#/join/${state.sha
 const signupsFor = (eventId) => signups.filter((s) => s.event === eventId);
 const cheersList = () => cheers;
 const supportersList = () => supporters;
+const defaultAccessList = () => defaultAccess;
 /** Supporters you haven't looked at yet. */
 const newSupporters = (state) => supporters.filter((s) => s.id > (state.share?.supSeen || 0));
 /** Cheers you haven't seen yet (newer than the last one you dismissed). */
@@ -8890,7 +8914,7 @@ function inboxItems(state) {
   const items = [
     ...cheers.map((c) => ({ kind: 'cheer', at: c.at, name: c.name, text: c.message, unread: seenAt == null ? c.id > (state.share?.seen || 0) : Date.parse(c.at) > seenAt })),
     ...signups.map((x) => ({ kind: 'join', at: x.at, name: x.name, text: titles[x.event] || 'one of your activities', unread: seenAt != null && Date.parse(x.at) > seenAt })),
-    ...supporters.map((x) => ({ kind: 'supporter', at: x.at, name: x.name, text: x.access.length ? 'Supports you' : 'Wants to support you — choose what they can see', unread: x.id > (state.share?.supSeen || 0) })),
+    ...supporters.map((x) => ({ kind: 'supporter', at: x.at, name: x.name, text: x.access.length ? (x.own ? 'Supports you' : 'Supports you — sees what you show by default') : 'Wants to support you — choose what they can see', unread: x.id > (state.share?.supSeen || 0), waiting: !x.access.length })),
   ];
   return items.sort((a, b) => String(b.at).localeCompare(String(a.at)));
 }
@@ -8901,7 +8925,10 @@ function cheerCardHtml(state) {
   const fresh = inboxItems(state).filter((x) => x.unread);
   if (!fresh.length) return '';
   const first = fresh[0];
-  if (fresh.length === 1 && first.kind === 'supporter') return `<a class="card cheer-card inbox-note" href="#/supporters"><span class="cal-emoji" aria-hidden="true">🤝</span><span class="grow"><strong>${esc(first.name)} wants to support you</strong><small class="muted">Choose what they can see</small></span>${icon('chevron')}</a>`;
+  if (fresh.length === 1 && first.kind === 'supporter') {
+    const waiting = first.waiting; // they see nothing yet: you haven't chosen a default
+    return `<a class="card cheer-card inbox-note" href="#/supporters"><span class="cal-emoji" aria-hidden="true">🤝</span><span class="grow"><strong>${esc(first.name)} ${waiting ? 'wants to support you' : 'is supporting you now'}</strong><small class="muted">${waiting ? 'Choose what they can see' : 'They see what you show by default'}</small></span>${icon('chevron')}</a>`;
+  }
   const line = fresh.length === 1 ? (first.kind === 'cheer' ? `${esc(first.name)} sent you a cheer` : `${esc(first.name)} is joining you`) : `${fresh.length} new messages from friends`;
   return `<a class="card cheer-card inbox-note" href="#/inbox"><span class="cal-emoji" aria-hidden="true">💌</span><span class="grow"><strong>${line}</strong><small class="muted">Open your inbox</small></span>${icon('chevron')}</a>`;
 }
@@ -8956,13 +8983,16 @@ async function refresh(ctx, force = false) {
   if (!s?.id || (!force && Date.now() - lastFetch < 20000)) return;
   lastFetch = Date.now();
   try {
-    const [list, ch, sup] = await Promise.all([rpc('hl_signups', { p_id: s.id, p_key: s.key }), rpc('hl_cheers', { p_id: s.id, p_key: s.key }).catch(() => cheers), rpc('hl_supporters', { p_id: s.id, p_key: s.key }).then(cleanSupporters).catch(() => null)]);
-    const changed = (Array.isArray(list) && JSON.stringify(list) !== JSON.stringify(signups)) || (Array.isArray(ch) && JSON.stringify(ch) !== JSON.stringify(cheers)) || (sup && JSON.stringify(sup) !== JSON.stringify(supporters));
+    const [list, ch, set] = await Promise.all([rpc('hl_signups', { p_id: s.id, p_key: s.key }), rpc('hl_cheers', { p_id: s.id, p_key: s.key }).catch(() => cheers), rpc('hl_supporter_settings', { p_id: s.id, p_key: s.key }).then(cleanSettings).catch(() => null)]);
+    const sup = set?.supporters || null;
+    const changed = (Array.isArray(list) && JSON.stringify(list) !== JSON.stringify(signups)) || (Array.isArray(ch) && JSON.stringify(ch) !== JSON.stringify(cheers)) || (sup && JSON.stringify(sup) !== JSON.stringify(supporters)) || (set && JSON.stringify(set.default) !== JSON.stringify(defaultAccess));
     if (sup) {
       const had = new Set(supporters.map((x) => x.id));
       const fresh = sup.filter((x) => !had.has(x.id) && x.id > (ctx.state.share?.supSeen || 0));
-      if (supportersLoaded && fresh.length && !location.hash.startsWith('#/supporters')) ctx.toast(fresh.length === 1 ? `🤝 ${fresh[0].name} wants to support you` : `🤝 ${fresh.length} people want to support you`, { action: { label: 'Choose', run: () => ctx.go('#/supporters') } });
+      const waiting = fresh.some((x) => !x.access.length); // someone sees nothing yet: your default is empty
+      if (supportersLoaded && fresh.length && !location.hash.startsWith('#/supporters')) ctx.toast(fresh.length === 1 ? `🤝 ${fresh[0].name} ${waiting ? 'wants to support you' : 'is supporting you now'}` : `🤝 ${fresh.length} people ${waiting ? 'want to support you' : 'are supporting you now'}`, { action: { label: waiting ? 'Choose' : 'See', run: () => ctx.go('#/supporters') } });
       supporters = sup;
+      defaultAccess = set.default;
       supportersLoaded = true;
     }
     if (loadedOnce && Array.isArray(list)) {
@@ -8987,7 +9017,9 @@ async function refresh(ctx, force = false) {
 
 // ---------- Supporters: who follows you, what each sees, and the summary your phone publishes ----------
 let supportersLoaded = false; // the list has come from the service at least once since the app opened
-const cleanSupporters = (list) => (Array.isArray(list) ? list.filter((x) => x && Number.isInteger(x.id) && typeof x.name === 'string').slice(0, 60).map((x) => ({ id: x.id, name: x.name.slice(0, 40), access: cleanAccess(x.access), at: typeof x.at === 'string' ? x.at : '' })) : null);
+const cleanSupporters = (list) => (Array.isArray(list) ? list.filter((x) => x && Number.isInteger(x.id) && typeof x.name === 'string').slice(0, 60).map((x) => ({ id: x.id, name: x.name.slice(0, 40), access: cleanAccess(x.access), own: x.own !== false, at: typeof x.at === 'string' ? x.at : '' })) : null);
+/** Your default and who supports you, as the service answers. */
+const cleanSettings = (r) => (r && typeof r === 'object' && Array.isArray(r.supporters) ? { default: cleanAccess(r.default), supporters: cleanSupporters(r.supporters) } : null);
 
 /** What you can offer a supporter right now (weight change only while "Weight check" is on). */
 const shareable = (state) => SECTION_IDS.filter((id) => id !== 'weight' || store.weighing(state));
@@ -9052,12 +9084,22 @@ function queueProgress(ctx) {
   progressTimer = setTimeout(() => publishProgress(ctx), 5000);
 }
 
-/** Choose what one supporter sees. */
-async function setSupporterAccess(ctx, id, access) {
+/** What everyone who supports you sees, unless you adjusted it for them. New supporters start with it. */
+async function setDefaultAccess(ctx, access) {
   const s = ctx.state.share;
   const next = cleanAccess(access);
+  await rpc('hl_set_default_access', { p_id: s.id, p_key: s.key, p_access: next });
+  defaultAccess = next;
+  supporters = supporters.map((x) => (x.own ? x : { ...x, access: next }));
+  await publishProgress(ctx);
+}
+
+/** Adjust what one supporter sees — or, with `access` null, put them back on your default. */
+async function setSupporterAccess(ctx, id, access) {
+  const s = ctx.state.share;
+  const next = access == null ? null : cleanAccess(access);
   await rpc('hl_set_supporter', { p_id: s.id, p_key: s.key, p_supporter: id, p_access: next });
-  supporters = supporters.map((x) => (x.id === id ? { ...x, access: next } : x));
+  supporters = supporters.map((x) => (x.id === id ? { ...x, access: next ?? defaultAccess, own: next != null } : x));
   await publishProgress(ctx);
 }
 
@@ -9082,7 +9124,7 @@ function shareCardHtml(state, pubCount) {
   const s = state.share;
   if (!s?.id) {
     return `<div class="card share-card"><h2 style="margin-top:0;font-size:var(--text-lg)">${icon("star")} Make changes together</h2>
-      <p class="muted" style="font-size:var(--text-sm);margin-top:-4px">Share a link to your calendar. Friends see the activities you mark <strong>Open to friends</strong> and can tap “I’ll join”. Only what, when and where is shared.</p>
+      <p class="muted" style="font-size:var(--text-sm);margin-top:-4px">Share a link with the people you’d like on your side. With a free supporter account they see the activities you mark <strong>Open to friends</strong>, can tap “I’ll join” and send you a cheer. Only what, when and where is shared — unless you choose to show more.</p>
       <form data-form="shareCreate" class="row nowrap" style="gap:8px"><input type="text" name="name" maxlength="40" required placeholder="Your first name" aria-label="Your first name" style="flex:1;min-width:0"><button class="btn primary small">Create my link</button></form></div>`;
   }
   const link = shareLink(state);
@@ -9164,6 +9206,7 @@ const shareActions = {
     signups = [];
     cheers = [];
     supporters = [];
+    defaultAccess = [];
     try {
       localStorage.removeItem(SENT_KEY);
     } catch (e) {
@@ -9179,7 +9222,7 @@ const shareActions = {
   },
 };
 
-Object.assign(__m, { SUPABASE_URL, PUBLISHABLE_KEY, SHARE_BASE, rpc, shareLink, signupsFor, cheersList, supportersList, newSupporters, newCheers, inboxItems, unreadCount, cheerCardHtml, publicEvents, sync, watch, refresh, shareable, summaryFor, publishProgress, queueProgress, setSupporterAccess, removeSupporter, markSupportersSeen, shareCardHtml, markInboxRead, shareActions });
+Object.assign(__m, { SUPABASE_URL, PUBLISHABLE_KEY, SHARE_BASE, rpc, shareLink, signupsFor, cheersList, supportersList, defaultAccessList, newSupporters, newCheers, inboxItems, unreadCount, cheerCardHtml, publicEvents, sync, watch, refresh, shareable, summaryFor, publishProgress, queueProgress, setDefaultAccess, setSupporterAccess, removeSupporter, markSupportersSeen, shareCardHtml, markInboxRead, shareActions });
 },
 /* js/sync.js */ 35: function (__m, __req) {
 // Merging two copies of your data — the one on this phone and the one in your account — so logging in
@@ -9550,11 +9593,11 @@ Object.assign(__m, { onChange, current, markConfirmed, rpc, signUp, setAbout, lo
 // (hl_following) and kept on this phone only so the screen isn't empty while it loads; logging out
 // forgets it. Server side: supabase/supporters.sql.
 const account = __req(36);
-const { rpc: open } = __req(34);
 const { cleanPeople, linkId } = __req(33);
 
 const KEY = 'habitlab.following'; // the last list, for a quick start
 const PENDING = 'habitlab.follow'; // a link you opened before you had an account
+const PENDING_NAME = 'habitlab.followName'; // whose link it is, to say so while the account is being made
 const EVERY = 30000;
 
 const readJson = (k) => {
@@ -9641,13 +9684,24 @@ async function leave(id, eventId) {
   patchEvent(id, eventId, (e) => ({ mine: false, going: Number.isFinite(Number(r?.going)) ? Number(r.going) : Math.max(0, e.going - 1) }));
 }
 
-/** A cheer lands in their inbox, like one sent from the link. */
-function cheer(id, name, message) {
-  return open('hl_cheer', { p_id: id, p_name: String(name || '').trim().slice(0, 40), p_message: String(message || '').trim().slice(0, 200) });
+/** A cheer lands in their inbox, under the name they know you by. */
+function cheer(id, message) {
+  return account.rpc('hl_cheer_me', { p_id: id, p_message: String(message || '').trim().slice(0, 200) });
 }
 
 /** A link opened before there was an account: remembered here, and with the account when it is created. */
-const setPending = (id) => keepLocal(PENDING, linkId(id) || null);
+function setPending(id, name = '') {
+  keepLocal(PENDING, linkId(id) || null);
+  keepLocal(PENDING_NAME, linkId(id) && name ? String(name).slice(0, 40) : null);
+}
+/** Whose link is waiting (known only on the phone where it was opened). */
+function pendingName() {
+  try {
+    return linkId(localStorage.getItem(PENDING)) ? (localStorage.getItem(PENDING_NAME) || '').slice(0, 40) : '';
+  } catch (e) {
+    return '';
+  }
+}
 function pending() {
   let local = '';
   try {
@@ -9659,6 +9713,7 @@ function pending() {
 }
 function clearPending() {
   keepLocal(PENDING, null);
+  keepLocal(PENDING_NAME, null);
   if (account.current()?.follow) account.setAbout({ follow: null }).catch(() => {});
 }
 
@@ -9669,6 +9724,7 @@ function forget() {
   loadedAt = 0;
   keepLocal(KEY, null);
   keepLocal(PENDING, null);
+  keepLocal(PENDING_NAME, null);
 }
 // The login ran out on its own (not a tap on "Log out"): the list goes too. A link waiting for an account stays.
 account.onChange(() => {
@@ -9679,7 +9735,7 @@ account.onChange(() => {
   keepLocal(KEY, null);
 });
 
-Object.assign(__m, { list, isFresh, person, load, follow, unfollow, join, leave, cheer, setPending, pending, clearPending, forget });
+Object.assign(__m, { list, isFresh, person, load, follow, unfollow, join, leave, cheer, setPending, pendingName, pending, clearPending, forget });
 },
 /* js/views/account.js */ 38: function (__m, __req) {
 // Account: log in so your progress is saved online and comes back on a new phone. Works before
@@ -9767,7 +9823,7 @@ function loggedOut(state) {
   const head = `<a class="btn ghost small" href="${back}" style="margin:0 0 6px -10px">${icon('back')}${sup ? 'Back' : state.profile ? 'Settings' : 'Back'}</a>`;
   if (sent) {
     return `${head}<header class="page-head"><div><h1>Check your email</h1></div></header>
-      <div class="card"><p style="margin-top:0">${sent === 'confirm' ? (sup ? 'We sent you a link to confirm your email. Open it and you’re in. In the Habit Lab app on your phone, come back here afterwards and log in.' : 'We sent you a link to confirm your email. Open it, then come back here and log in.') : 'If there’s an account with that email, we sent a link to choose a new password.'}</p>
+      <div class="card"><p style="margin-top:0">${sent === 'confirm' ? (sup ? `We sent you a link to confirm your email. Open it and you’re in${support.pendingName() ? ` — connected to <strong>${esc(support.pendingName())}</strong>` : support.pending() ? ', and connected to the person who invited you' : ''}. In the Habit Lab app on your phone, come back here afterwards and log in.` : 'We sent you a link to confirm your email. Open it, then come back here and log in.') : 'If there’s an account with that email, we sent a link to choose a new password.'}</p>
       <p class="muted" style="font-size:var(--text-sm)">Nothing there after a few minutes? Check spam.</p>
       <button class="btn primary" data-action="accountMode" data-m="login">Back to log in</button></div>`;
   }
@@ -9802,8 +9858,11 @@ function supporterForm(state, step) {
         <button type="button" class="btn ghost block" data-action="accountMode" data-m="login" style="margin-top:6px">Back to log in</button></form>`;
   }
   const signup = step === 'signup';
+  // Came here from someone's link: say that it connects by itself once they're in.
+  const invited = support.pending() ? `<div class="notice ok" style="margin-bottom:14px">${icon('check')}<div>You’ll be connected to <strong>${esc(support.pendingName() || 'the person who invited you')}</strong> as soon as ${signup ? 'your account is ready' : 'you’re logged in'} — nothing to paste.</div></div>` : '';
   return `<header class="page-head"><div><div class="eyebrow">Support someone</div><h1>${signup ? 'Create a supporter account' : 'Log in'}</h1></div></header>
     <p class="muted" style="margin:-8px 0 14px">${signup ? 'An account for cheering someone on: follow how it’s going — the parts they choose to show you — join their walks and send a cheer. No plan to fill in.' : 'Log in to see the people you support.'}${state.profile && !state.profile.demo ? ' Your own progress on this phone is kept, and saved to the account too.' : ''}</p>
+    ${invited}
     <div class="segmented" role="tablist" aria-label="Create a supporter account or log in" style="margin-bottom:12px"><button role="tab" class="${signup ? 'on' : ''}" aria-selected="${signup}" data-action="accountMode" data-m="signup">Create account</button><button role="tab" class="${signup ? '' : 'on'}" aria-selected="${!signup}" data-action="accountMode" data-m="login">Log in</button></div>
     <form class="card" data-form="accountSubmit">
       ${signup ? `<label class="field"><span>Your first name <span class="hint">What the people you support see</span></span><input type="text" name="name" required maxlength="40" autocomplete="given-name" value="${esc(typedName || state.supporter?.name || '')}"></label>` : ''}
@@ -14617,6 +14676,12 @@ function whenForm(state, a) {
     </form>`;
 }
 
+/** Share this habit with supporters, or keep it to yourself (only once you have a link to share). */
+function shareRow(state, a) {
+  if (!state.share?.id) return '';
+  return `<label class="row nowrap habit-share" style="gap:14px;margin-top:18px;cursor:pointer;align-items:flex-start"><span class="grow"><span class="field-label" style="display:block">Share with supporters</span><span class="muted" style="display:block;font-size:var(--text-sm);margin-top:2px">Supporters who see your habits see this one and the days you did it. Switch it off to keep this habit to yourself.</span></span><span class="switch"><input type="checkbox" data-change="habitShare" data-id="${esc(a.id)}" ${a.share !== false ? 'checked' : ''} aria-label="Share this habit with supporters"><span></span></span></label>`;
+}
+
 function manageSheet(state, id, mode = '') {
   const a = state.habits.active.find((x) => x.id === id);
   const h = habitById(id);
@@ -14640,7 +14705,7 @@ function manageSheet(state, id, mode = '') {
     <div class="section-title" style="margin-top:0">How did it go today?</div>
     ${habitLevelsHtml(state, id)}
     <div class="divider" style="margin:16px 0"></div>
-    <div class="meter" aria-label="Days toward 66"><span style="width:${Math.min(100, (days / 66) * 100).toFixed(1)}%"></span></div>
+    <div class="meter" role="progressbar" aria-valuemin="0" aria-valuemax="66" aria-valuenow="${Math.min(66, days)}" aria-label="Days toward 66"><span style="width:${Math.min(100, (days / 66) * 100).toFixed(1)}%"></span></div>
     <p class="muted" style="font-size:var(--text-sm)">Habits take about 66 days to feel automatic on average (anywhere from 3 weeks to 8 months).</p>
     <form data-form="cue" data-id="${id}" style="margin-top:14px">
       <label class="field"><span>Your plan: after I…</span><input type="text" name="cue" value="${esc(a.cue)}" maxlength="160"></label>
@@ -14648,6 +14713,7 @@ function manageSheet(state, id, mode = '') {
       <button class="btn tonal small">Save plan</button>
     </form>
     ${whenForm(state, a)}
+    ${shareRow(state, a)}
     ${h.own ? ownEditForm(h) : ''}
     <div class="card flat" style="margin:16px 0 0"><strong>Hard day?</strong> ${esc(h.tiny)}.<p class="muted" style="margin:6px 0 0;font-size:var(--text-sm)">${esc(h.why)} <a href="#/learn/${esc(h.ev)}">Why this works</a></p></div>
     <div class="actions-grid">
@@ -14846,6 +14912,22 @@ __m.default = {
       }, { quiet: true });
       updateSheet(manageSheet(ctx.state, id));
       ctx.toast(time === 'any' ? 'Any time of the day' : `Every day at ${time}`);
+    },
+    /** Share this habit with supporters, or keep it to yourself (js/engine/support.js leaves it out of the summary). */
+    habitShare(el, ev, ctx) {
+      const id = el.dataset.id;
+      const on = el.checked;
+      ctx.update((st) => {
+        st.habits.active = st.habits.active.map((a) => {
+          if (a.id !== id) return a;
+          const next = { ...a };
+          if (on) delete next.share;
+          else next.share = false;
+          return next;
+        });
+        return st;
+      }, { quiet: true, render: false });
+      ctx.toast(on ? 'Shared with supporters who see your habits.' : 'Kept to yourself — supporters don’t see this habit.');
     },
     rate(el, ev, ctx) {
       updateSheet(manageSheet(ctx.state, el.dataset.id, 'rate'));
@@ -19096,11 +19178,9 @@ __m.default = {
 Object.assign(__m, { organSheetHtml, organActions });
 },
 /* js/views/join.js */ 72: function (__m, __req) {
-// The page friends land on from your shared link (#/join/<id>). They don't need the app or an
-// account: it says who asked for their support, lets them join an activity with just a first name
-// (and add it to their own calendar), or send a short cheer. Nothing is stored on their phone except
-// the name they typed, so it's filled in next time.
-// With a supporter account they can also follow the person: the link is where that starts.
+// The page friends land on from your shared link (#/join/<id>): an invitation. It says who asked for
+// their support and what there is to join, and leads to a supporter's account — joining, cheering and
+// following all happen from there (js/views/support.js). Someone already logged in follows with one tap.
 const { esc, icon, fmtDate } = __req(26);
 const { rpc } = __req(34);
 const { EVENT_KINDS } = __req(49);
@@ -19109,10 +19189,8 @@ const support = __req(37);
 const { enterSupporter } = __req(38);
 
 let data = null; // { id, cal, error }
-const joined = new Set();
-let asking = null;
-let cheered = false;
 
+/** A first name typed here before an account was needed: still a good guess for the name to follow under. */
 const myName = () => {
   try {
     return localStorage.getItem('habitlab.joinName') || '';
@@ -19120,15 +19198,8 @@ const myName = () => {
     return '';
   }
 };
-const rememberName = (n) => {
-  try {
-    localStorage.setItem('habitlab.joinName', n);
-  } catch (e) {
-    /* private mode */
-  }
-};
 
-/** A calendar file for one activity, so a guest can add it to their own phone calendar. */
+/** A calendar file for one activity, so a supporter can add it to their own phone calendar. */
 function icsFor(e, host) {
   const d = e.date.replace(/-/g, '');
   const pad = (n) => String(n).padStart(2, '0');
@@ -19149,74 +19220,57 @@ function icsFor(e, host) {
     `SUMMARY:${clean(e.title)}${host ? ` with ${clean(host)}` : ''}`, e.place ? `LOCATION:${clean(e.place)}` : '', e.notes ? `DESCRIPTION:${clean(e.notes)}` : '', 'END:VEVENT', 'END:VCALENDAR'].filter(Boolean).join('\r\n');
 }
 
-function eventCard(e, id, host) {
+/** What there is to join: here to look at; joining happens once you support them. */
+function eventCard(e) {
   const k = EVENT_KINDS[e.kind] || EVENT_KINDS.other;
-  const key = `${id}:${e.id}`;
-  const done = joined.has(key);
+  const going = Number(e.going) || 0;
   return `<li class="join-ev card">
     <div class="row nowrap" style="gap:12px;align-items:flex-start"><span class="cal-emoji big" aria-hidden="true">${k.emoji}</span>
       <div class="grow"><strong>${esc(e.title)}</strong>
         <div class="muted" style="font-size:var(--text-sm)">${esc(fmtDate(e.date, { weekday: 'long', day: 'numeric', month: 'long' }))}${e.time ? ` · ${esc(e.time)}` : ''}${e.place ? ` · ${esc(e.place)}` : ''}</div>
         ${e.notes ? `<div style="font-size:var(--text-sm);margin-top:4px">${esc(e.notes)}</div>` : ''}
-        <div class="muted" style="font-size:var(--text-xs);margin-top:4px">${e.going ? `${e.going} joining` : 'Be the first to join'}</div></div></div>
-    ${done ? `<div class="notice ok" style="margin:10px 0 0">${icon('check')}<div class="grow">You’re in! ${esc(host)} will see you’re coming.</div></div>
-        <button class="btn block" data-action="joinIcs" data-event="${esc(e.id)}" style="margin-top:8px">${icon('calendar')} Add to my calendar</button>`
-      : asking === key ? `<form data-form="joinSave" data-event="${esc(e.id)}" class="row nowrap" style="gap:8px;margin-top:10px"><input type="text" name="name" maxlength="40" required value="${esc(myName())}" placeholder="Your first name" aria-label="Your first name" style="flex:1;min-width:0" autocomplete="given-name"><button class="btn primary">Join</button></form>`
-      : `<button class="btn primary block" data-action="joinAsk" data-event="${esc(e.id)}" style="margin-top:10px">I’ll join</button>`}
+        <div class="muted" style="font-size:var(--text-xs);margin-top:4px">${going ? `${going} joining` : 'Be the first to join'}</div></div></div>
   </li>`;
 }
 
-function cheerBlock(host) {
-  if (cheered) return `<div class="card join-cheer"><div class="notice ok" style="margin:0">${icon('check')}<div>Sent! ${esc(host)} will see your cheer in the app.</div></div></div>`;
-  return `<div class="card join-cheer"><h2>💌 Can’t make it? Send a cheer</h2>
-    <p class="muted" style="font-size:var(--text-sm);margin-top:-4px">A few kind words go a long way on a hard day.</p>
-    <form data-form="joinCheer">
-      <input type="text" name="name" maxlength="40" required value="${esc(myName())}" placeholder="Your first name" aria-label="Your first name" autocomplete="given-name">
-      <textarea name="message" maxlength="200" rows="2" required placeholder="e.g. So proud of you — keep going!" aria-label="Your message" style="margin-top:8px"></textarea>
-      <div class="quick-chips" style="margin-top:6px">${['So proud of you!', 'You’ve got this 💪', 'One step at a time — I’m with you.'].map((t) => `<button type="button" data-action="joinCheerQuick" data-v="${esc(t)}">${esc(t)}</button>`).join('')}</div>
-      <button class="btn block" style="margin-top:10px">Send cheer</button>
-    </form></div>`;
-}
-
-/** Follow this person with a supporter account: one tap when logged in, otherwise the way to make one. */
+/** The way in: a supporter account — or one tap, when already logged in. */
 function followBlock(state, id, host) {
-  if (state.share?.id === id) return ''; // your own link
-  const me = account.current();
   const h = esc(host);
-  if (me && support.person(id)) return `<div class="card join-follow"><div class="notice ok" style="margin:0">${icon('check')}<div class="grow">You’re supporting ${h}.</div><a class="btn small" href="#/support/${id}">Open</a></div></div>`;
-  return `<div class="card join-follow"><h2>🤝 Follow how ${h} is doing</h2>
-    <p class="muted" style="font-size:var(--text-sm);margin-top:-4px">With a supporter account you see the progress ${h} chooses to show you, and the activities you join stay in one place.</p>
-    <button class="btn block" data-action="joinFollow">${me ? `Support ${h} with my account` : 'Create a supporter account'}</button>
-    ${me ? '' : '<p class="muted" style="font-size:var(--text-xs);margin:8px 0 0;text-align:center">Already have one? <a href="#/account/supporter/login" data-action="joinFollowLogin">Log in</a></p>'}</div>`;
+  if (state.share?.id === id) return `<div class="notice info join-follow">${icon('info')}<div>This is your own link — send it to the people you’d like on your side.</div></div>`;
+  const me = account.current();
+  if (me && support.person(id)) return `<div class="join-follow"><div class="notice ok" style="margin:0">${icon('check')}<div class="grow">You’re supporting ${h}.</div><a class="btn small" href="#/support/${id}">Open</a></div></div>`;
+  return `<div class="join-follow">
+    <button class="btn primary large block" data-action="joinFollow">${me ? `Support ${h} with my account` : 'Create a supporter account'}</button>
+    ${me ? '' : '<p class="muted" style="font-size:var(--text-sm);margin:10px 0 0;text-align:center">Already have one? <a href="#/account/supporter/login" data-action="joinFollowLogin">Log in</a></p>'}</div>`;
 }
 
 __m.default = {
   render(state, params) {
     const id = params[0] || '';
-    if (data?.id !== id) {
-      data = { id, cal: undefined };
-      cheered = false;
-    }
+    if (data?.id !== id) data = { id, cal: undefined };
     const cal = data.cal;
     const host = cal?.name || 'Your friend';
     if (!/^[0-9a-f-]{36}$/i.test(id)) return `<div class="join-page"><h1>Hmm, that link isn’t complete</h1><p>Ask for it again — it should end with a long code.</p></div>`;
     if (data.error) return `<div class="join-page"><div class="notice warn">${icon('alert')}<div>${esc(data.error)}</div></div><button class="btn" data-action="joinReload">Try again</button></div>`;
     if (cal === undefined) return '<div class="join-page"><p class="muted">Loading…</p></div>';
     if (cal === null) return `<div class="join-page"><h1>This calendar isn’t shared any more</h1><p class="muted">Ask your friend for a new link.</p></div>`;
+    const h = esc(host);
+    const events = Array.isArray(cal.events) ? cal.events : [];
     return `<div class="join-page">
       <div class="join-hero">
         <div class="join-wave" aria-hidden="true">👋</div>
-        <h1>${esc(host)} has asked for your support</h1>
-        <p class="join-intro">${esc(host)} is making some healthy changes — and it’s so much easier with friends. Join a walk or an activity, or just send a few kind words.</p>
-        <ul class="join-promises">
-          <li>${icon('check')} No app, no account — just your first name</li>
-          <li>${icon('check')} Only ${esc(host)} sees who’s joining</li>
+        <h1>${h} has asked for your support</h1>
+        <p class="join-intro">${h} is making some healthy changes — and it’s so much easier with someone in their corner. Join a walk or an activity, send a few kind words, and see how it’s going.</p>
+        ${followBlock(state, id, host)}
+        <ul class="join-promises" style="margin-top:16px">
+          <li>${icon('check')} A free supporter account: your first name, an email and a password — then you’re connected to ${h}, nothing more to do</li>
+          <li>${icon('check')} You see what ${h} chooses to show you</li>
+          <li>${icon('check')} ${h} knows who is in their corner</li>
         </ul>
       </div>
-      <h2 class="join-h">Join ${esc(host)}</h2>
-      ${cal.events.length ? `<ul class="join-list">${cal.events.map((e) => eventCard(e, id, host)).join('')}</ul>` : `<p class="muted">Nothing to join right now — ${esc(host)} will add plans soon. Keep this link.</p>`}
-      ${cheerBlock(host)}
-      ${followBlock(state, id, host)}
+      <h2 class="join-h">What you can join</h2>
+      ${events.length ? `<ul class="join-list">${events.map((e) => eventCard(e)).join('')}</ul>
+        <p class="muted" style="font-size:var(--text-sm);margin-top:10px">Joining and sending a cheer happen in your supporter account.</p>` : `<p class="muted">Nothing planned right now. When ${h} opens a walk or an activity to friends, you’ll see it once you support them.</p>`}
       <p class="muted join-foot">Want a plan of your own? Habit Lab is free and private. <a href="#/start">Make your own</a></p>
     </div>`;
   },
@@ -19225,75 +19279,26 @@ __m.default = {
     try {
       data.cal = await rpc('hl_calendar', { p_id: data.id });
     } catch (e) {
-      data.error = 'Couldn’t load the calendar. Check your connection.';
+      data.error = 'Couldn’t load the invitation. Check your connection.';
     }
     ctx.rerender();
   },
   actions: {
-    joinAsk(el, ev, ctx) {
-      asking = `${data.id}:${el.dataset.event}`;
-      ctx.rerender();
-      setTimeout(() => document.querySelector('form[data-form=joinSave] input')?.focus(), 30);
-    },
-    async joinSave(form, ev, ctx, d) {
-      const name = String(d.name || '').trim().slice(0, 40);
-      if (!name) return;
-      rememberName(name);
-      try {
-        const r = await rpc('hl_join', { p_id: data.id, p_event: form.dataset.event, p_name: name });
-        joined.add(`${data.id}:${form.dataset.event}`);
-        const e = data.cal.events.find((x) => x.id === form.dataset.event);
-        if (e && r?.going) e.going = r.going;
-        asking = null;
-        ctx.rerender();
-      } catch (e) {
-        ctx.toast(e.message || 'Couldn’t join — try again.');
-      }
-    },
-    joinIcs(el) {
-      const e = data?.cal?.events.find((x) => x.id === el.dataset.event);
-      if (!e) return;
-      const url = URL.createObjectURL(new Blob([icsFor(e, data.cal.name)], { type: 'text/calendar' }));
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${e.title.replace(/[^\w-]+/g, '-').toLowerCase() || 'activity'}.ics`;
-      document.body.append(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 2000);
-    },
-    joinCheerQuick(el) {
-      const t = el.closest('form').querySelector('textarea');
-      if (t) t.value = el.dataset.v;
-    },
-    async joinCheer(form, ev, ctx, d) {
-      const name = String(d.name || '').trim().slice(0, 40);
-      const message = String(d.message || '').trim().slice(0, 200);
-      if (!name || !message) return;
-      rememberName(name);
-      try {
-        await rpc('hl_cheer', { p_id: data.id, p_name: name, p_message: message });
-        cheered = true;
-        ctx.rerender();
-      } catch (e) {
-        ctx.toast(e.message || 'Couldn’t send — try again.');
-      }
-    },
     joinReload(el, ev, ctx) {
       data = null;
       ctx.rerender();
     },
-    /** Follow the person behind this link — now if logged in, otherwise once the account exists. */
+    /** Support the person behind this link — now if logged in, otherwise once the account exists. */
     async joinFollow(el, ev, ctx) {
       const id = data?.id;
       if (!id) return;
       if (!account.current()) {
-        support.setPending(id);
+        support.setPending(id, data.cal?.name); // followed by itself as soon as the account exists
         return ctx.go('#/account/supporter');
       }
       const name = ctx.state.supporter?.name || account.current().name || ctx.state.share?.name || myName();
       if (!name) {
-        support.setPending(id); // the people-you-support screen asks for a name, with this link filled in
+        support.setPending(id, data.cal?.name); // the people-you-support screen asks for a name, with this link filled in
         enterSupporter(ctx);
         return ctx.go('#/support');
       }
@@ -19309,7 +19314,7 @@ __m.default = {
       }
     },
     joinFollowLogin(el, ev, ctx) {
-      if (data?.id) support.setPending(data.id);
+      if (data?.id) support.setPending(data.id, data.cal?.name);
       ctx.go('#/account/supporter/login');
     },
   },
@@ -19568,10 +19573,10 @@ __m.default = {
     for (const x of items) if (x.unread) shownUnread.add(`${x.kind}|${x.at}|${x.name}`);
     const head = `<header class="page-head"><div><div class="eyebrow">From friends</div><h1>Inbox</h1></div></header>`;
     if (!state.share?.id) {
-      return `${head}<div class="card empty-state">${icon('inbox')}<strong>Nothing here yet</strong>Share your calendar and friends can cheer you on or join your walks — it all lands here.<a class="btn primary small" href="#/calendar" style="margin-top:10px">Share your calendar</a></div>`;
+      return `${head}<div class="card empty-state">${icon('inbox')}<strong>Nothing here yet</strong>Send your link to the people you’d like on your side: their cheers, and who is joining your walks, land here.<a class="btn primary small" href="#/supporters" style="margin-top:10px">Your link</a></div>`;
     }
     if (!items.length) {
-      return `${head}<div class="card empty-state">${icon('inbox')}<strong>No messages yet</strong>When a friend sends a cheer or joins one of your activities, you’ll see it here.<a class="btn small" href="#/calendar" style="margin-top:10px">Your shared calendar</a></div>`;
+      return `${head}<div class="card empty-state">${icon('inbox')}<strong>No messages yet</strong>When a supporter sends a cheer or joins one of your activities, you’ll see it here.<a class="btn small" href="#/supporters" style="margin-top:10px">Your supporters</a></div>`;
     }
     const row = (x) => {
       const isNew = shownUnread.has(`${x.kind}|${x.at}|${x.name}`);
@@ -19580,7 +19585,7 @@ __m.default = {
         <div class="inbox-text">${x.kind === 'cheer' ? esc(x.text) : x.kind === 'supporter' ? `${esc(x.text)} <a href="#/supporters">Supporters</a>` : `Joining you: ${esc(x.text)}`}</div></div></li>`;
     };
     return `${head}<ul class="card tight inbox-list" aria-label="Messages">${items.map(row).join('')}</ul>
-      <p class="muted" style="font-size:var(--text-xs)">Cheers and joins come from the people you shared <a href="#/calendar">your calendar</a> with. <a href="#/supporters">Your supporters</a> are the ones who follow you with an account.</p>`;
+      <p class="muted" style="font-size:var(--text-xs)">Cheers and joins come from <a href="#/supporters">your supporters</a>: the people who follow your link with a supporter account.</p>`;
   },
   after(root, ctx) {
     if (fresh) share.refresh(ctx, true); // once per visit: pick up anything just sent
@@ -19606,9 +19611,9 @@ const row = (href, ic, title, sub = '') => `<li><a class="you-row" href="${href}
 function supportersSub(state) {
   if (!state.share?.id) return 'Let someone follow your progress and cheer you on';
   const list = share.supportersList();
-  const waiting = list.filter((s) => !s.access.length).length;
+  const waiting = list.filter((s) => !s.own && !s.access.length).length; // on a default that shows nothing yet
   if (!list.length) return 'Send your link to someone you’d like on your side';
-  return `${list.length} ${list.length === 1 ? 'person' : 'people'}${waiting ? ` · ${waiting} waiting for you to choose what they see` : ' · you choose what each one sees'}`;
+  return `${list.length} ${list.length === 1 ? 'person' : 'people'}${waiting ? ` · ${waiting} waiting for you to choose what they see` : ' · you choose what they see'}`;
 }
 function supportingSub(me) {
   const people = me ? support.list() || [] : [];
@@ -19966,8 +19971,10 @@ const account = __req(36);
 const support = __req(37);
 const { headline, linkId } = __req(33);
 const { addDays, weekdayOf, DAY_SHORT } = __req(0);
+const { organById } = __req(19);
 const { EVENT_KINDS } = __req(49);
 const { icsFor } = __req(72);
+const { ring } = __req(58);
 
 let error = ''; // the list couldn't be refreshed
 let busy = false;
@@ -20052,6 +20059,20 @@ function moveBlock(g) {
     ${!m.minutes && !m.sessions ? '<p class="muted" style="font-size:var(--text-sm);margin:4px 0 0">Nothing logged yet this week — a good moment to suggest a walk together.</p>' : ''}`;
 }
 
+/** Their health rings this week: one per body part, as full as what they logged makes it. */
+function ringsBlock(g) {
+  const r = g.rings;
+  if (!r) return '';
+  const closed = r.list.filter((x) => x.pct >= 100).length;
+  const one = (x) => {
+    const o = organById(x.id);
+    return o ? `<li class="sup-ring" aria-label="${esc(o.name)}: ${x.pct}%">${ring(x.pct / 100, o.color, { size: 48, stroke: 6, label: o.emoji })}<small>${esc(o.name)}</small><b>${x.pct}%</b></li>` : '';
+  };
+  return `<h3 class="sup-h">Health rings <span class="muted">this week${closed ? ` · ${closed} closed` : ''}</span></h3>
+    <ul class="sup-rings">${r.list.map(one).join('')}</ul>
+    <p class="muted" style="font-size:var(--text-xs);margin:8px 0 0">Each ring fills with what was logged this week: movement, strength, fibre and small habits.</p>`;
+}
+
 function weightBlock(g) {
   const w = g.weight;
   if (!w) return '';
@@ -20064,10 +20085,10 @@ function progressCard(p) {
   const name = esc(p.name);
   if (!Object.keys(g).length) {
     return `<div class="card sup-wait"><span class="cal-emoji big" aria-hidden="true">🌱</span><div><strong>${p.access.length ? 'Nothing to show yet' : `${name} hasn’t chosen what to show you yet`}</strong>
-      <p class="muted" style="margin:4px 0 0;font-size:var(--text-sm)">${p.access.length ? `It appears here the next time ${name} opens the app.` : `${name} decides what you see — a streak, habits, movement. You can already join activities and send a cheer.`}</p></div></div>`;
+      <p class="muted" style="margin:4px 0 0;font-size:var(--text-sm)">${p.access.length ? `It appears here the next time ${name} opens the app.` : `${name} decides what you see — a streak, habits, movement, health rings. You can already join activities and send a cheer.`}</p></div></div>`;
   }
   return `<div class="card sup-progress"><div class="card-head"><h2>How it’s going</h2>${p.progressAt ? `<span class="muted" style="font-size:var(--text-xs)">Updated ${esc(ago(p.progressAt))}</span>` : ''}</div>
-    ${streakBlock(g)}${habitsBlock(g)}${moveBlock(g)}${weightBlock(g)}
+    ${streakBlock(g)}${habitsBlock(g)}${moveBlock(g)}${ringsBlock(g)}${weightBlock(g)}
     <p class="muted sup-note">You see what ${name} has chosen to show you.</p></div>`;
 }
 
@@ -20243,11 +20264,9 @@ __m.default = {
     async supportCheer(form, ev, ctx, data) {
       const p = support.person(form.dataset.id);
       const message = String(data.message || '').trim().slice(0, 200);
-      const name = myName(ctx.state, p);
       if (!p || !message) return;
-      if (!name) return ctx.toast('Add your first name under your account first.');
       try {
-        await support.cheer(p.id, name, message);
+        await support.cheer(p.id, message);
         cheered.add(p.id);
         ctx.rerender();
       } catch (e) {
@@ -20284,9 +20303,10 @@ __m.default = {
 Object.assign(__m, { resetSupport });
 },
 /* js/views/supporters.js */ 79: function (__m, __req) {
-// Supporters (You → Supporters): the people who follow you with a supporter account, and what each
-// of them may see. You choose person by person; a new supporter sees only the activities you open
-// to friends until you decide. Your link is the same one your shared calendar uses.
+// Supporters (You → Supporters): the people who follow you with a supporter account, and what they
+// may see. You set a default for everyone — new supporters start with it — and can adjust it for
+// one person. Until you choose, a supporter sees only the activities you open to friends.
+// Your link is the same one your shared calendar uses.
 const { esc, icon } = __req(26);
 const share = __req(34);
 const { SECTIONS } = __req(33);
@@ -20301,36 +20321,65 @@ const since = (iso) => {
 };
 const names = Object.fromEntries(SECTIONS.map(([id, label]) => [id, label.toLowerCase()]));
 
-/** "Sees your streak and level, habits" — or what a new supporter starts with. */
+const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
+/** "streak and level, habits" — the parts that are on, of the ones you can offer right now. */
+const partsText = (state, access) => share.shareable(state).filter((id) => access.includes(id)).map((id) => names[id]).join(', ');
+/** "Adam", "Adam and Bea", "Adam, Bea and 2 more". */
+function nameList(list) {
+  const n = list.map((s) => s.name);
+  if (n.length <= 2) return n.join(' and ');
+  return `${n.slice(0, 2).join(', ')} and ${n.length - 2} more`;
+}
+
+/** What one supporter sees, in a line. */
 function seesText(state, s) {
-  const on = share.shareable(state).filter((id) => s.access.includes(id));
-  return on.length ? `Sees your ${on.map((id) => names[id]).join(', ')}` : 'Sees only the activities you open to friends';
+  if (!s.own) return 'Sees your default';
+  const on = partsText(state, s.access);
+  return on ? `Sees your ${on}` : 'Sees only the activities you open to friends';
+}
+
+/** The four switches (weight only while "Weight check" is on). */
+function switchesHtml(state, access) {
+  const can = share.shareable(state);
+  const row = ([id, label, hint]) => `<li class="lrow" style="cursor:default;min-height:64px"><label class="switch"><input type="checkbox" name="access" value="${id}" ${access.includes(id) ? 'checked' : ''} aria-label="${esc(label)}"><span></span></label>
+      <span class="body"><span class="title" style="display:block">${esc(label)}</span><span class="sub" style="display:block">${esc(hint)}</span></span></li>`;
+  return `<ul class="rows sup-access">${SECTIONS.filter(([id]) => can.includes(id)).map(row).join('')}</ul>
+    ${can.includes('weight') ? '' : '<p class="muted" style="font-size:var(--text-xs)">Weight isn’t offered because “Weight check” is off for you.</p>'}`;
+}
+const NEVER = 'Never shared: what you eat, your weight itself, your diary, your health answers.';
+
+/** Your default: what every supporter sees unless you adjusted it for them. */
+function defaultSheetHtml(state) {
+  const following = share.supportersList().filter((s) => !s.own);
+  return `<div class="sheet-head"><div><div class="over">Your supporters</div><h2>What they see by default</h2></div><button class="icon-btn" data-action="sheetClose" aria-label="Close">${icon('x')}</button></div>
+    <p class="muted" style="margin-top:0;font-size:var(--text-sm)">Anyone who follows your link with a supporter account sees this from the start, and so does everyone you haven’t adjusted${following.length ? ` — right now that’s <strong>${esc(nameList(following))}</strong>` : ''}. You can change it any time.</p>
+    <form data-form="supporterDefaultSave">
+      ${switchesHtml(state, share.defaultAccessList())}
+      <p class="muted" style="font-size:var(--text-xs)">Supporters always see the activities you mark <strong>Open to friends</strong>, and can send you a cheer. ${NEVER}</p>
+      <button class="btn primary block">Save</button>
+    </form>`;
 }
 
 function sheetHtml(state, s) {
-  const can = share.shareable(state);
   const name = esc(s.name);
-  const row = ([id, label, hint]) => `<li class="lrow" style="cursor:default;min-height:64px"><label class="switch"><input type="checkbox" name="access" value="${id}" ${s.access.includes(id) ? 'checked' : ''} aria-label="${esc(label)}"><span></span></label>
-      <span class="body"><span class="title" style="display:block">${esc(label)}</span><span class="sub" style="display:block">${esc(hint)}</span></span></li>`;
   return `<div class="sheet-head"><div><div class="over">Your supporter</div><h2>${name}</h2></div><button class="icon-btn" data-action="sheetClose" aria-label="Close">${icon('x')}</button></div>
-    <p class="muted" style="margin-top:0;font-size:var(--text-sm)">Choose what ${name} can see. Nothing here is shown until you switch it on, and you can change it any time.</p>
+    <p class="muted" style="margin-top:0;font-size:var(--text-sm)">${s.own ? `You’ve adjusted what ${name} sees. Your default no longer changes it.` : `${name} sees your default. Change a switch to adjust it just for ${name}.`}</p>
     <form data-form="supporterSave" data-id="${s.id}">
-      <ul class="rows sup-access">${SECTIONS.filter(([id]) => can.includes(id)).map(row).join('')}</ul>
-      ${can.includes('weight') ? '' : '<p class="muted" style="font-size:var(--text-xs)">Weight isn’t offered because “Weight check” is off for you.</p>'}
-      <p class="muted" style="font-size:var(--text-xs)">${name} always sees the activities you mark <strong>Open to friends</strong>, and can send you a cheer. Never shared: what you eat, your weight itself, your diary, your health answers.</p>
+      ${switchesHtml(state, s.access)}
+      <p class="muted" style="font-size:var(--text-xs)">${name} always sees the activities you mark <strong>Open to friends</strong>, and can send you a cheer. ${NEVER}</p>
       <button class="btn primary block">Save</button>
     </form>
-    <button class="btn ghost danger small" data-action="supporterRemove" data-id="${s.id}" style="margin-top:10px">Remove ${name}</button>`;
+    <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:10px">${s.own ? `<button class="btn ghost small" data-action="supporterUseDefault" data-id="${s.id}">Use my default</button>` : ''}<button class="btn ghost danger small" data-action="supporterRemove" data-id="${s.id}">Remove ${name}</button></div>`;
 }
 
 function linkCard(state) {
   if (!state.share?.id) {
     return `<div class="card share-card"><h2 style="margin-top:0;font-size:var(--text-lg)">Let someone be in your corner</h2>
-      <p class="muted" style="font-size:var(--text-sm);margin-top:-4px">Create a link and send it to the people you’d like on your side. They can join the activities you open to friends and send you a cheer — and with a supporter account, follow how it’s going. You choose what each of them sees.</p>
+      <p class="muted" style="font-size:var(--text-sm);margin-top:-4px">Create a link and send it to the people you’d like on your side. They make a free supporter account, then join the activities you open to friends, send you a cheer and follow how it’s going. You choose what they see.</p>
       <form data-form="shareCreate" class="row nowrap" style="gap:8px"><input type="text" name="name" maxlength="40" required placeholder="Your first name" aria-label="Your first name" style="flex:1;min-width:0"><button class="btn primary small">Create my link</button></form></div>`;
   }
   return `<div class="card share-card"><h2 style="margin:0 0 6px;font-size:var(--text-lg)">Your link</h2>
-    <p class="muted" style="font-size:var(--text-sm);margin:0 0 8px">Send it to the people you’d like on your side. Anyone with it can join an activity you’ve opened to friends or send a cheer; with a supporter account they can follow you, and you choose what they see.</p>
+    <p class="muted" style="font-size:var(--text-sm);margin:0 0 8px">Send it to the people you’d like on your side. They make a free supporter account to follow you — then they can join the activities you open to friends and send you a cheer, and you choose what else they see.</p>
     <div class="share-link"><input type="text" readonly value="${esc(share.shareLink(state))}" aria-label="Your link"><button class="btn small" data-action="shareCopy">Copy</button>${navigator.share ? '<button class="btn small primary" data-action="shareNative">Share</button>' : ''}</div></div>`;
 }
 
@@ -20343,15 +20392,21 @@ __m.default = {
     const list = share.supportersList();
     const head = `<a class="btn ghost small" href="#/you" style="margin:0 0 6px -10px">${icon('back')}You</a>
       <header class="page-head"><div><div class="eyebrow">In your corner</div><h1>Supporters</h1></div></header>`;
-    const rows = list.map((s) => `<li><button class="you-row sup-row" data-action="supporterOpen" data-id="${s.id}"><span class="sup-avatar small" aria-hidden="true">${initial(s.name)}</span><span class="grow"><strong>${esc(s.name)}${s.access.length ? '' : ' <span class="tag warm">Choose</span>'}</strong><small>${esc(seesText(state, s))}${since(s.at) ? ` · since ${esc(since(s.at))}` : ''}</small></span>${icon('chevron')}</button></li>`).join('');
+    const rows = list.map((s) => `<li><button class="you-row sup-row" data-action="supporterOpen" data-id="${s.id}"><span class="sup-avatar small" aria-hidden="true">${initial(s.name)}</span><span class="grow"><strong>${esc(s.name)}${s.own ? ' <span class="tag">Adjusted</span>' : ''}</strong><small>${esc(seesText(state, s))}${since(s.at) ? ` · since ${esc(since(s.at))}` : ''}</small></span>${icon('chevron')}</button></li>`).join('');
+    const byDefault = partsText(state, share.defaultAccessList());
+    const waiting = !byDefault && list.some((s) => !s.own); // someone is on a default that shows nothing yet
+    const sees = !state.share?.id ? ''
+      : `<h2 class="you-h">What supporters see</h2>
+        <ul class="you-list sup-people"><li><button class="you-row sup-row" data-action="supporterDefaultOpen"><span class="you-ico" aria-hidden="true">${icon('settings')}</span><span class="grow"><strong>By default${waiting ? ' <span class="tag warm">Choose</span>' : ''}</strong><small>${byDefault ? `Your ${esc(byDefault)}` : 'Only the activities you open to friends — tap to choose'}</small></span>${icon('chevron')}</button></li></ul>
+        <p class="muted" style="font-size:var(--text-xs);margin:8px 6px 0">Anyone who follows your link sees this from the start. You can adjust it for one person below.</p>`;
     const people = !state.share?.id ? ''
       : list.length ? `<h2 class="you-h">Who supports you</h2><ul class="you-list sup-people">${rows}</ul>
-          <p class="muted" style="font-size:var(--text-xs);margin:8px 6px 0">Tap someone to choose what they see, or to remove them.</p>`
-        : `<div class="card empty-state">${icon('user')}<strong>No supporters yet</strong>When someone follows your link with a supporter account, they show up here and you choose what they see.</div>`;
-    return `${head}${linkCard(state)}${people}
+          <p class="muted" style="font-size:var(--text-xs);margin:8px 6px 0">Tap someone to adjust what they see, or to remove them.</p>`
+        : `<div class="card empty-state">${icon('user')}<strong>No supporters yet</strong>When someone follows your link with a supporter account, they show up here and see what you show by default.</div>`;
+    return `${head}${linkCard(state)}${sees}${people}
       ${state.profile?.demo && state.share?.id ? '<div class="notice info">' + icon('info') + '<div>You’re exploring with demo data, which isn’t shown to supporters. Start your own plan and your real progress is.</div></div>' : ''}
       <div class="card flat" style="font-size:var(--text-sm)"><strong>How it works</strong>
-        <ul class="sup-how"><li>A supporter makes a free account with their email, then follows your link.</li><li>They see nothing but the activities you open to friends — until you choose more for them.</li><li>Your phone only sends the parts someone may see. Take it back and it’s gone for them.</li></ul></div>`;
+        <ul class="sup-how"><li>A supporter makes a free account with their email, then follows your link.</li><li>They see the activities you open to friends, plus what you show by default — nothing more until you choose.</li><li>Adjust it for one person whenever you like; “Use my default” puts them back.</li><li>Your phone only sends the parts someone may see. Take it back and it’s gone for them.</li></ul></div>`;
   },
   after(root, ctx) {
     if (fresh) {
@@ -20366,17 +20421,46 @@ __m.default = {
       const s = share.supportersList().find((x) => x.id === Number(el.dataset.id));
       if (s) openSheet(sheetHtml(ctx.state, s), { label: `What ${s.name} can see` });
     },
-    async supporterSave(form, ev, ctx) {
-      const id = Number(form.dataset.id);
+    supporterDefaultOpen(el, ev, ctx) {
+      openSheet(defaultSheetHtml(ctx.state), { label: 'What your supporters see by default' });
+    },
+    async supporterDefaultSave(form, ev, ctx) {
       const access = [...form.querySelectorAll('input[name=access]:checked')].map((i) => i.value);
-      const s = share.supportersList().find((x) => x.id === id);
+      const following = share.supportersList().filter((x) => !x.own);
       try {
-        await share.setSupporterAccess(ctx, id, access);
+        await share.setDefaultAccess(ctx, access);
       } catch (e) {
         return ctx.toast('Couldn’t save — check your connection and try again.');
       }
       closeSheet();
-      ctx.toast(access.length ? `Saved — ${s?.name || 'they'} can see what you chose.` : `Saved — ${s?.name || 'they'} only see the activities you open to friends.`);
+      ctx.toast(following.length ? `Saved — ${nameList(following)} ${following.length === 1 ? 'sees' : 'see'} it now, and so will new supporters.` : 'Saved — new supporters will see this.');
+      ctx.rerender();
+    },
+    async supporterSave(form, ev, ctx) {
+      const id = Number(form.dataset.id);
+      const access = [...form.querySelectorAll('input[name=access]:checked')].map((i) => i.value);
+      const s = share.supportersList().find((x) => x.id === id);
+      // The same as your default (and not adjusted before): they simply stay on the default.
+      const asDefault = !s?.own && sameSet(access, share.shareable(ctx.state).filter((x) => share.defaultAccessList().includes(x)));
+      try {
+        await share.setSupporterAccess(ctx, id, asDefault ? null : access);
+      } catch (e) {
+        return ctx.toast('Couldn’t save — check your connection and try again.');
+      }
+      closeSheet();
+      ctx.toast(asDefault ? `${s?.name || 'They'} sees your default.` : access.length ? `Saved — adjusted for ${s?.name || 'them'}.` : `Saved — ${s?.name || 'they'} only sees the activities you open to friends.`);
+      ctx.rerender();
+    },
+    async supporterUseDefault(el, ev, ctx) {
+      const id = Number(el.dataset.id);
+      const s = share.supportersList().find((x) => x.id === id);
+      try {
+        await share.setSupporterAccess(ctx, id, null);
+      } catch (e) {
+        return ctx.toast('Couldn’t save — check your connection and try again.');
+      }
+      closeSheet();
+      ctx.toast(`${s?.name || 'They'} sees your default again.`);
       ctx.rerender();
     },
     async supporterRemove(el, ev, ctx) {

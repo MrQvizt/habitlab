@@ -131,6 +131,12 @@ async function run(scale, width) {
   await givePersonALink(p);
   await sheet('supporters with people', async () => { await p.goto(base + '#/supporters'); await p.reload(); await p.waitForSelector('[data-action=supporterOpen]'); });
   await sheet('sheet: what a supporter sees', async () => { await p.goto(base + '#/supporters'); await p.click('[data-action=supporterOpen] >> nth=1'); await p.waitForSelector('.sheet.open form[data-form=supporterSave]'); });
+  await sheet('sheet: what supporters see by default', async () => { await p.goto(base + '#/supporters'); await p.click('[data-action=supporterDefaultOpen]'); await p.waitForSelector('.sheet.open form[data-form=supporterDefaultSave]'); });
+  await sheet('sheet: a habit with its share switch', async () => { await p.goto(base + '#/habits'); await p.click('button[data-action=manage] >> nth=0'); await p.waitForSelector('.sheet.open input[data-change=habitShare]'); });
+  await p.evaluate(() => localStorage.clear());
+  await p.goto(base + '#/join/11111111-1111-4111-8111-111111111111'); await p.reload();
+  await p.waitForSelector('.join-ev');
+  await check('invitation (link page)');
   await becomeSupporter(p);
   await p.goto(base + '#/support'); await p.reload();
   await p.waitForSelector('.sup-progress');

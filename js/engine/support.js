@@ -2,17 +2,20 @@
 // Your phone builds a short summary — only the parts at least one supporter may see — and publishes
 // it; a supporter's app reads it back. Both ends treat what arrives as untrusted and clean it.
 //
-// The summary is about showing up (streak, habits, movement). Weight is a change since the start,
-// never the weight itself, and is left out whenever "Weight check" is off.
+// The summary is about showing up (streak, habits, movement, health rings). Weight is a change since
+// the start, never the weight itself, and is left out whenever "Weight check" is off. A habit you
+// keep to yourself (its "Share with supporters" switch) is left out of the habits.
 import { addDays, round, weekStart } from './util.js';
 import { creditedMinutes } from './workouts.js';
 import { habitById, habitLevels, levelIndex, streak as habitStreak } from './habits.js';
+import { ORGANS, weekBody } from './body.js';
 
 /** What a supporter can be shown: [id, name, what it is]. A new supporter starts with none. */
 export const SECTIONS = [
   ['streak', 'Streak and level', 'Your day streak, your level and how long you’ve been going'],
-  ['habits', 'Habits', 'The habits you’re building and the days you did them'],
+  ['habits', 'Habits', 'The habits you share and the days you did them — each habit has its own switch'],
   ['move', 'Movement', 'This week’s active minutes and strength sessions'],
+  ['rings', 'Health rings', 'This week’s rings for your heart, muscles, gut and more — how full each one is'],
   ['weight', 'Weight change', 'How much has changed since you started — never your actual weight'],
 ];
 export const SECTION_IDS = SECTIONS.map(([id]) => id);
@@ -33,6 +36,7 @@ export function linkId(pasted) {
  * The summary for your supporters.
  * @param wanted the parts at least one supporter may see
  * @param d { today, game: {streak, level, title}, habits: your visible active habits, weighing, trendKg, cardioMin, strengthPlanned }
+ *   Habits marked share: false (kept to yourself) are left out.
  */
 export function progressSummary(state, wanted, d) {
   const p = state?.profile;
@@ -43,7 +47,7 @@ export function progressSummary(state, wanted, d) {
   if (want.has('streak') && d.game) out.streak = { days: d.game.streak, level: d.game.level, title: d.game.title, since: p.startDate };
   if (want.has('habits') && d.habits?.length) {
     const log = state.habits?.log || {};
-    const list = d.habits.slice(0, 3).map((a) => {
+    const list = d.habits.filter((a) => a.share !== false).slice(0, 3).map((a) => {
       const h = habitById(a.id);
       if (!h) return null;
       const full = habitLevels(a.id).length - 1;
@@ -70,6 +74,12 @@ export function progressSummary(state, wanted, d) {
     }
     out.move = { minutes: Math.round(minutes), goal: Math.round(d.cardioMin || 0), sessions, strength, strengthGoal: d.strengthPlanned || 0 };
   }
+  if (want.has('rings')) {
+    // How full each ring is this week, nothing else. Counted without your weight, so a ring can't hint
+    // at kilos lost (your own kidneys ring gets a boost at 5% lost; this one doesn't).
+    const w = weekBody(state, weekStart(today), { asOf: today, weighing: false });
+    out.rings = { week: w.ws, list: w.organs.map((o) => ({ id: o.id, pct: Math.round(Math.min(1, o.pct) * 100) })) };
+  }
   if (want.has('weight') && d.weighing && p.startWeightKg && d.trendKg) out.weight = { change: round(d.trendKg - p.startWeightKg, 0.1), units: p.units === 'imperial' ? 'imperial' : 'metric' };
   return out;
 }
@@ -92,6 +102,13 @@ export function cleanProgress(raw) {
   }
   const m = obj(r.move);
   if (m) out.move = { minutes: int(m.minutes, 0, 20000), goal: int(m.goal, 0, 2000), sessions: int(m.sessions, 0, 200), strength: int(m.strength, 0, 100), strengthGoal: int(m.strengthGoal, 0, 14) };
+  const g = obj(r.rings);
+  if (g && Array.isArray(g.list)) {
+    const known = ORGANS.map((o) => o.id);
+    const seen = new Set();
+    const list = g.list.filter((x) => obj(x) && known.includes(x.id) && !seen.has(x.id) && seen.add(x.id)).map((x) => ({ id: x.id, pct: int(x.pct, 0, 100) }));
+    if (list.length) out.rings = { week: ISO.test(g.week) ? g.week : '', list };
+  }
   const w = obj(r.weight);
   if (w && Number.isFinite(Number(w.change))) out.weight = { change: Math.min(300, Math.max(-300, round(Number(w.change), 0.1))), units: w.units === 'imperial' ? 'imperial' : 'metric' };
   return out;

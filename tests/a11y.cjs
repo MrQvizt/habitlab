@@ -139,6 +139,24 @@ const routes = ['today', 'meals', 'move', 'habits', 'diary', 'progress', 'journe
     await page.waitForSelector('.sheet.open form[data-form=supporterSave]');
     await audit('supporter access sheet');
     await page.keyboard.press('Escape');
+    await page.waitForTimeout(350);
+    await page.click('[data-action=supporterDefaultOpen]');
+    await page.waitForSelector('.sheet.open form[data-form=supporterDefaultSave]');
+    await audit('supporters default sheet');
+    await page.keyboard.press('Escape');
+    // A habit's sheet, with its "Share with supporters" switch
+    await page.goto(base + '#/habits');
+    await page.click('button[data-action=manage] >> nth=0');
+    await page.waitForSelector('.sheet.open input[data-change=habitShare]');
+    await audit('habit sheet with share switch');
+    await page.keyboard.press('Escape');
+    await becomeSupporter(page);
+    // The invitation behind a link, as someone without an account sees it
+    await page.evaluate(() => localStorage.clear());
+    await page.goto(base + '#/join/11111111-1111-4111-8111-111111111111');
+    await page.reload();
+    await page.waitForSelector('.join-ev');
+    await audit('invitation (link page)');
     await becomeSupporter(page);
     await page.goto(base + '#/support');
     await page.reload();

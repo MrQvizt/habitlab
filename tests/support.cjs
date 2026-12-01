@@ -1,7 +1,9 @@
 // Supporters: the two kinds of account. Alex has a plan and a link; Sam signs up from the welcome
 // screen's second option ("Support someone"), follows the link, sees only what Alex switches on,
-// joins a walk and sends a cheer. Then: taking access back, removing a supporter, logging in again
-// on a new phone, following from the link page, and the confirmation email.
+// joins a walk and sends a cheer. Alex sets what supporters see by default, adjusts it for Sam and
+// puts Sam back on the default, shows health rings and keeps one habit private. Then: removing a
+// supporter, logging in again on a new phone, the link page as an invitation that needs an account
+// (starting on the default), and the confirmation email.
 // The service (Supabase Auth + the hl_* functions) is a stand-in with the same rules as
 // supabase/supporters.sql — no real accounts or data. With HL_PG set (tools/sql-tests.sh --browser)
 // the functions are the real SQL in a scratch Postgres instead. Usage: node tests/support.cjs [baseUrl]
@@ -153,29 +155,36 @@ const SHOTS = process.env.SHOTS || ''; // a folder: also save screenshots of the
   await sam.click('button[data-action=supportJoin]');
   await sam.waitForSelector('.join-ev >> text=You’re in!');
   expect(svc.peek(calId).signups.some((s) => s.name === 'Sam' && s.user === 'sam@example.com'), 'the join is Sam’s: ' + JSON.stringify(svc.peek(calId).signups));
+  // Add to my calendar: an .ics file with the activity
+  const [dl] = await Promise.all([sam.waitForEvent('download'), sam.click('button[data-action=supportIcs]')]);
+  const ics = require('fs').readFileSync(await dl.path(), 'utf8');
+  expect(/BEGIN:VEVENT/.test(ics) && /SUMMARY:Walk with friends with Alex/.test(ics) && /LOCATION:Lake loop/.test(ics) && new RegExp(`DTSTART:${tomorrow.replace(/-/g, '')}T180000`).test(ics), 'the calendar file has the activity: ' + ics);
   await sam.click('button[data-action=supportCheerQuick] >> nth=0');
   await sam.click('form[data-form=supportCheer] button:has-text("Send cheer")');
   await sam.waitForSelector('.join-cheer >> text=Sent!');
   expect(svc.peek(calId).cheers[0]?.name === 'Sam' && svc.peek(calId).cheers[0].message === 'So proud of you!', 'the cheer arrives under Sam’s name');
 
-  // ---------- Alex: sees Sam, chooses what Sam can see ----------
+  // ---------- Alex: sees Sam, and sets what supporters see by default ----------
   await alex.goto(base + '#/today');
   await alex.waitForSelector('.inbox-note');
   await alex.goto(base + '#/you');
   await alex.waitForSelector('a[href="#/supporters"] >> text=waiting for you to choose');
   await alex.click('a[href="#/supporters"]');
   await alex.waitForSelector('button[data-action=supporterOpen]');
-  expect(/Sam/.test(await alex.textContent('.sup-people')) && /Sees only the activities you open to friends/.test(await alex.textContent('.sup-people')), 'Sam is listed, seeing only open activities: ' + (await alex.textContent('.sup-people')));
+  expect(/Sam/.test(await alex.textContent('.sup-people >> nth=1')) && /Sees your default/.test(await alex.textContent('.sup-people >> nth=1')), 'Sam is listed, on the default: ' + (await alex.textContent('.sup-people >> nth=1')));
+  expect(/Only the activities you open to friends/.test(await alex.textContent('button[data-action=supporterDefaultOpen]')), 'the default shows nothing until chosen: ' + (await alex.textContent('button[data-action=supporterDefaultOpen]')));
   expect(!calls.some((c) => c.fn === 'hl_publish_progress'), 'nothing is published while nobody may see anything');
   await shot(alex, 'person-supporters-list');
-  await alex.click('button[data-action=supporterOpen]');
-  await alex.waitForSelector('.sheet.open form[data-form=supporterSave]');
-  expect((await alex.locator('.sheet input[name=access]').count()) === 4 && !(await alex.locator('.sheet input[name=access]:checked').count()), 'four things to share, none on to start with');
-  await shot(alex, 'person-choose-access');
+  await alex.click('button[data-action=supporterDefaultOpen]');
+  await alex.waitForSelector('.sheet.open form[data-form=supporterDefaultSave]');
+  expect((await alex.locator('.sheet input[name=access]').count()) === 5 && !(await alex.locator('.sheet input[name=access]:checked').count()), 'five things to share, none on to start with');
+  expect(/right now that’s\s*Sam/.test(await alex.textContent('.sheet')), 'the default says who it applies to: ' + (await alex.textContent('.sheet')).slice(0, 260));
+  await shot(alex, 'person-default');
   await alex.click('.sheet .switch:has(input[value=streak])');
   await alex.click('.sheet .switch:has(input[value=habits])');
-  await alex.click('.sheet form[data-form=supporterSave] button.primary');
-  await alex.waitForSelector('.sup-people >> text=Sees your streak and level, habits');
+  await alex.click('.sheet form[data-form=supporterDefaultSave] button.primary');
+  await alex.waitForSelector('button[data-action=supporterDefaultOpen] >> text=Your streak and level, habits');
+  expect(svc.peek(calId).default.join() === 'habits,streak' && svc.peek(calId).supporters[0].access == null, 'the default is kept, and Sam stays on it: ' + JSON.stringify(svc.peek(calId)));
   const sent = calls.filter((c) => c.fn === 'hl_publish_progress').at(-1)?.body.p_progress;
   expect(sent && Object.keys(sent).sort().join() === 'habits,streak', 'only what was switched on leaves the phone: ' + JSON.stringify(sent && Object.keys(sent)));
   expect(sent?.streak?.days >= 0 && sent?.streak?.level >= 1 && Array.isArray(sent?.habits?.list) && sent.habits.list[0]?.week.length === 7, 'the summary has a streak, a level and the week of each habit: ' + JSON.stringify(sent));
@@ -204,22 +213,47 @@ const SHOTS = process.env.SHOTS || ''; // a folder: also save screenshots of the
   expect(!(await sam.evaluate(() => window.__x)) && !(await sam.locator('.sup-page img, .sup-page b:has-text("bold")').count()), 'markup from the service is not run or rendered');
   svc.poke(calId, { name: 'Alex' });
 
-  // ---------- Alex gives more, then takes it back; Sam follows along ----------
+  // ---------- Alex adjusts it for Sam alone: more, then some of it back ----------
   await alex.goto(base + '#/supporters');
   await alex.click('button[data-action=supporterOpen]');
   await alex.waitForSelector('.sheet.open form[data-form=supporterSave]');
+  expect((await alex.locator('.sheet input[name=access]:checked').count()) === 2 && /Sam sees your default/.test(await alex.textContent('.sheet')), 'Sam’s switches start from the default');
+  expect(!(await alex.locator('.sheet [data-action=supporterUseDefault]').count()), 'nothing to put back while Sam is on the default');
+  await shot(alex, 'person-choose-access');
   await alex.click('.sheet .switch:has(input[value=move])');
+  await alex.click('.sheet .switch:has(input[value=rings])');
   await alex.click('.sheet .switch:has(input[value=weight])');
   await alex.click('.sheet form[data-form=supporterSave] button.primary');
-  await alex.waitForFunction(() => !document.querySelector('.sheet.open'));
+  await alex.waitForSelector('.sup-people >> text=Adjusted');
   await alex.waitForTimeout(300);
+  expect(svc.peek(calId).supporters[0].access?.join() === 'habits,move,rings,streak,weight' && svc.peek(calId).default.join() === 'habits,streak', 'Sam has a list of his own; the default is untouched: ' + JSON.stringify(svc.peek(calId)));
   const all = calls.filter((c) => c.fn === 'hl_publish_progress').at(-1)?.body.p_progress;
-  expect(all && Object.keys(all).sort().join() === 'habits,move,streak,weight', 'all four are published once switched on: ' + JSON.stringify(all && Object.keys(all)));
+  expect(all && Object.keys(all).sort().join() === 'habits,move,rings,streak,weight', 'all five are published once switched on: ' + JSON.stringify(all && Object.keys(all)));
+  expect(all?.rings?.list.length === 7 && all.rings.list.every((r) => Object.keys(r).sort().join() === 'id,pct' && r.pct >= 0 && r.pct <= 100), 'health rings are seven percentages and nothing else: ' + JSON.stringify(all?.rings));
   expect(all?.weight && Object.keys(all.weight).sort().join() === 'change,units' && Math.abs(all.weight.change) < 60, 'weight is a change, not the weight: ' + JSON.stringify(all?.weight));
   await sam.reload();
   await sam.waitForSelector('.sup-progress >> text=Movement');
   expect(/change since the start/.test(await sam.textContent('.sup-progress')), 'Sam now sees the weight change');
+  expect((await sam.locator('.sup-ring').count()) === 7 && /Heart/.test(await sam.textContent('.sup-rings')) && /Gut/.test(await sam.textContent('.sup-rings')), 'and the seven health rings: ' + (await sam.textContent('.sup-progress')).slice(0, 400));
   await shot(sam, 'supporter-person-everything');
+  await noSideScroll(sam, 'person page with rings');
+  // One habit kept private: on the habit itself, "Share with supporters" off — it leaves the summary
+  const habitsBefore = all.habits.list.map((h) => h.title);
+  await alex.goto(base + '#/habits');
+  await alex.click('button[data-action=manage] >> nth=1'); // (not the weigh-in habit: the next step logs a weigh-in and expects it to show)
+  await alex.waitForSelector('.sheet.open input[data-change=habitShare]');
+  expect(await alex.isChecked('.sheet input[data-change=habitShare]'), 'a habit is shared until you say otherwise');
+  const kept = (await alex.textContent('.sheet h2')).trim();
+  await shot(alex, 'person-habit-share');
+  await alex.click('.sheet .habit-share .switch');
+  await alex.waitForSelector('.toast.show >> text=Kept to yourself');
+  await alex.keyboard.press('Escape');
+  await alex.waitForTimeout(6000);
+  const after = calls.filter((c) => c.fn === 'hl_publish_progress').at(-1)?.body.p_progress;
+  expect(habitsBefore.includes(kept) && after?.habits?.list.length === habitsBefore.length - 1 && !after.habits.list.some((h) => h.title === kept), `“${kept}” is no longer published: ` + JSON.stringify(after?.habits?.list.map((h) => h.title)));
+  await sam.reload();
+  await sam.waitForSelector('.sup-progress');
+  expect(!(await sam.textContent('.sup-progress')).includes(kept), 'and Sam no longer sees that habit');
   // Logging something reaches the supporter a few seconds later
   const before = calls.filter((c) => c.fn === 'hl_publish_progress').length;
   await alex.goto(base + '#/today');
@@ -242,6 +276,27 @@ const SHOTS = process.env.SHOTS || ''; // a folder: also save screenshots of the
   await sam.reload();
   await sam.waitForSelector('.sup-progress');
   expect(!/change since the start/.test(await sam.textContent('.sup-progress')), 'and Sam no longer sees it');
+  // The default changes: Sam, adjusted, keeps what was chosen for him
+  await alex.click('button[data-action=supporterDefaultOpen]');
+  await alex.waitForSelector('.sheet.open form[data-form=supporterDefaultSave]');
+  expect(!/right now that’s/.test(await alex.textContent('.sheet')), 'nobody is on the default now');
+  await alex.click('.sheet .switch:has(input[value=habits])');
+  await alex.click('.sheet form[data-form=supporterDefaultSave] button.primary');
+  await alex.waitForSelector('button[data-action=supporterDefaultOpen] >> text=Your streak and level');
+  expect(svc.peek(calId).default.join() === 'streak' && svc.peek(calId).supporters[0].sees.join() === 'habits,move,rings,streak', 'a new default leaves an adjusted supporter alone: ' + JSON.stringify(svc.peek(calId)));
+  await sam.reload();
+  await sam.waitForSelector('.sup-progress >> text=Movement');
+  // "Use my default" puts Sam back: he sees what everyone sees, and the rest is no longer stored
+  await alex.click('button[data-action=supporterOpen]');
+  await alex.waitForSelector('.sheet.open [data-action=supporterUseDefault]');
+  expect(/You’ve adjusted what Sam sees/.test(await alex.textContent('.sheet')), 'the sheet says Sam is adjusted');
+  await alex.click('.sheet [data-action=supporterUseDefault]');
+  await alex.waitForSelector('.sup-people >> text=Sees your default');
+  await alex.waitForTimeout(300);
+  expect(svc.peek(calId).supporters[0].access == null && Object.keys(svc.peek(calId).progress).join() === 'streak', 'back on the default; only the streak is stored: ' + JSON.stringify(svc.peek(calId)));
+  await sam.reload();
+  await sam.waitForSelector('.sup-progress >> text=Day streak');
+  expect(!/Movement|Habits|Health rings/.test(await sam.textContent('.sup-progress')), 'Sam sees the default only: ' + (await sam.textContent('.sup-progress')));
 
   // ---------- Sam changes their mind about the walk ----------
   await sam.click('button[data-action=supportLeave]');
@@ -290,15 +345,18 @@ const SHOTS = process.env.SHOTS || ''; // a folder: also save screenshots of the
   const { page: bea } = await open('bea');
   await bea.goto(base + '#/join/' + calId);
   await bea.waitForSelector('.join-follow');
-  expect(/No app, no account/.test(await text(bea)), 'the link page still works without an account');
+  expect(/Alex has asked for your support/.test(await text(bea)) && /Walk with friends/.test(await text(bea)), 'the link is an invitation that shows what there is to join');
+  expect(!(await bea.locator('.join-ev button, form[data-form=joinSave], form[data-form=joinCheer]').count()), 'joining and cheering need a supporter account now');
   await shot(bea, 'link-page-follow');
   await bea.click('button[data-action=joinFollow]');
   await bea.waitForSelector('form[data-form=accountSubmit] input[name=name]');
+  expect(/You’ll be connected to\s*Alex/.test(await text(bea)), 'the sign-up says it connects to Alex by itself: ' + (await text(bea)).slice(0, 300));
   await bea.fill('input[name=name]', 'Bea');
   await bea.fill('input[name=email]', 'bea@example.com');
   await bea.fill('input[name=password]', 'longenough1');
   await bea.click('form[data-form=accountSubmit] button.primary');
   await bea.waitForSelector('main >> text=Check your email');
+  expect(/connected to\s*Alex/.test(await text(bea)), 'and so does the "check your email" screen');
   expect(db.users['bea@example.com']?.meta.follow === calId, 'the link they came from is kept with the account');
   // The confirmation email opens in another browser: logged in, the link is followed, and they land on Alex
   const { page: mail } = await open('mail');
@@ -309,6 +367,46 @@ const SHOTS = process.env.SHOTS || ''; // a folder: also save screenshots of the
   await mail.waitForFunction(() => true);
   await mail.waitForTimeout(400);
   expect(db.users['bea@example.com'].meta.follow == null, 'and the link isn’t followed a second time later');
+  // A new supporter starts on the default: nothing to choose, it shows once Alex's phone has published it
+  const beaRow = svc.peek(calId).supporters.find((x) => x.user === 'bea@example.com');
+  expect(beaRow.access == null && beaRow.sees.join() === 'streak', 'Bea starts on the default: ' + JSON.stringify(beaRow));
+  expect(/Nothing to show yet/.test(await text(mail)), 'until Alex’s phone has sent it, Bea is told it is on its way: ' + (await text(mail)).slice(0, 200));
+  await alex.goto(base + '#/today');
+  await alex.goto(base + '#/supporters');
+  await alex.waitForSelector('.sup-people >> text=Bea');
+  await alex.waitForTimeout(500);
+  expect(/Sees your default/.test(await alex.textContent('.sup-people >> nth=1')), 'Alex sees Bea on the default');
+  await mail.reload();
+  await mail.waitForSelector('.sup-progress >> text=Day streak');
+
+  // ---------- From the link, when no confirmation email is asked: connected the moment the account exists ----------
+  db.confirmEmail = false;
+  const { page: cy } = await open('cy');
+  await cy.goto(base + '#/join/' + calId);
+  await cy.waitForSelector('.join-follow');
+  await cy.click('button[data-action=joinFollow]');
+  await cy.waitForSelector('form[data-form=accountSubmit] input[name=name]');
+  await cy.fill('input[name=name]', 'Cy');
+  await cy.fill('input[name=email]', 'cy@example.com');
+  await cy.fill('input[name=password]', 'longenough1');
+  await cy.click('form[data-form=accountSubmit] button.primary');
+  await cy.waitForSelector('.sup-person h1 >> text=Alex'); // no link to paste: straight to Alex
+  expect(svc.peek(calId).supporters.some((x) => x.user === 'cy@example.com' && x.name === 'Cy'), 'Cy is connected to Alex without pasting anything: ' + JSON.stringify(svc.peek(calId).supporters));
+  expect(!(await cy.evaluate(() => localStorage.getItem('habitlab.follow') || localStorage.getItem('habitlab.followName'))), 'the waiting link is cleared once followed');
+  expect(await cy.locator('.join-ev >> text=Walk with friends').count(), 'and Cy can join from there');
+
+  // ---------- From the link, with an account they already have: logging in connects them ----------
+  const { page: sam3 } = await open('sam3');
+  await sam3.goto(base + '#/join/' + calId);
+  await sam3.waitForSelector('.join-follow');
+  await sam3.click('[data-action=joinFollowLogin]');
+  await sam3.waitForSelector('form[data-form=accountSubmit]');
+  expect(/You’ll be connected to\s*Alex/.test(await text(sam3)) && !(await sam3.locator('form[data-form=accountSubmit] input[name=name]').count()), 'the log-in says it connects to Alex: ' + (await text(sam3)).slice(0, 300));
+  await sam3.fill('form[data-form=accountSubmit] input[name=email]', 'sam@example.com');
+  await sam3.fill('form[data-form=accountSubmit] input[name=password]', 'longenough1');
+  await sam3.click('form[data-form=accountSubmit] button.primary');
+  await sam3.waitForSelector('.sup-person h1 >> text=Alex');
+  expect(svc.peek(calId).supporters.some((x) => x.user === 'sam@example.com'), 'logging in from the link connects Sam again: ' + JSON.stringify(svc.peek(calId).supporters));
 
   // ---------- Someone with a plan can support a friend too ----------
   await alex.goto(base + '#/support');

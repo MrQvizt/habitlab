@@ -51,6 +51,12 @@ function whenForm(state, a) {
     </form>`;
 }
 
+/** Share this habit with supporters, or keep it to yourself (only once you have a link to share). */
+function shareRow(state, a) {
+  if (!state.share?.id) return '';
+  return `<label class="row nowrap habit-share" style="gap:14px;margin-top:18px;cursor:pointer;align-items:flex-start"><span class="grow"><span class="field-label" style="display:block">Share with supporters</span><span class="muted" style="display:block;font-size:var(--text-sm);margin-top:2px">Supporters who see your habits see this one and the days you did it. Switch it off to keep this habit to yourself.</span></span><span class="switch"><input type="checkbox" data-change="habitShare" data-id="${esc(a.id)}" ${a.share !== false ? 'checked' : ''} aria-label="Share this habit with supporters"><span></span></span></label>`;
+}
+
 function manageSheet(state, id, mode = '') {
   const a = state.habits.active.find((x) => x.id === id);
   const h = habitById(id);
@@ -74,7 +80,7 @@ function manageSheet(state, id, mode = '') {
     <div class="section-title" style="margin-top:0">How did it go today?</div>
     ${habitLevelsHtml(state, id)}
     <div class="divider" style="margin:16px 0"></div>
-    <div class="meter" aria-label="Days toward 66"><span style="width:${Math.min(100, (days / 66) * 100).toFixed(1)}%"></span></div>
+    <div class="meter" role="progressbar" aria-valuemin="0" aria-valuemax="66" aria-valuenow="${Math.min(66, days)}" aria-label="Days toward 66"><span style="width:${Math.min(100, (days / 66) * 100).toFixed(1)}%"></span></div>
     <p class="muted" style="font-size:var(--text-sm)">Habits take about 66 days to feel automatic on average (anywhere from 3 weeks to 8 months).</p>
     <form data-form="cue" data-id="${id}" style="margin-top:14px">
       <label class="field"><span>Your plan: after I…</span><input type="text" name="cue" value="${esc(a.cue)}" maxlength="160"></label>
@@ -82,6 +88,7 @@ function manageSheet(state, id, mode = '') {
       <button class="btn tonal small">Save plan</button>
     </form>
     ${whenForm(state, a)}
+    ${shareRow(state, a)}
     ${h.own ? ownEditForm(h) : ''}
     <div class="card flat" style="margin:16px 0 0"><strong>Hard day?</strong> ${esc(h.tiny)}.<p class="muted" style="margin:6px 0 0;font-size:var(--text-sm)">${esc(h.why)} <a href="#/learn/${esc(h.ev)}">Why this works</a></p></div>
     <div class="actions-grid">
@@ -280,6 +287,22 @@ export default {
       }, { quiet: true });
       updateSheet(manageSheet(ctx.state, id));
       ctx.toast(time === 'any' ? 'Any time of the day' : `Every day at ${time}`);
+    },
+    /** Share this habit with supporters, or keep it to yourself (js/engine/support.js leaves it out of the summary). */
+    habitShare(el, ev, ctx) {
+      const id = el.dataset.id;
+      const on = el.checked;
+      ctx.update((st) => {
+        st.habits.active = st.habits.active.map((a) => {
+          if (a.id !== id) return a;
+          const next = { ...a };
+          if (on) delete next.share;
+          else next.share = false;
+          return next;
+        });
+        return st;
+      }, { quiet: true, render: false });
+      ctx.toast(on ? 'Shared with supporters who see your habits.' : 'Kept to yourself — supporters don’t see this habit.');
     },
     rate(el, ev, ctx) {
       updateSheet(manageSheet(ctx.state, el.dataset.id, 'rate'));

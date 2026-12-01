@@ -1,5 +1,6 @@
 // Ready-made supporter screens for the suites that crawl every screen (a11y, textfit): the service
-// answers with one person followed (showing everything they can) and two supporters, so those
+// answers with one person followed (showing everything they can) and two supporters — one on the
+// default, one adjusted — so those
 // screens open without walking through sign-up. Nothing real is called. See tests/support.cjs for
 // the walkthrough itself.
 const SUPA = 'https://jwjabhcebwnzhfphsuwg.supabase.co';
@@ -8,11 +9,12 @@ const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0
 const now = () => new Date().toISOString();
 
 const person = () => ({
-  id: ID, name: 'Alexandra', me: 'Sam', since: new Date(Date.now() - 20 * 864e5).toISOString(), access: ['streak', 'habits', 'move', 'weight'], progress_at: now(),
+  id: ID, name: 'Alexandra', me: 'Sam', since: new Date(Date.now() - 20 * 864e5).toISOString(), access: ['streak', 'habits', 'move', 'rings', 'weight'], progress_at: now(),
   progress: {
     streak: { days: 26, level: 7, title: 'Committed', since: ymd(new Date(Date.now() - 40 * 864e5)) },
     habits: { day: ymd(new Date()), list: [{ title: '10-minute walk after a meal', week: [2, 2, 0, 1, 2, 2, 0], streak: 12 }, { title: 'Close the kitchen after dinner', week: [2, 0, 2, 2, 2, 0, 2], streak: 3 }] },
     move: { minutes: 95, goal: 150, sessions: 3, strength: 1, strengthGoal: 2 },
+    rings: { week: ymd(new Date()), list: [{ id: 'heart', pct: 63 }, { id: 'muscle', pct: 50 }, { id: 'brain', pct: 100 }, { id: 'knees', pct: 80 }, { id: 'gut', pct: 72 }, { id: 'sugar', pct: 100 }, { id: 'kidneys', pct: 43 }] },
     weight: { change: -3.4, units: 'metric' },
   },
   events: [
@@ -28,7 +30,8 @@ async function mockService(context) {
     const fn = route.request().url().split('/').pop();
     const answers = {
       hl_following: [person()],
-      hl_supporters: [{ id: 3, name: 'Sam', access: [], at: now() }, { id: 4, name: 'Maria-Christina', access: ['streak', 'habits'], at: now() }],
+      hl_calendar: { name: 'Alexandra', events: person().events.map(({ mine, ...e }) => e) }, // the invitation behind the link
+      hl_supporter_settings: { default: ['streak'], supporters: [{ id: 3, name: 'Sam', access: ['streak'], own: false, at: now() }, { id: 4, name: 'Maria-Christina', access: ['streak', 'habits'], own: true, at: now() }] },
       hl_signups: [], hl_cheers: [],
     };
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answers[fn] ?? null) });

@@ -1939,6 +1939,10 @@ body.no-nav .sup-page { padding-top: 8px; }
 .sup-week .small i { background: color-mix(in srgb, var(--ring-habits) 35%, var(--surface)); box-shadow: inset 0 0 0 2px var(--ring-habits); }
 .sup-week .full i { background: var(--ring-habits); box-shadow: none; }
 .sup-week em { font-style: normal; font-size: 11px; color: var(--ink-3); font-weight: 600; }
+.sup-rings { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 10px 4px; }
+.sup-ring { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; text-align: center; }
+.sup-ring small { font-size: 11px; font-weight: 700; color: var(--ink-3); line-height: 1.15; }
+.sup-ring b { font-size: 11px; font-weight: 800; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .sup-weight { margin: 4px 0 0; }
 .sup-weight strong { font-size: var(--text-lg); font-variant-numeric: tabular-nums; }
 .sup-note { font-size: var(--text-xs); margin: 16px 0 0; }
