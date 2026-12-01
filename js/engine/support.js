@@ -21,10 +21,26 @@ export const SECTIONS = [
 export const SECTION_IDS = SECTIONS.map(([id]) => id);
 export const cleanAccess = (a) => SECTION_IDS.filter((id) => Array.isArray(a) && a.includes(id));
 
+/**
+ * What you can answer a cheer with: one small sign, not a reply. The service checks against the same
+ * list (hl.reactions() in supabase/supporters.sql) and stores the id, never the picture.
+ */
+export const REACTIONS = [
+  { id: 'up', emoji: '👍', label: 'Thumbs up' },
+  { id: 'heart', emoji: '❤️', label: 'Heart' },
+  { id: 'rocket', emoji: '🚀', label: 'Rocket' },
+  { id: 'star', emoji: '⭐', label: 'Star' },
+  { id: 'strong', emoji: '💪', label: 'Strong' },
+  { id: 'thanks', emoji: '🙏', label: 'Thank you' },
+];
+export const reactionById = (id) => REACTIONS.find((r) => r.id === id) || null;
+export const cleanReaction = (v) => (reactionById(v) ? v : '');
+
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 const int = (v, lo, hi) => (Number.isFinite(Number(v)) ? Math.min(hi, Math.max(lo, Math.round(Number(v)))) : lo);
 const text = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
+const when = (v) => (typeof v === 'string' && v.length <= 40 && !Number.isNaN(Date.parse(v)) ? v : '');
 
 /** The calendar id in a link someone pasted ("https://…/#/join/<id>"), or in the id on its own. */
 export function linkId(pasted) {
@@ -126,6 +142,11 @@ export function cleanPeople(raw) {
     access: cleanAccess(p.access),
     progress: cleanProgress(p.progress),
     progressAt: typeof p.progress_at === 'string' && !Number.isNaN(Date.parse(p.progress_at)) ? p.progress_at : typeof p.progressAt === 'string' && !Number.isNaN(Date.parse(p.progressAt)) ? p.progressAt : '',
+    // The last cheers you sent them, newest first, each with their reaction (if any).
+    cheers: (Array.isArray(p.cheers) ? p.cheers : []).filter((c) => c && Number.isInteger(c.id) && c.id > 0 && text(c.message, 200) && when(c.at)).slice(0, 10).map((c) => {
+      const reaction = cleanReaction(c.reaction);
+      return { id: c.id, message: text(c.message, 200), at: c.at, reaction, reactedAt: reaction ? when(c.reacted_at) || when(c.reactedAt) : '' };
+    }),
     events: (Array.isArray(p.events) ? p.events : []).filter((e) => e && typeof e.id === 'string' && /^[A-Za-z0-9_-]{1,60}$/.test(e.id) && ISO.test(e.date) && text(e.title, 60)).slice(0, 200).map((e) => ({
       id: e.id,
       title: text(e.title, 60),

@@ -9,6 +9,7 @@
 const { spawnSync } = require('child_process');
 
 const SECTIONS = ['streak', 'habits', 'move', 'rings', 'weight'];
+const REACTIONS = ['up', 'heart', 'rocket', 'star', 'strong', 'thanks'];
 const NEED_LOGIN = ['hl_follow', 'hl_unfollow', 'hl_following', 'hl_join_me', 'hl_cheer_me', 'hl_leave', 'hl_my_data', 'hl_save_my_data', 'hl_delete_my_data'];
 const fail = (message, status = 400) => ({ __status: status, message });
 
@@ -41,7 +42,17 @@ function standIn() {
     hl_join: () => fail('permission denied for function hl_join', 401),
     hl_cheer: () => fail('permission denied for function hl_cheer', 401),
     hl_signups: (b) => (owner(b) ? owner(b).signups.map(({ event, name, at }) => ({ event, name, at })) : []),
-    hl_cheers: (b) => (owner(b) ? owner(b).cheers : []),
+    hl_cheers: (b) => (owner(b) ? owner(b).cheers.map(({ id, name, message, at, reaction, user }) => ({ id, name, message, at, reaction, reach: owner(b).supporters.some((s) => s.user === user) })) : []),
+    // One of the list, or nothing ('' or null) to take it back.
+    hl_react(b) {
+      const r = String(b.p_reaction ?? '').trim() || null;
+      if (r && !REACTIONS.includes(r)) return fail('bad reaction');
+      const ch = owner(b)?.cheers.find((x) => x.id === b.p_cheer);
+      if (!ch) return fail('not allowed');
+      ch.reaction = r;
+      ch.reactedAt = r ? new Date().toISOString() : null;
+      return null;
+    },
     hl_supporters: (b) => (owner(b) ? listOf(owner(b)) : []),
     hl_supporter_settings: (b) => (owner(b) ? { default: owner(b).defaultAccess, supporters: listOf(owner(b)) } : null),
     hl_set_default_access(b) {
@@ -99,6 +110,7 @@ function standIn() {
         id, name: c.name, me: s.name, since: s.at, access: sees(c, s),
         progress: Object.fromEntries(Object.entries(c.progress).filter(([k]) => sees(c, s).includes(k))),
         progress_at: sees(c, s).length ? c.progressAt : null,
+        cheers: c.cheers.filter((ch) => ch.user === u).slice(0, 10).map(({ id, message, at, reaction, reactedAt }) => ({ id, message, at, reaction, reacted_at: reactedAt })), // yours only
         events: c.events.map((e) => ({ ...e, going: going(c, e.id), mine: c.signups.some((g) => g.event === e.id && g.user === u) })),
       };
     }),
@@ -115,7 +127,7 @@ function standIn() {
       const s = c?.supporters.find((x) => x.user === u);
       if (!s) return fail('You’re not supporting this person any more');
       if (!String(b.p_message || '').trim()) return fail('Please write a short message (up to 200 characters)');
-      c.cheers.unshift({ id: seq++, name: s.name, message: b.p_message.trim(), at: new Date().toISOString() });
+      c.cheers.unshift({ id: seq++, name: s.name, message: b.p_message.trim(), at: new Date().toISOString(), user: u, reaction: null, reactedAt: null });
       return null;
     },
     hl_leave(b, u) {
@@ -140,7 +152,7 @@ function standIn() {
     /** What is stored for a calendar. */
     peek(id) {
       const c = cals[id];
-      return c ? { name: c.name, events: c.events.map((e) => e.id), progress: c.progress, default: c.defaultAccess, signups: c.signups.map(({ event, name, user }) => ({ event, name, user })), supporters: c.supporters.map((x) => ({ name: x.name, user: x.user, access: x.access, sees: sees(c, x) })), cheers: c.cheers.map(({ name, message }) => ({ name, message })) } : null;
+      return c ? { name: c.name, events: c.events.map((e) => e.id), progress: c.progress, default: c.defaultAccess, signups: c.signups.map(({ event, name, user }) => ({ event, name, user })), supporters: c.supporters.map((x) => ({ name: x.name, user: x.user, access: x.access, sees: sees(c, x) })), cheers: c.cheers.map(({ name, message, reaction }) => ({ name, message, reaction })) } : null;
     },
     /** Put hostile text where a person's name and their summary are stored. */
     poke(id, { name, habitTitle, streakTitle }) {
@@ -195,7 +207,7 @@ function postgres(conn) {
         (select coalesce(json_agg(e.id), '[]') from hl.events e where e.calendar_id = c.id) as events,
         (select coalesce(json_agg(json_build_object('event', g.event_id, 'name', g.name, 'user', g.user_id) order by g.id), '[]') from hl.signups g where g.calendar_id = c.id) as signups,
         (select coalesce(json_agg(json_build_object('name', s.name, 'user', s.user_id, 'access', s.access, 'sees', coalesce(s.access, c.default_access)) order by s.id), '[]') from hl.supporters s where s.calendar_id = c.id) as supporters,
-        (select coalesce(json_agg(json_build_object('name', h.name, 'message', h.message) order by h.id desc), '[]') from hl.cheers h where h.calendar_id = c.id) as cheers
+        (select coalesce(json_agg(json_build_object('name', h.name, 'message', h.message, 'reaction', h.reaction) order by h.id desc), '[]') from hl.cheers h where h.calendar_id = c.id) as cheers
         from (select 1) o left join hl.calendars c on c.id = ${lit(id)}) x`);
       if (!c?.name && !c?.events?.length) return null;
       for (const k of ['signups', 'supporters']) for (const r of c[k]) r.user = r.user ? emails[r.user] || r.user : null;

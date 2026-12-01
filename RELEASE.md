@@ -16,7 +16,8 @@ Everything you log lives on your own device. The exceptions are opt-in and store
   summary of exactly those parts (`supabase/supporters.sql`).
 
 Database changes are migrations applied to that project (shared_calendars, cheers, account_data_sync,
-shared_event_length, supporters, supporter_defaults, supporter_rings, accounts_only, supporter_default_start). Each must leave the functions older app versions call unchanged, because
+shared_event_length, supporters, supporter_defaults, supporter_rings, accounts_only, supporter_default_start,
+cheer_reactions). Each must leave the functions older app versions call unchanged, because
 installed apps keep calling them: add functions rather than change their arguments. The one deliberate
 exception is `accounts_only`, which closes joining and cheering with just a first name (`hl_join`, `hl_cheer`);
 it is applied only after the app that asks for a supporter account is live.
@@ -25,7 +26,7 @@ it is applied only after the app that asks for a supporter account is live.
 
 ```bash
 npm ci
-npm test                                   # 115 unit tests (engines, store, fuzzing, performance budgets, CSP hash)
+npm test                                   # 117 unit tests (engines, store, fuzzing, performance budgets, CSP hash)
 npm install --no-save playwright@1.63.0 axe-core@4.10.2 && npx playwright install chromium
 npm run build && npm run test:browser      # 18 browser suites against the production build and headers
 cd android && ./gradlew testDebugUnitTest  # native alarm scheduling
@@ -131,14 +132,18 @@ battery management).
   default — so the default should hold only what they'd show anyone they send the link to, with more (or
   less) chosen for one person afterwards. The default's parts are published ahead of anyone joining, so that
   a newcomer sees them at once.
-- **Sign-up emails are rationed.** With Supabase's built-in email sender and **Confirm email** on, the whole
-  app gets only a couple of emails an hour (confirmations and password resets together); the next sign-up is
-  refused with `over_email_send_rate_limit` (the app says the hour's emails are used up and to try again in
-  an hour). Seen on 1 Dec 2026: two friends signed up from a shared link, the next six tries were refused.
-  Lifting it is a dashboard setting, not code: either switch **Confirm email** off (Authentication → Sign In /
-  Providers → Email; sign-up then needs no email and the app logs people straight in — but addresses are no
-  longer checked), or connect your own email sender (Authentication → SMTP) and raise the limit under
-  Authentication → Rate Limits.
+- **Reactions to cheers:** a cheer now keeps the account that sent it (so only that supporter can be shown
+  the reaction) and the person's reaction — one word from a fixed list, never free text. A deleted account
+  leaves its cheers as a name and a message. Cheers sent before this got an account only where exactly one
+  supporter of that person had that name and had joined before the cheer was sent.
+- **Sign-up needs no email (since 1 Dec 2026).** The owner switched **Confirm email** off (Supabase →
+  Authentication → Sign In / Providers → Email): a new account is logged in at once, and addresses are not
+  checked — a mistyped one can't receive a password reset. Why: with Supabase's built-in email sender and
+  confirmation on, the whole app got only a couple of emails an hour; two friends signed up from a shared
+  link and the next six tries were refused with `over_email_send_rate_limit`. If confirmation is wanted
+  again, connect your own email sender first (Authentication → SMTP) and raise the limit under
+  Authentication → Rate Limits. The app still explains the refusal plainly should it ever come back
+  ("we can only send a few emails an hour… try again in about an hour").
 - **Link previews:** a shared link (`/j/<id>`) is answered by a Vercel function (`api/invite.js`) that looks up
   the first name behind the link and returns it in the page's preview tags. Whoever receives the link — and
   the chat service that draws the preview — sees that first name, as the invitation page itself shows it.

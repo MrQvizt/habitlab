@@ -143,6 +143,13 @@ Changing habits is easier with someone in your corner. So there are two kinds of
   - *Join them:* the walks and activities they opened to friends, one tap to join under your name, add it to
     your own calendar, or say you can't make it after all. Your joins follow your account to any phone.
   - *Send a cheer:* it lands in their inbox. The screen suggests cheering the effort, not the scale.
+    Your cheers are listed underneath, each with the person's reaction once they've given one.
+
+**Reactions.** In the person's inbox every cheer has a row of six under it — 👍 ❤️ 🚀 ⭐ 💪 🙏. One tap
+answers the cheer: a sign, not a reply. Another one replaces it, the same one again takes it back. The
+supporter who sent the cheer (and nobody else) sees it next to their message, and is told once. Only the
+reaction's name is stored, checked against a fixed list. Cheers from before supporter accounts, or from
+someone who no longer supports you, have no row: a reaction there would reach nobody.
 
 **How two people connect.** The person with the plan has a link (You → Supporters, the same link as their shared
 calendar). A supporter pastes it into their app, or opens it and taps *Create a supporter account* — the link
@@ -228,7 +235,7 @@ tools/       build.mjs (bundler + security headers), serve.mjs, browser-tests.mj
 ## Tests
 
 ```bash
-npm test                      # 115 unit tests: engines, store, fuzzing, performance budgets, build/CSP check
+npm test                      # 117 unit tests: engines, store, fuzzing, performance budgets, build/CSP check
 npm run build && npm run test:browser   # 18 browser suites against the production build + headers
 cd android && ./gradlew testDebugUnitTest   # native alarm scheduling (incl. daylight saving)
 tools/sql-tests.sh --browser  # supporters: the SQL in a scratch Postgres, then the app against it (PGHOST/PGUSER…)
@@ -249,7 +256,7 @@ Browser suites need Playwright and axe-core: `npm install --no-save playwright@1
 | `food` | Grams and household units, build-it meals, your own foods, saved meals, swap chooser, moved meal times |
 | `textfit` | Every screen and sheet with Android's font size at 130% (360 px) and at 320 px: no cut-off, spilling or overlapping text |
 | `plan` | Plan tomorrow step by step: how today went, habits, meals (lunchbox, eating out, times), movement, if-then plans, the alarm, tonight's checklist; where "Log it" and "Plan tomorrow" lead |
-| `support` | The two kinds of account: sign up as a supporter, follow a link, see only what was switched on, join, leave, cheer; a default for everyone and an adjustment for one person; health rings; a habit kept private; a supporter removed, a new phone, the link page as an invitation that needs an account, and the confirmation email. `tests/supporters.sql` proves the same rules in the database, and `tools/sql-tests.sh --browser` runs this walkthrough against that real SQL |
+| `support` | The two kinds of account: sign up as a supporter, follow a link, see only what was switched on, join, leave, cheer; a reaction to a cheer (given, changed, taken back, not saved when the service is down) and the supporter seeing it; a default for everyone and an adjustment for one person; health rings; a habit kept private; a supporter removed, a new phone, the link page as an invitation that needs an account, and the confirmation email. `tests/supporters.sql` proves the same rules in the database, and `tools/sql-tests.sh --browser` runs this walkthrough against that real SQL |
 
 CI (`.github/workflows/android.yml`) runs all of it on every push and pull request.
 Release, deployment and rollback: see [`RELEASE.md`](RELEASE.md).

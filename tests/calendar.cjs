@@ -211,6 +211,7 @@ const base = process.argv[2] || 'http://localhost:8771/';
   await page.click('.topbar .inbox-btn');
   await page.waitForSelector('.inbox-item:has-text("So proud of you!")');
   if (!(await page.locator('.inbox-item.new:has-text("Maria")').count())) errors.push('the new cheer should be marked new in the inbox');
+  if (await page.locator('.react-row, .react').count()) errors.push('a service that doesn’t say a reaction can reach the sender (from before reactions): no reactions are offered');
   if (!(await page.locator('.inbox-item:has-text("Sam"):has-text("Joining you: Walk with friends")').count())) errors.push('joins should be in the inbox');
   await page.goto(base + '#/today');
   await page.waitForTimeout(300);

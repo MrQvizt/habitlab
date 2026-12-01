@@ -144,6 +144,10 @@ const routes = ['today', 'meals', 'move', 'habits', 'diary', 'progress', 'journe
     await page.waitForSelector('.sheet.open form[data-form=supporterDefaultSave]');
     await audit('supporters default sheet');
     await page.keyboard.press('Escape');
+    // The inbox: cheers with the row of reactions under them
+    await page.goto(base + '#/inbox');
+    await page.waitForSelector('.react-row');
+    await audit('inbox with reactions');
     // A habit's sheet, with its "Share with supporters" switch
     await page.goto(base + '#/habits');
     await page.click('button[data-action=manage] >> nth=0');
@@ -160,7 +164,7 @@ const routes = ['today', 'meals', 'move', 'habits', 'diary', 'progress', 'journe
     await becomeSupporter(page);
     await page.goto(base + '#/support');
     await page.reload();
-    await page.waitForSelector('.sup-progress');
+    await page.waitForSelector('.sup-sent .sup-react');
     await audit('supporter: the person they support');
     await page.goto(base + '#/account');
     await page.waitForSelector('form[data-form=accountName]');

@@ -12,13 +12,19 @@ import { esc, icon } from './ui/dom.js';
 import * as store from './store.js';
 import { addDays } from './engine/util.js';
 import { expand } from './engine/recur.js';
-import { progressSummary, cleanAccess, SECTION_IDS } from './engine/support.js';
+import { progressSummary, cleanAccess, cleanReaction, SECTION_IDS } from './engine/support.js';
 import { SUPABASE_URL, PUBLISHABLE_KEY, SHARE_BASE } from './config.js';
 
 export { SUPABASE_URL, PUBLISHABLE_KEY, SHARE_BASE };
 
 let signups = []; // [{event, name, at}] for your calendar
-let cheers = []; // [{id, name, message, at}] newest first
+let cheers = []; // [{id, name, message, at, reaction, reach}] newest first
+// Reactions on their way to the service: cheer id → { r: what you tapped, base: what the service last had, done: when it was saved }.
+// What you tapped is shown at once and must not be flicked back by a list that was fetched before the save.
+const reacting = new Map();
+let reactQueue = Promise.resolve(); // saved one after another, so the last tap wins
+/** A cheer's id, if it is one (what the service sends is not trusted). */
+const cheerId = (c) => (Number.isSafeInteger(c?.id) && c.id > 0 ? c.id : 0);
 let supporters = []; // [{id, name, access, at}] people with a supporter account who follow you, each with what they see
 let defaultAccess = []; // what a new supporter starts with
 let lastFetch = 0;
@@ -60,13 +66,14 @@ export const newCheers = (state) => cheers.filter((c) => c.id > (state.share?.se
 
 /**
  * Your inbox: cheers and people joining your activities, newest first.
- * Each: { kind: 'cheer' | 'join', at, name, text, unread }.
+ * Each: { kind: 'cheer' | 'join' | 'supporter', at, name, text, unread }; a cheer also has its id, your
+ * reaction to it ('' for none) and whether a reaction can reach the person who sent it.
  */
 export function inboxItems(state) {
   const titles = titlesFor(state);
   const seenAt = state.share?.inboxSeen ? Date.parse(state.share.inboxSeen) : null;
   const items = [
-    ...cheers.map((c) => ({ kind: 'cheer', at: c.at, name: c.name, text: c.message, unread: seenAt == null ? c.id > (state.share?.seen || 0) : Date.parse(c.at) > seenAt })),
+    ...cheers.map((c) => ({ kind: 'cheer', id: cheerId(c), at: c.at, name: c.name, text: c.message, reaction: cleanReaction(c.reaction), reach: c.reach === true && cheerId(c) > 0, unread: seenAt == null ? c.id > (state.share?.seen || 0) : Date.parse(c.at) > seenAt })),
     ...signups.map((x) => ({ kind: 'join', at: x.at, name: x.name, text: titles[x.event] || 'one of your activities', unread: seenAt != null && Date.parse(x.at) > seenAt })),
     ...supporters.map((x) => ({ kind: 'supporter', at: x.at, name: x.name, text: x.access.length ? 'Supports you' : 'Wants to support you — choose what they can see', unread: x.id > (state.share?.supSeen || 0), waiting: !x.access.length })),
   ];
@@ -136,8 +143,12 @@ export async function refresh(ctx, force = false) {
   const s = ctx.state.share;
   if (!s?.id || (!force && Date.now() - lastFetch < 20000)) return;
   lastFetch = Date.now();
+  const started = lastFetch;
   try {
-    const [list, ch, set] = await Promise.all([rpc('hl_signups', { p_id: s.id, p_key: s.key }), rpc('hl_cheers', { p_id: s.id, p_key: s.key }).catch(() => cheers), rpc('hl_supporter_settings', { p_id: s.id, p_key: s.key }).then(cleanSettings).catch(() => null)]);
+    const [list, got, set] = await Promise.all([rpc('hl_signups', { p_id: s.id, p_key: s.key }), rpc('hl_cheers', { p_id: s.id, p_key: s.key }).catch(() => cheers), rpc('hl_supporter_settings', { p_id: s.id, p_key: s.key }).then(cleanSettings).catch(() => null)]);
+    // A reaction tapped while this list was on its way (or not saved yet) stands; older ones are settled.
+    for (const [id, x] of reacting) if (x.done && x.done < started) reacting.delete(id);
+    const ch = Array.isArray(got) ? got.map((c) => (reacting.has(c?.id) ? { ...c, reaction: reacting.get(c.id).r || null } : c)) : got;
     const sup = set?.supporters || null;
     const changed = (Array.isArray(list) && JSON.stringify(list) !== JSON.stringify(signups)) || (Array.isArray(ch) && JSON.stringify(ch) !== JSON.stringify(cheers)) || (sup && JSON.stringify(sup) !== JSON.stringify(supporters)) || (set && JSON.stringify(set.default) !== JSON.stringify(defaultAccess));
     if (sup) {
@@ -290,6 +301,39 @@ export function shareCardHtml(state, pubCount) {
     <div class="share-link"><input type="text" readonly value="${esc(link)}" aria-label="Your calendar link"><button class="btn small" data-action="shareCopy">Copy</button>${navigator.share ? '<button class="btn small primary" data-action="shareNative">Share</button>' : ''}</div>
     ${cheers.length || signups.length ? `<a class="inbox-link" href="#/inbox">💌 Cheers and joins are in your <strong>inbox</strong>${unreadCount(state) ? ` <span class="tag green">${unreadCount(state)} new</span>` : ''} →</a>` : ''}
     <button class="btn ghost small" data-action="shareStop" style="margin-top:8px">Stop sharing</button></div>`;
+}
+
+/**
+ * React to a cheer with one of REACTIONS ('' takes it back). It shows at once; if it can't be saved
+ * it goes back to what it was. The supporter who sent the cheer sees it next to their message.
+ */
+export function react(ctx, id, reaction) {
+  const s = ctx.state.share;
+  const c = cheers.find((x) => x.id === id);
+  if (!s?.id || !c) return Promise.resolve();
+  const r = cleanReaction(reaction);
+  const waiting = reacting.get(id);
+  const mine = { r, base: waiting && !waiting.done ? waiting.base : c.reaction || null, done: 0 }; // base: what to go back to
+  const show = (v) => {
+    cheers = cheers.map((x) => (x.id === id ? { ...x, reaction: v || null } : x));
+    if (location.hash.startsWith('#/inbox')) ctx.rerender();
+  };
+  reacting.set(id, mine);
+  show(r);
+  reactQueue = reactQueue.then(async () => {
+    if (reacting.get(id) !== mine) return; // tapped again since: only the last one is sent
+    try {
+      await rpc('hl_react', { p_id: s.id, p_key: s.key, p_cheer: id, p_reaction: r || null });
+      mine.done = Date.now();
+    } catch (e) {
+      if (reacting.get(id) === mine) {
+        reacting.delete(id);
+        show(mine.base);
+        ctx.toast('Couldn’t save your reaction — check your connection and try again.');
+      } else if (!reacting.get(id).done) reacting.get(id).base = mine.base; // a newer tap is waiting: it goes back to the same place
+    }
+  });
+  return reactQueue;
 }
 
 /** Opening the inbox marks everything in it as read. */

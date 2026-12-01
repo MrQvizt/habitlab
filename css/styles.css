@@ -1365,6 +1365,14 @@ body.cal-dragging .cg-scroll, body.cal-dragging .cal-view { touch-action: none; 
 .inbox-when { font-size: var(--text-xs); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
 .inbox-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); display: inline-block; }
 .inbox-text { margin-top: 2px; overflow-wrap: anywhere; }
+/* Reactions under a cheer: one row of six, shared evenly so it fits the narrowest phone. */
+.inbox-item { flex-wrap: wrap; }
+.inbox-item > .grow { flex: 1 1 0; min-width: 0; }
+.react-row { flex: 0 0 100%; display: flex; gap: 6px; margin-top: 2px; }
+.react { flex: 1 1 0; max-width: 56px; min-width: 0; height: 44px; padding: 0; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); font-size: 20px; line-height: 1; cursor: pointer; transition: transform 120ms var(--ease), background 120ms var(--ease), border-color 120ms var(--ease); }
+.react:active { transform: scale(0.92); }
+.react[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.react-row:has([aria-pressed=true]) .react[aria-pressed=false] span { opacity: 0.45; }
 .inbox-note { display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--ink); }
 .inbox-note small { display: block; }
 .inbox-link { display: block; margin-top: 12px; color: var(--ink-2); text-decoration: none; font-size: var(--text-sm); }
@@ -1946,6 +1954,17 @@ body.no-nav .sup-page { padding-top: 8px; }
 .sup-weight { margin: 4px 0 0; }
 .sup-weight strong { font-size: var(--text-lg); font-variant-numeric: tabular-nums; }
 .sup-note { font-size: var(--text-xs); margin: 16px 0 0; }
+/* The cheers you sent, with their reaction on the right. */
+.sup-sent { margin-top: 12px; }
+.sup-sent h2 { font-size: var(--text-lg); margin: 0 0 4px; }
+.sup-sent-list { list-style: none; padding: 0; margin: 0; }
+.sup-sent-list li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.sup-sent-list li:first-child { border-top: 0; }
+.sup-sent-list .grow { min-width: 0; }
+.sup-sent-text { overflow-wrap: anywhere; }
+.sup-sent-list small { display: block; margin-top: 2px; }
+.sup-react { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 14px; background: var(--accent-soft); font-size: 22px; line-height: 1; }
+.sup-sent .sup-note { margin-top: 8px; }
 .sup-wait { display: flex; gap: 14px; align-items: flex-start; }
 .sup-mine { box-shadow: inset 0 0 0 2px var(--accent), var(--shadow); }
 .sup-more { margin: 18px 4px 0; font-size: var(--text-sm); }

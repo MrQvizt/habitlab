@@ -1385,6 +1385,14 @@ body.cal-dragging .cg-scroll, body.cal-dragging .cal-view { touch-action: none; 
 .inbox-when { font-size: var(--text-xs); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
 .inbox-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); display: inline-block; }
 .inbox-text { margin-top: 2px; overflow-wrap: anywhere; }
+/* Reactions under a cheer: one row of six, shared evenly so it fits the narrowest phone. */
+.inbox-item { flex-wrap: wrap; }
+.inbox-item > .grow { flex: 1 1 0; min-width: 0; }
+.react-row { flex: 0 0 100%; display: flex; gap: 6px; margin-top: 2px; }
+.react { flex: 1 1 0; max-width: 56px; min-width: 0; height: 44px; padding: 0; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); font-size: 20px; line-height: 1; cursor: pointer; transition: transform 120ms var(--ease), background 120ms var(--ease), border-color 120ms var(--ease); }
+.react:active { transform: scale(0.92); }
+.react[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.react-row:has([aria-pressed=true]) .react[aria-pressed=false] span { opacity: 0.45; }
 .inbox-note { display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--ink); }
 .inbox-note small { display: block; }
 .inbox-link { display: block; margin-top: 12px; color: var(--ink-2); text-decoration: none; font-size: var(--text-sm); }
@@ -1966,6 +1974,17 @@ body.no-nav .sup-page { padding-top: 8px; }
 .sup-weight { margin: 4px 0 0; }
 .sup-weight strong { font-size: var(--text-lg); font-variant-numeric: tabular-nums; }
 .sup-note { font-size: var(--text-xs); margin: 16px 0 0; }
+/* The cheers you sent, with their reaction on the right. */
+.sup-sent { margin-top: 12px; }
+.sup-sent h2 { font-size: var(--text-lg); margin: 0 0 4px; }
+.sup-sent-list { list-style: none; padding: 0; margin: 0; }
+.sup-sent-list li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.sup-sent-list li:first-child { border-top: 0; }
+.sup-sent-list .grow { min-width: 0; }
+.sup-sent-text { overflow-wrap: anywhere; }
+.sup-sent-list small { display: block; margin-top: 2px; }
+.sup-react { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 14px; background: var(--accent-soft); font-size: 22px; line-height: 1; }
+.sup-sent .sup-note { margin-top: 8px; }
 .sup-wait { display: flex; gap: 14px; align-items: flex-start; }
 .sup-mine { box-shadow: inset 0 0 0 2px var(--accent), var(--shadow); }
 .sup-more { margin: 18px 4px 0; font-size: var(--text-sm); }
@@ -8727,10 +8746,26 @@ const SECTIONS = [
 const SECTION_IDS = SECTIONS.map(([id]) => id);
 const cleanAccess = (a) => SECTION_IDS.filter((id) => Array.isArray(a) && a.includes(id));
 
+/**
+ * What you can answer a cheer with: one small sign, not a reply. The service checks against the same
+ * list (hl.reactions() in supabase/supporters.sql) and stores the id, never the picture.
+ */
+const REACTIONS = [
+  { id: 'up', emoji: '👍', label: 'Thumbs up' },
+  { id: 'heart', emoji: '❤️', label: 'Heart' },
+  { id: 'rocket', emoji: '🚀', label: 'Rocket' },
+  { id: 'star', emoji: '⭐', label: 'Star' },
+  { id: 'strong', emoji: '💪', label: 'Strong' },
+  { id: 'thanks', emoji: '🙏', label: 'Thank you' },
+];
+const reactionById = (id) => REACTIONS.find((r) => r.id === id) || null;
+const cleanReaction = (v) => (reactionById(v) ? v : '');
+
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 const int = (v, lo, hi) => (Number.isFinite(Number(v)) ? Math.min(hi, Math.max(lo, Math.round(Number(v)))) : lo);
 const text = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
+const when = (v) => (typeof v === 'string' && v.length <= 40 && !Number.isNaN(Date.parse(v)) ? v : '');
 
 /** The calendar id in a link someone pasted ("https://…/#/join/<id>"), or in the id on its own. */
 function linkId(pasted) {
@@ -8832,6 +8867,11 @@ function cleanPeople(raw) {
     access: cleanAccess(p.access),
     progress: cleanProgress(p.progress),
     progressAt: typeof p.progress_at === 'string' && !Number.isNaN(Date.parse(p.progress_at)) ? p.progress_at : typeof p.progressAt === 'string' && !Number.isNaN(Date.parse(p.progressAt)) ? p.progressAt : '',
+    // The last cheers you sent them, newest first, each with their reaction (if any).
+    cheers: (Array.isArray(p.cheers) ? p.cheers : []).filter((c) => c && Number.isInteger(c.id) && c.id > 0 && text(c.message, 200) && when(c.at)).slice(0, 10).map((c) => {
+      const reaction = cleanReaction(c.reaction);
+      return { id: c.id, message: text(c.message, 200), at: c.at, reaction, reactedAt: reaction ? when(c.reacted_at) || when(c.reactedAt) : '' };
+    }),
     events: (Array.isArray(p.events) ? p.events : []).filter((e) => e && typeof e.id === 'string' && /^[A-Za-z0-9_-]{1,60}$/.test(e.id) && ISO.test(e.date) && text(e.title, 60)).slice(0, 200).map((e) => ({
       id: e.id,
       title: text(e.title, 60),
@@ -8862,7 +8902,7 @@ function headline(person) {
   return bits.join(' · ');
 }
 
-Object.assign(__m, { SECTIONS, SECTION_IDS, cleanAccess, linkId, progressSummary, cleanProgress, cleanPeople, headline });
+Object.assign(__m, { SECTIONS, SECTION_IDS, cleanAccess, REACTIONS, reactionById, cleanReaction, linkId, progressSummary, cleanProgress, cleanPeople, headline });
 },
 /* js/config.js */ 34: function (__m, __req) {
 // Where the app's small online side lives: the Supabase project behind accounts, shared calendars
@@ -8889,13 +8929,19 @@ const { esc, icon } = __req(26);
 const store = __req(25);
 const { addDays } = __req(0);
 const { expand } = __req(32);
-const { progressSummary, cleanAccess, SECTION_IDS } = __req(33);
+const { progressSummary, cleanAccess, cleanReaction, SECTION_IDS } = __req(33);
 const { SUPABASE_URL, PUBLISHABLE_KEY, SHARE_BASE } = __req(34);
 
 
 
 let signups = []; // [{event, name, at}] for your calendar
-let cheers = []; // [{id, name, message, at}] newest first
+let cheers = []; // [{id, name, message, at, reaction, reach}] newest first
+// Reactions on their way to the service: cheer id → { r: what you tapped, base: what the service last had, done: when it was saved }.
+// What you tapped is shown at once and must not be flicked back by a list that was fetched before the save.
+const reacting = new Map();
+let reactQueue = Promise.resolve(); // saved one after another, so the last tap wins
+/** A cheer's id, if it is one (what the service sends is not trusted). */
+const cheerId = (c) => (Number.isSafeInteger(c?.id) && c.id > 0 ? c.id : 0);
 let supporters = []; // [{id, name, access, at}] people with a supporter account who follow you, each with what they see
 let defaultAccess = []; // what a new supporter starts with
 let lastFetch = 0;
@@ -8937,13 +8983,14 @@ const newCheers = (state) => cheers.filter((c) => c.id > (state.share?.seen || 0
 
 /**
  * Your inbox: cheers and people joining your activities, newest first.
- * Each: { kind: 'cheer' | 'join', at, name, text, unread }.
+ * Each: { kind: 'cheer' | 'join' | 'supporter', at, name, text, unread }; a cheer also has its id, your
+ * reaction to it ('' for none) and whether a reaction can reach the person who sent it.
  */
 function inboxItems(state) {
   const titles = titlesFor(state);
   const seenAt = state.share?.inboxSeen ? Date.parse(state.share.inboxSeen) : null;
   const items = [
-    ...cheers.map((c) => ({ kind: 'cheer', at: c.at, name: c.name, text: c.message, unread: seenAt == null ? c.id > (state.share?.seen || 0) : Date.parse(c.at) > seenAt })),
+    ...cheers.map((c) => ({ kind: 'cheer', id: cheerId(c), at: c.at, name: c.name, text: c.message, reaction: cleanReaction(c.reaction), reach: c.reach === true && cheerId(c) > 0, unread: seenAt == null ? c.id > (state.share?.seen || 0) : Date.parse(c.at) > seenAt })),
     ...signups.map((x) => ({ kind: 'join', at: x.at, name: x.name, text: titles[x.event] || 'one of your activities', unread: seenAt != null && Date.parse(x.at) > seenAt })),
     ...supporters.map((x) => ({ kind: 'supporter', at: x.at, name: x.name, text: x.access.length ? 'Supports you' : 'Wants to support you — choose what they can see', unread: x.id > (state.share?.supSeen || 0), waiting: !x.access.length })),
   ];
@@ -9013,8 +9060,12 @@ async function refresh(ctx, force = false) {
   const s = ctx.state.share;
   if (!s?.id || (!force && Date.now() - lastFetch < 20000)) return;
   lastFetch = Date.now();
+  const started = lastFetch;
   try {
-    const [list, ch, set] = await Promise.all([rpc('hl_signups', { p_id: s.id, p_key: s.key }), rpc('hl_cheers', { p_id: s.id, p_key: s.key }).catch(() => cheers), rpc('hl_supporter_settings', { p_id: s.id, p_key: s.key }).then(cleanSettings).catch(() => null)]);
+    const [list, got, set] = await Promise.all([rpc('hl_signups', { p_id: s.id, p_key: s.key }), rpc('hl_cheers', { p_id: s.id, p_key: s.key }).catch(() => cheers), rpc('hl_supporter_settings', { p_id: s.id, p_key: s.key }).then(cleanSettings).catch(() => null)]);
+    // A reaction tapped while this list was on its way (or not saved yet) stands; older ones are settled.
+    for (const [id, x] of reacting) if (x.done && x.done < started) reacting.delete(id);
+    const ch = Array.isArray(got) ? got.map((c) => (reacting.has(c?.id) ? { ...c, reaction: reacting.get(c.id).r || null } : c)) : got;
     const sup = set?.supporters || null;
     const changed = (Array.isArray(list) && JSON.stringify(list) !== JSON.stringify(signups)) || (Array.isArray(ch) && JSON.stringify(ch) !== JSON.stringify(cheers)) || (sup && JSON.stringify(sup) !== JSON.stringify(supporters)) || (set && JSON.stringify(set.default) !== JSON.stringify(defaultAccess));
     if (sup) {
@@ -9169,6 +9220,39 @@ function shareCardHtml(state, pubCount) {
     <button class="btn ghost small" data-action="shareStop" style="margin-top:8px">Stop sharing</button></div>`;
 }
 
+/**
+ * React to a cheer with one of REACTIONS ('' takes it back). It shows at once; if it can't be saved
+ * it goes back to what it was. The supporter who sent the cheer sees it next to their message.
+ */
+function react(ctx, id, reaction) {
+  const s = ctx.state.share;
+  const c = cheers.find((x) => x.id === id);
+  if (!s?.id || !c) return Promise.resolve();
+  const r = cleanReaction(reaction);
+  const waiting = reacting.get(id);
+  const mine = { r, base: waiting && !waiting.done ? waiting.base : c.reaction || null, done: 0 }; // base: what to go back to
+  const show = (v) => {
+    cheers = cheers.map((x) => (x.id === id ? { ...x, reaction: v || null } : x));
+    if (location.hash.startsWith('#/inbox')) ctx.rerender();
+  };
+  reacting.set(id, mine);
+  show(r);
+  reactQueue = reactQueue.then(async () => {
+    if (reacting.get(id) !== mine) return; // tapped again since: only the last one is sent
+    try {
+      await rpc('hl_react', { p_id: s.id, p_key: s.key, p_cheer: id, p_reaction: r || null });
+      mine.done = Date.now();
+    } catch (e) {
+      if (reacting.get(id) === mine) {
+        reacting.delete(id);
+        show(mine.base);
+        ctx.toast('Couldn’t save your reaction — check your connection and try again.');
+      } else if (!reacting.get(id).done) reacting.get(id).base = mine.base; // a newer tap is waiting: it goes back to the same place
+    }
+  });
+  return reactQueue;
+}
+
 /** Opening the inbox marks everything in it as read. */
 function markInboxRead(ctx) {
   if (!ctx.state.share || !unreadCount(ctx.state)) return;
@@ -9255,7 +9339,7 @@ const shareActions = {
   },
 };
 
-Object.assign(__m, { SUPABASE_URL, PUBLISHABLE_KEY, SHARE_BASE, rpc, shareLink, signupsFor, cheersList, supportersList, defaultAccessList, newSupporters, newCheers, inboxItems, unreadCount, cheerCardHtml, publicEvents, sync, watch, refresh, shareable, summaryFor, publishProgress, queueProgress, setDefaultAccess, setSupporterAccess, removeSupporter, markSupportersSeen, shareCardHtml, markInboxRead, shareActions });
+Object.assign(__m, { SUPABASE_URL, PUBLISHABLE_KEY, SHARE_BASE, rpc, shareLink, signupsFor, cheersList, supportersList, defaultAccessList, newSupporters, newCheers, inboxItems, unreadCount, cheerCardHtml, publicEvents, sync, watch, refresh, shareable, summaryFor, publishProgress, queueProgress, setDefaultAccess, setSupporterAccess, removeSupporter, markSupportersSeen, shareCardHtml, react, markInboxRead, shareActions });
 },
 /* js/sync.js */ 36: function (__m, __req) {
 // Merging two copies of your data — the one on this phone and the one in your account — so logging in
@@ -9633,6 +9717,7 @@ const { cleanPeople, linkId } = __req(33);
 const KEY = 'habitlab.following'; // the last list, for a quick start
 const PENDING = 'habitlab.follow'; // a link you opened before you had an account
 const PENDING_NAME = 'habitlab.followName'; // whose link it is, to say so while the account is being made
+const REACT_SEEN = 'habitlab.reactSeen'; // when the newest reaction you've been told about was given
 const EVERY = 30000;
 
 const readJson = (k) => {
@@ -9719,9 +9804,31 @@ async function leave(id, eventId) {
   patchEvent(id, eventId, (e) => ({ mine: false, going: Number.isFinite(Number(r?.going)) ? Number(r.going) : Math.max(0, e.going - 1) }));
 }
 
-/** A cheer lands in their inbox, under the name they know you by. */
-function cheer(id, message) {
-  return account.rpc('hl_cheer_me', { p_id: id, p_message: String(message || '').trim().slice(0, 200) });
+/** A cheer lands in their inbox, under the name they know you by; it then shows among your cheers to them. */
+async function cheer(id, message) {
+  await account.rpc('hl_cheer_me', { p_id: id, p_message: String(message || '').trim().slice(0, 200) });
+  await load(true).catch(() => {});
+}
+
+/**
+ * Reactions to your cheers that you haven't been told about yet: [{ person, cheer }], newest first.
+ * Asking marks them as told. The first time on a phone nothing is new — what is already there is
+ * simply shown next to your cheers.
+ */
+function takeNewReactions() {
+  if (!fresh) return [];
+  const all = (people || []).flatMap((p) => p.cheers.filter((c) => c.reaction && c.reactedAt).map((c) => ({ person: p, cheer: c, t: Date.parse(c.reactedAt) })));
+  const newest = all.reduce((m, x) => Math.max(m, x.t), 0);
+  let told = null;
+  try {
+    told = localStorage.getItem(REACT_SEEN);
+  } catch (e) {
+    return [];
+  }
+  const since = told == null ? null : Number(told) || 0;
+  if (since == null || newest > since) keepLocal(REACT_SEEN, String(Math.max(newest, since || 0)));
+  if (since == null) return [];
+  return all.filter((x) => x.t > since).sort((a, b) => b.t - a.t).map(({ person, cheer }) => ({ person, cheer }));
 }
 
 /** A link opened before there was an account: remembered here, and with the account when it is created. */
@@ -9760,6 +9867,7 @@ function forget() {
   keepLocal(KEY, null);
   keepLocal(PENDING, null);
   keepLocal(PENDING_NAME, null);
+  keepLocal(REACT_SEEN, null);
 }
 // The login ran out on its own (not a tap on "Log out"): the list goes too. A link waiting for an account stays.
 account.onChange(() => {
@@ -9770,7 +9878,7 @@ account.onChange(() => {
   keepLocal(KEY, null);
 });
 
-Object.assign(__m, { list, isFresh, person, load, follow, unfollow, join, leave, cheer, setPending, pendingName, pending, clearPending, forget });
+Object.assign(__m, { list, isFresh, person, load, follow, unfollow, join, leave, cheer, takeNewReactions, setPending, pendingName, pending, clearPending, forget });
 },
 /* js/views/account.js */ 39: function (__m, __req) {
 // Account: log in so your progress is saved online and comes back on a new phone. Works before
@@ -19581,8 +19689,14 @@ Object.assign(__m, { TOOLS, resetSos });
 /* js/views/inbox.js */ 75: function (__m, __req) {
 // Inbox: cheers from friends, people joining your activities and new supporters, newest first.
 // Opening it marks everything as read; new ones show a dot this visit so you can see what came in.
+// Under a cheer: a row of reactions — a thumbs up, a heart, a rocket … One tap, not a reply; the
+// supporter who sent the cheer sees it next to their message.
 const { esc, icon } = __req(26);
 const share = __req(35);
+const { REACTIONS } = __req(33);
+
+/** The reactions under a cheer (only where one can reach the person who sent it). */
+const reactRow = (x) => `<div class="react-row" role="group" aria-label="React to ${esc(x.name)}’s cheer">${REACTIONS.map((r) => `<button type="button" class="react" data-action="inboxReact" data-id="${Number(x.id) || 0}" data-r="${r.id}" aria-pressed="${x.reaction === r.id}" aria-label="${esc(r.label)}" title="${esc(r.label)}"><span aria-hidden="true">${r.emoji}</span></button>`).join('')}</div>`;
 
 let shownUnread = null; // what was unread while you've had the inbox open (kept until you leave)
 let fresh = false;
@@ -19617,14 +19731,24 @@ __m.default = {
       const isNew = shownUnread.has(`${x.kind}|${x.at}|${x.name}`);
       return `<li class="inbox-item ${isNew ? 'new' : ''}"><span class="inbox-ico" aria-hidden="true">${x.kind === 'cheer' ? '💌' : x.kind === 'supporter' ? '🤝' : '🙌'}</span>
         <div class="grow"><div class="row between nowrap"><strong>${esc(x.name)}</strong><span class="muted inbox-when">${esc(when(x.at))}${isNew ? ' <span class="inbox-dot" aria-label="new"></span>' : ''}</span></div>
-        <div class="inbox-text">${x.kind === 'cheer' ? esc(x.text) : x.kind === 'supporter' ? `${esc(x.text)} <a href="#/supporters">Supporters</a>` : `Joining you: ${esc(x.text)}`}</div></div></li>`;
+        <div class="inbox-text">${x.kind === 'cheer' ? esc(x.text) : x.kind === 'supporter' ? `${esc(x.text)} <a href="#/supporters">Supporters</a>` : `Joining you: ${esc(x.text)}`}</div></div>
+        ${x.kind === 'cheer' && x.reach ? reactRow(x) : ''}</li>`;
     };
+    const canReact = items.some((x) => x.kind === 'cheer' && x.reach);
     return `${head}<ul class="card tight inbox-list" aria-label="Messages">${items.map(row).join('')}</ul>
+      ${canReact ? '<p class="muted" style="font-size:var(--text-xs)">Tap a reaction under a cheer and the person who sent it sees it next to their message. Tap it again to take it back.</p>' : ''}
       <p class="muted" style="font-size:var(--text-xs)">Cheers and joins come from <a href="#/supporters">your supporters</a>: the people who follow your link with a supporter account.</p>`;
   },
   after(root, ctx) {
     if (fresh) share.refresh(ctx, true); // once per visit: pick up anything just sent
     share.markInboxRead(ctx);
+  },
+  actions: {
+    /** One reaction per cheer: tap another to change it, the same one to take it back. */
+    inboxReact(el, ev, ctx) {
+      const id = Number(el.dataset.id);
+      if (id) share.react(ctx, id, el.getAttribute('aria-pressed') === 'true' ? '' : el.dataset.r);
+    },
   },
 };
 
@@ -20004,7 +20128,7 @@ Object.assign(__m, { diaryActions, resetDiary });
 const { esc, icon, fmtDate, fmtDelta, progressBar } = __req(26);
 const account = __req(37);
 const support = __req(38);
-const { headline, linkId } = __req(33);
+const { headline, linkId, reactionById } = __req(33);
 const { addDays, weekdayOf, DAY_SHORT } = __req(0);
 const { organById } = __req(19);
 const { EVENT_KINDS } = __req(50);
@@ -20139,6 +20263,18 @@ function cheerCard(p) {
     </form></div>`;
 }
 
+/** The cheers you sent them, newest first — each with their reaction, once they've given one. */
+function sentCard(p) {
+  if (!p.cheers.length) return '';
+  const name = esc(p.name);
+  return `<div class="card sup-sent"><h2>Your cheers to ${name}</h2>
+    <ul class="sup-sent-list">${p.cheers.slice(0, 5).map((c) => {
+      const r = reactionById(c.reaction);
+      return `<li class="${r ? 'reacted' : ''}"><div class="grow"><div class="sup-sent-text">“${esc(c.message)}”</div><small class="muted">${esc(ago(c.at))}${r ? ` · ${name} reacted` : ''}</small></div>${r ? `<span class="sup-react" role="img" aria-label="${esc(r.label)}">${r.emoji}</span>` : ''}</li>`;
+    }).join('')}</ul>
+    <p class="muted sup-note">${name} can answer a cheer with a reaction — it shows up here.</p></div>`;
+}
+
 function eventCard(p, e) {
   const k = EVENT_KINDS[e.kind] || EVENT_KINDS.other;
   const others = e.going - (e.mine ? 1 : 0);
@@ -20162,6 +20298,7 @@ function personHtml(state, p, { back = false } = {}) {
     <h2 class="join-h">Join ${name}</h2>
     ${p.events.length ? `<ul class="join-list">${p.events.map((e) => eventCard(p, e)).join('')}</ul>` : `<p class="muted">Nothing to join right now. When ${name} opens a walk or an activity to friends, it shows up here.</p>`}
     ${cheerCard(p)}
+    ${sentCard(p)}
     <details class="sup-more"><summary>About supporting ${name}</summary>
       <p class="muted" style="font-size:var(--text-sm)">${name} sees you as <strong>${esc(myName(state, p) || 'a supporter')}</strong>${p.since ? `, supporting since ${esc(new Date(p.since).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }))}` : ''}.</p>
       <button class="btn ghost danger small" data-action="supportStop" data-id="${p.id}">Stop supporting ${name}</button></details>`;
@@ -20222,6 +20359,9 @@ __m.default = {
       const changed = await support.load();
       const had = error;
       error = '';
+      // A reaction to one of your cheers since you last looked: say so once.
+      const news = support.takeNewReactions();
+      if (news.length) ctx.toast(news.length === 1 ? `${reactionById(news[0].cheer.reaction)?.emoji || ''} ${news[0].person.name} reacted to your cheer`.trim() : `${news.length} new reactions to your cheers`);
       if ((changed || had) && location.hash.startsWith('#/support')) ctx.rerender();
     } catch (e) {
       if (error !== e.message) {

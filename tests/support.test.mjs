@@ -2,7 +2,7 @@
 // itself), how untrusted summaries are cleaned on arrival, links, and what the store keeps.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SECTION_IDS, progressSummary, cleanProgress, cleanPeople, cleanAccess, linkId, headline } from '../js/engine/support.js';
+import { SECTION_IDS, REACTIONS, reactionById, cleanReaction, progressSummary, cleanProgress, cleanPeople, cleanAccess, linkId, headline } from '../js/engine/support.js';
 import { emptyState, migrate, game, weighing, visibleHabits, trendWeight, ensureProgress, schedule } from '../js/store.js';
 import { addDays } from '../js/engine/util.js';
 import { HABITS } from '../js/data/habits.js';
@@ -153,6 +153,34 @@ test('the people you support are cleaned the same way', () => {
   assert.deepEqual(cleanPeople('nope'), []);
   assert.equal(headline(p), '3-day streak · 2 activities to join');
   assert.equal(headline({ progress: {}, events: [] }), '');
+});
+
+test('a reaction is one of a short list — a sign, never words', () => {
+  assert.deepEqual(REACTIONS.map((r) => r.id), ['up', 'heart', 'rocket', 'star', 'strong', 'thanks'], 'the same list, in the same order, as hl.reactions() in supabase/supporters.sql');
+  assert.ok(REACTIONS.every((r) => r.emoji && r.label), 'each has a picture and a name for screen readers');
+  assert.equal(new Set(REACTIONS.map((r) => r.emoji)).size, REACTIONS.length);
+  assert.equal(reactionById('heart').emoji, '❤️');
+  assert.equal(reactionById('poo'), null);
+  assert.equal(cleanReaction('rocket'), 'rocket');
+  for (const odd of ['', null, undefined, 'Nice one!', '<b>heart</b>', 'HEART', 7, {}]) assert.equal(cleanReaction(odd), '', `not a reaction: ${JSON.stringify(odd)}`);
+});
+
+test('the cheers you sent come back cleaned, each with its reaction', () => {
+  const id = '0a1b2c3d-1111-4111-8111-abcdefabcdef';
+  const [p] = cleanPeople([{ id, name: 'Alex', cheers: [
+    { id: 9, message: '  So proud of you!  ', at: '2026-12-01T19:07:00+00:00', reaction: 'heart', reacted_at: '2026-12-01T19:30:00+00:00' },
+    { id: 8, message: 'x'.repeat(500), at: '2026-12-01T18:00:00Z', reaction: '<img src=x onerror=alert(1)>', reacted_at: '2026-12-01T18:30:00Z' },
+    { id: 7, message: 'No reaction yet', at: '2026-11-30T18:00:00Z', reaction: null, reacted_at: null },
+    { id: 'six', message: 'bad id', at: '2026-11-30T18:00:00Z' }, { id: 5, message: '   ', at: '2026-11-30T18:00:00Z' }, { id: 4, message: 'no time', at: 'whenever' }, null, 'cheer',
+  ] }]);
+  assert.deepEqual(p.cheers.map((c) => c.id), [9, 8, 7], 'only cheers with an id, words and a time');
+  assert.deepEqual(p.cheers[0], { id: 9, message: 'So proud of you!', at: '2026-12-01T19:07:00+00:00', reaction: 'heart', reactedAt: '2026-12-01T19:30:00+00:00' });
+  assert.equal(p.cheers[1].message.length, 200);
+  assert.deepEqual([p.cheers[1].reaction, p.cheers[1].reactedAt], ['', ''], 'anything that is not on the list is no reaction');
+  assert.deepEqual([p.cheers[2].reaction, p.cheers[2].reactedAt], ['', '']);
+  assert.deepEqual(cleanPeople([p])[0].cheers, p.cheers, 'the copy kept on the phone reads back the same');
+  assert.equal(cleanPeople([{ id, name: 'Alex', cheers: Array.from({ length: 40 }, (_, i) => ({ id: i + 1, message: 'Go!', at: '2026-12-01T18:00:00Z' })) }])[0].cheers.length, 10, 'at most the last ten');
+  assert.deepEqual(cleanPeople([{ id, name: 'Alex' }])[0].cheers, [], 'a service from before reactions sends none');
 });
 
 test('a pasted link gives the calendar id', () => {

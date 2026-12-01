@@ -24,6 +24,7 @@ const SHOTS = process.env.SHOTS || ''; // a folder: also save screenshots of the
   const db = { users: {}, confirmEmail: false };
   const calls = [];
   const problems = []; // calls the service refused (none are expected, except the ones a step asks for)
+  let failOnce = ''; // the next call of this function gets no answer from the service (a step asks for it)
   const session = (u) => ({ access_token: `tok_${u.email}`, refresh_token: `ref_${u.email}`, expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: { email: u.email, user_metadata: u.meta } });
   const userOf = (req) => db.users[(req.headers().authorization || '').replace(/^Bearer tok_/, '')] || null;
   const mock = async (ctx) => {
@@ -59,6 +60,10 @@ const SHOTS = process.env.SHOTS || ''; // a folder: also save screenshots of the
       const u = userOf(req);
       calls.push({ fn, body, user: u?.email || null });
       const out = (status, b) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(b) });
+      if (failOnce === fn) {
+        failOnce = '';
+        return out(503, { message: 'upstream unavailable' });
+      }
       const r = svc.rpc(fn, body, u?.email || null);
       if (r?.__status) problems.push(`${fn}: ${r.message}`);
       return r?.__status ? out(r.__status, { message: r.message }) : out(200, r);
@@ -169,6 +174,9 @@ const SHOTS = process.env.SHOTS || ''; // a folder: also save screenshots of the
   await sam.click('form[data-form=supportCheer] button:has-text("Send cheer")');
   await sam.waitForSelector('.join-cheer >> text=Sent!');
   expect(svc.peek(calId).cheers[0]?.name === 'Sam' && svc.peek(calId).cheers[0].message === 'So proud of you!', 'the cheer arrives under Sam’s name');
+  // What Sam sent is listed under the cheer box; Alex hasn't reacted yet
+  await sam.waitForSelector('.sup-sent >> text=So proud of you!');
+  expect(/Your cheers to Alex/.test(await sam.textContent('.sup-sent')) && !(await sam.locator('.sup-react').count()), 'Sam’s cheer is listed, with no reaction yet: ' + (await sam.textContent('.sup-sent')));
 
   // ---------- Alex: sees Sam, and sets the default — what a new supporter starts with ----------
   await alex.goto(base + '#/today');
@@ -214,6 +222,59 @@ const SHOTS = process.env.SHOTS || ''; // a folder: also save screenshots of the
   await alex.waitForSelector('.inbox-list');
   const inbox = await alex.textContent('.inbox-list');
   expect(/So proud of you!/.test(inbox) && /Joining you: Walk with friends/.test(inbox) && /Supports you/.test(inbox), 'inbox: cheer, join and the supporter: ' + inbox);
+  // Alex reacts to the cheer: one tap under it — a sign, not a reply
+  const cheerRow = '.inbox-item:has-text("So proud of you!")';
+  const stored = async (want) => {
+    for (let i = 0; i < 60 && (svc.peek(calId).cheers[0].reaction ?? null) !== want; i++) await alex.waitForTimeout(50);
+    return (svc.peek(calId).cheers[0].reaction ?? null) === want;
+  };
+  const pressed = () => alex.$$eval(`${cheerRow} .react[aria-pressed=true]`, (els) => els.map((e) => e.dataset.r).join());
+  expect((await alex.$$eval(`${cheerRow} .react`, (els) => els.map((e) => e.textContent.trim()).join(' '))) === '👍 ❤️ 🚀 ⭐ 💪 🙏', 'six reactions under the cheer: ' + (await alex.textContent(`${cheerRow} .react-row`)));
+  expect((await alex.locator('.inbox-item .react-row').count()) === 1 && !(await pressed()), 'only under the cheer (not the join or the new supporter), none chosen yet');
+  expect((await alex.$$eval(`${cheerRow} .react`, (els) => els.every((e) => e.getAttribute('aria-label') && e.getBoundingClientRect().height >= 44 && e.getBoundingClientRect().width >= 40))), 'each reaction has a name for screen readers and is big enough to tap');
+  expect(/person who sent it sees it next to their message/.test(await text(alex)), 'the inbox says who sees a reaction');
+  await alex.click(`${cheerRow} .react[data-r=heart]`);
+  await alex.waitForSelector(`${cheerRow} .react[data-r=heart][aria-pressed=true]`);
+  expect(await stored('heart'), 'the heart is saved: ' + JSON.stringify(svc.peek(calId).cheers));
+  expect(calls.filter((c) => c.fn === 'hl_react').at(-1).body.p_reaction === 'heart' && calls.filter((c) => c.fn === 'hl_react').at(-1).user === null, 'sent with the calendar key (no login needed), as a word from the list');
+  await shot(alex, 'person-inbox-reaction');
+  await noSideScroll(alex, 'inbox with reactions');
+  // Another one replaces it; the same one again takes it back
+  await alex.click(`${cheerRow} .react[data-r=rocket]`);
+  await alex.waitForSelector(`${cheerRow} .react[data-r=rocket][aria-pressed=true]`);
+  expect((await pressed()) === 'rocket' && (await stored('rocket')), 'one reaction per cheer: the rocket replaces the heart');
+  await alex.click(`${cheerRow} .react[data-r=rocket]`);
+  await alex.waitForFunction(() => !document.querySelector('.inbox-item .react[aria-pressed=true]'));
+  expect(await stored(null), 'tapping it again takes the reaction back: ' + JSON.stringify(svc.peek(calId).cheers));
+  // Quick taps: the last one wins, also in what is stored
+  for (const r of ['up', 'star', 'strong']) await alex.click(`${cheerRow} .react[data-r=${r}]`);
+  expect((await pressed()) === 'strong' && (await stored('strong')), 'after three quick taps the last one stands: ' + (await pressed()) + ' / ' + JSON.stringify(svc.peek(calId).cheers));
+  // The service doesn't answer: the reaction goes back to what it was, and says so
+  failOnce = 'hl_react';
+  await alex.click(`${cheerRow} .react[data-r=thanks]`);
+  await alex.waitForSelector('.toast.show:has-text("Couldn’t save your reaction")');
+  expect((await pressed()) === 'strong' && (await stored('strong')), 'a reaction that couldn’t be saved isn’t shown as given: ' + (await pressed()));
+  await alex.click(`${cheerRow} .react[data-r=heart]`);
+  expect(await stored('heart'), 'and the next try works');
+  // It survives leaving and coming back (it is read from the service, not kept on the page)
+  await alex.reload();
+  await alex.waitForSelector(`${cheerRow} .react[data-r=heart][aria-pressed=true]`);
+  // Whatever the service sends is shown as text, and only a real id with a real reaction makes buttons
+  const HOSTILE = '"><img src=x onerror="window.__x=1"><svg onload="window.__x=1">';
+  const hostile = (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([
+    { id: '7" onclick="window.__x=1" x="', name: HOSTILE, message: HOSTILE, at: new Date().toISOString(), reaction: HOSTILE, reach: true },
+    { id: 8, name: 'Maria', message: 'not reachable', at: new Date().toISOString(), reaction: 'heart', reach: 'yes' },
+    { id: 9, name: 'Noor', message: 'odd reaction', at: new Date().toISOString(), reaction: 'javascript:alert(1)', reach: true },
+  ]) });
+  await alex.context().route(`${SUPA}/rest/v1/rpc/hl_cheers`, hostile);
+  await alex.reload();
+  await alex.waitForSelector('.inbox-item:has-text("odd reaction")');
+  expect((await alex.locator('.react-row').count()) === 1 && (await alex.locator('.inbox-item:has-text("odd reaction") .react').count()) === 6 && !(await alex.locator('.react[aria-pressed=true]').count()), 'buttons only for a cheer with a real id that reaches its sender; an unknown reaction is none: ' + (await alex.locator('.react-row').count()));
+  expect(!(await alex.locator('.inbox-list img, .inbox-list svg, .inbox-list [onclick], .inbox-list [onerror]').count()) && !(await alex.evaluate(() => window.__x)), 'hostile text in a cheer stays text');
+  expect((await alex.textContent('.inbox-list')).includes('<img src=x'), 'and is shown as written');
+  await alex.context().unroute(`${SUPA}/rest/v1/rpc/hl_cheers`, hostile);
+  await alex.reload();
+  await alex.waitForSelector(`${cheerRow} .react[data-r=heart][aria-pressed=true]`);
 
   // ---------- Sam: now sees the streak and the habits, nothing else ----------
   await sam.click('.sup-top .brand'); // back to the top of "People you support"
@@ -224,6 +285,14 @@ const SHOTS = process.env.SHOTS || ''; // a folder: also save screenshots of the
   expect(!/Movement|Weight/.test(seen), 'and not movement or weight: ' + seen);
   expect((await sam.locator('.sup-week span').count()) % 7 === 0 && (await sam.locator('.sup-week').count()) >= 1, 'each habit shows its last seven days');
   expect(await sam.locator('.join-ev.sup-mine').count(), 'the walk is still marked as joined after a reload');
+  // Alex's reaction is next to Sam's cheer, and Sam is told once
+  expect(/❤️/.test(await sam.textContent('.sup-sent .sup-react')) && /Alex reacted/.test(await sam.textContent('.sup-sent')), 'Sam sees Alex’s heart next to the cheer: ' + (await sam.textContent('.sup-sent')));
+  expect((await sam.getAttribute('.sup-sent .sup-react', 'aria-label')) === 'Heart', 'with a name for screen readers');
+  await sam.waitForSelector('.toast.show:has-text("Alex reacted to your cheer")');
+  await sam.reload();
+  await sam.waitForSelector('.sup-sent .sup-react');
+  await sam.waitForTimeout(600);
+  expect(!/reacted to your cheer/.test((await sam.locator('.toast.show').count()) ? await toast(sam) : ''), 'told once, not on every visit');
   await shot(sam, 'supporter-person-progress');
   await noSideScroll(sam, 'person page');
   // Hostile text from the service is shown as text
