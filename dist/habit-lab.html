@@ -9377,7 +9377,9 @@ function friendly(body, status) {
   if (/user_already_exists|email_exists/.test(code) || /already registered/i.test(msg)) return 'There’s already an account with this email — log in instead.';
   if (/weak_password/.test(code) || /password should/i.test(msg)) return 'Pick a longer password (at least 8 characters).';
   if (/email_address_invalid|validation_failed/.test(code) || /invalid.*email|email.*invalid/i.test(msg)) return 'That email address doesn’t look right.';
-  if (/rate_limit|over_email_send_rate_limit/.test(code) || status === 429) return 'Too many tries — wait a little and try again.';
+  // The service sends only a few emails an hour for the whole app: nothing the person did, and nothing to do with a link.
+  if (/over_email_send_rate_limit/.test(code) || /email rate limit/i.test(msg)) return 'We can only send a few emails an hour, and this hour’s are used up. Nothing is wrong on your side — please try again in about an hour.';
+  if (/rate_limit/.test(code) || status === 429) return 'Too many tries — wait a little and try again.';
   if (/signup_disabled/.test(code)) return 'New accounts are switched off right now.';
   if (/email_address_not_authorized/.test(code) || /not authorized/i.test(msg)) return 'We can’t send email to that address yet. Ask the app owner to turn on email for everyone.';
   return msg || 'Something went wrong — check your connection and try again.';
@@ -20673,7 +20675,8 @@ const ctx = {
     toastEl.classList.add('show');
     toastAt = Date.now();
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toastEl.classList.remove('show'), opts.action ? 5000 : 3000);
+    // A long message (an explanation, not a confirmation) stays long enough to be read.
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), opts.action ? 5000 : String(msg).length > 90 ? 9000 : 3000);
   },
   /** Apply a change and offer Undo (restores the previous state exactly, without celebrations). */
   undoable(msg, fn) {

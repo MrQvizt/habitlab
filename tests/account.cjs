@@ -18,6 +18,7 @@ const base = process.argv[2] || 'http://localhost:8771/';
       const body = route.request().postDataJSON() || {};
       const json = (status, b) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(b) });
       if (url.includes('/signup')) {
+        if (body.email === 'busy@example.com') return json(429, { code: 429, error_code: 'over_email_send_rate_limit', msg: 'email rate limit exceeded' }); // the hour's emails are used up
         if (users[body.email]) return json(422, { error_code: 'user_already_exists', msg: 'User already registered' });
         users[body.email] = body.password;
         return json(200, session(body.email));
@@ -65,6 +66,15 @@ const base = process.argv[2] || 'http://localhost:8771/';
   await pa.goto(base + '#/settings');
   await pa.click('a[href="#/account"]');
   await pa.click('[data-action=accountMode][data-m=signup]');
+  // The service has sent all the emails it may this hour: say that, not "too many tries" (people took that to be about them)
+  await pa.fill('form[data-form=accountSubmit] input[name=email]', 'busy@example.com');
+  await pa.fill('form[data-form=accountSubmit] input[name=password]', 'longenough1');
+  await pa.click('form[data-form=accountSubmit] button.primary');
+  await pa.waitForSelector('.toast.show');
+  if (!/only send a few emails an hour.*Nothing is wrong on your side.*about an hour/.test(await toastText(pa)) || /Too many tries/.test(await toastText(pa))) errors.push('A: when the hour’s emails are used up, say so plainly: ' + (await toastText(pa)));
+  if (await pa.evaluate(() => location.hash) !== '#/account') errors.push('A: still on the sign-up form after the email limit');
+  await pa.waitForTimeout(4000);
+  if (!(await pa.locator('.toast.show').count())) errors.push('A: a long explanation should stay up long enough to read');
   await pa.fill('form[data-form=accountSubmit] input[name=email]', 'test@example.com');
   await pa.fill('form[data-form=accountSubmit] input[name=password]', 'longenough1');
   await pa.click('form[data-form=accountSubmit] button.primary');

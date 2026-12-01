@@ -131,6 +131,14 @@ battery management).
   default — so the default should hold only what they'd show anyone they send the link to, with more (or
   less) chosen for one person afterwards. The default's parts are published ahead of anyone joining, so that
   a newcomer sees them at once.
+- **Sign-up emails are rationed.** With Supabase's built-in email sender and **Confirm email** on, the whole
+  app gets only a couple of emails an hour (confirmations and password resets together); the next sign-up is
+  refused with `over_email_send_rate_limit` (the app says the hour's emails are used up and to try again in
+  an hour). Seen on 1 Dec 2026: two friends signed up from a shared link, the next six tries were refused.
+  Lifting it is a dashboard setting, not code: either switch **Confirm email** off (Authentication → Sign In /
+  Providers → Email; sign-up then needs no email and the app logs people straight in — but addresses are no
+  longer checked), or connect your own email sender (Authentication → SMTP) and raise the limit under
+  Authentication → Rate Limits.
 - **Link previews:** a shared link (`/j/<id>`) is answered by a Vercel function (`api/invite.js`) that looks up
   the first name behind the link and returns it in the page's preview tags. Whoever receives the link — and
   the chat service that draws the preview — sees that first name, as the invitation page itself shows it.
