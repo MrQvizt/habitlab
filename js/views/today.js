@@ -10,7 +10,7 @@ import { CARDIO } from '../data/exercises.js';
 import { daysBetween, addDays, weekdayOf } from '../engine/util.js';
 import { toHHMM, toMin } from '../engine/schedule.js';
 import { itemDone, logPlannedActivity } from './move.js';
-import { toggleHabit, mealRowList, openMealLog } from './sheets.js';
+import { toggleHabit, mealRowList, openMealLog, sheetActions } from './sheets.js';
 import { planDay, partOf, PARTS } from '../engine/dayplan.js';
 import { dayRings, ringsSvg, RING_META } from './dayrings.js';
 import { eventsOn, EVENT_KINDS, occId } from './calendar.js';
@@ -334,7 +334,8 @@ export default {
   },
   after(root, ctx, params = []) {
     // "Log it" on a meal alarm or reminder lands here (#/today/log/lunch): open that meal's log, once.
-    if (params[0] !== 'log') logOpened = '';
+    // A habit's reminder lands on #/today/habit/<id>: open that habit, once.
+    if (params[0] !== 'log' && params[0] !== 'habit') logOpened = '';
     else if (logOpened !== location.hash) {
       logOpened = location.hash;
       try {
@@ -342,7 +343,9 @@ export default {
       } catch (e) {
         /* sandboxed: the address stays (logOpened keeps the sheet from opening again on every redraw) */
       }
-      if (/^(breakfast|lunch|dinner|snack\d?)$/.test(params[1] || '')) openMealLog(ctx, params[1]);
+      if (params[0] === 'habit') {
+        if (store.visibleHabits(ctx.state).some((a) => a.id === params[1])) sheetActions.openHabit({ dataset: { id: params[1] } }, null, ctx);
+      } else if (/^(breakfast|lunch|dinner|snack\d?)$/.test(params[1] || '')) openMealLog(ctx, params[1]);
     }
     share.refresh(ctx); // cheers and sign-ups from your shared calendar (no-op if you haven't shared)
   },

@@ -232,3 +232,15 @@ test('how often you weigh in: saved safely, and the daily-weigh habit pauses whe
   s = mk({ weighFreq: 'monthly', medical: ['eating_disorder'] });
   assert.ok(!weighDue(s, sunday));
 });
+
+test('a habit’s time of day is saved: a time, or any time; anything else is dropped', () => {
+  const s = baseState();
+  s.habits.active = [
+    { id: 'walk_after_meal', cue: 'After I finish lunch', started: '2026-11-16', time: '06:40' },
+    { id: 'water_meals', cue: 'With meals', started: '2026-11-16', time: 'any' },
+    { id: 'kitchen_closed', cue: 'After I finish washing up', started: '2026-11-16', time: '25:99' },
+  ];
+  const out = migrate(structuredClone(s)).habits.active;
+  assert.deepEqual(out.map((a) => a.time), ['06:40', 'any', undefined]);
+  assert.equal('time' in out[2], false);
+});

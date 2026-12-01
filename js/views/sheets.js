@@ -275,7 +275,7 @@ function habitSheetHtml(state, id) {
     <div class="section-title" style="margin-top:0">How did it go today?</div>
     ${habitLevelsHtml(state, id)}
     <p class="muted" style="font-size:var(--text-sm);margin-top:14px">${esc(h.why)} <a href="#/learn/${esc(h.ev)}">Why this works</a></p>
-    <a class="btn ghost small" href="#/habits">Edit plan & history</a>`;
+    <a class="btn ghost small" href="#/habits">Edit plan, time & history</a>`;
 }
 
 /** Actions to spread into a view's `actions`. */

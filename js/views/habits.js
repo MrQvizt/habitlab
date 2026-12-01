@@ -1,5 +1,5 @@
 // Habits: compact active list (tap to manage in a sheet), 4-week history, and the habit library.
-import { esc, icon } from '../ui/dom.js';
+import { esc, icon, chips } from '../ui/dom.js';
 import { habitGrid } from '../ui/charts.js';
 import * as store from '../store.js';
 import { HABITS, HABIT_CATEGORIES, AUTOMATICITY_ITEMS } from '../data/habits.js';
@@ -9,6 +9,10 @@ import { openSheet, closeSheet, updateSheet } from '../ui/sheet.js';
 import { toggleHabit, habitLevelsHtml } from './sheets.js';
 import { habitLevels, levelIndex } from '../engine/habits.js';
 import { weighText } from '../engine/weigh.js';
+import { habitTime, cueTime } from '../engine/dayplan.js';
+import { toHHMM } from '../engine/schedule.js';
+import { DEFAULT_REMINDERS } from '../engine/reminders.js';
+import { mealsFor } from './shared.js';
 
 let filter = 'all';
 const CONNECTOR = /^(after|when|before|as soon|once|while|every|at|on|during|whenever)\b/i;
@@ -20,6 +24,31 @@ function ownFrom(data) {
   const t = (v, n) => String(v || '').trim().slice(0, n);
   const cue = t(data.cue, 160);
   return { title: t(data.title, 80), cue: cue && !CONNECTOR.test(cue) ? `After I ${cue.replace(/^i\s+/i, '')}` : cue, tiny: t(data.tiny, 80) || 'Do a two-minute version', cat: HABIT_CATEGORIES[data.cat] ? data.cat : 'mind' };
+}
+
+/** A habit's time on today's clock: { time, label, own } or null for any time (see engine/dayplan.js). */
+function whenOf(state, a) {
+  const meals = Object.fromEntries(mealsFor(state, store.today()).map((m) => [m.slot, m.time]));
+  return { at: habitTime(a, state.profile, meals), fromCue: cueTime(a.cue, state.profile, meals) };
+}
+const clock = (min) => toHHMM(((min % 1440) + 1440) % 1440);
+
+/** Time of day for a habit: a set time (shown then on Today and in your schedule, with a reminder), or any time. */
+function whenForm(state, a) {
+  const { at, fromCue } = whenOf(state, a);
+  const mode = at ? 'time' : 'any';
+  const r = { ...DEFAULT_REMINDERS, ...(state.reminders || {}) };
+  const reminded = r.enabled && r.habitsOn;
+  return `<form data-form="habitWhen" data-id="${esc(a.id)}" class="habit-when" style="margin-top:16px">
+      <span class="field-label" id="habit-when-label">Time of day</span>
+      <div data-change="habitWhenPick" role="radiogroup" aria-labelledby="habit-when-label">${chips('when', [['time', 'At a set time'], ['any', 'Any time']], mode, { multi: false })}</div>
+      <div data-for="time" ${mode === 'time' ? '' : 'hidden'} style="margin-top:10px">
+        <input type="time" name="time" value="${at ? clock(at.time) : fromCue ? clock(fromCue.time) : ''}" aria-label="Time of day" style="width:auto;min-width:132px">
+        <p class="muted" style="margin:8px 0 0;font-size:var(--text-sm)">${at && !at.own ? 'This time is read from your plan above. Set your own to pin it. ' : ''}Today and your schedule show the habit at this time${reminded ? ', and you get a reminder then unless it’s already ticked.' : '. To be reminded then, turn reminders on under <a href="#/settings/reminders">Reminders</a>.'}</p>
+      </div>
+      <p class="muted" data-for="any" ${mode === 'any' ? '' : 'hidden'} style="margin:8px 0 0;font-size:var(--text-sm)">No set time: it sits under “Any time today”, and there is no reminder for it.</p>
+      <button class="btn tonal small" style="margin-top:10px">Save time</button>
+    </form>`;
 }
 
 function manageSheet(state, id, mode = '') {
@@ -52,6 +81,7 @@ function manageSheet(state, id, mode = '') {
       <p class="muted" style="margin:-6px 0 10px;font-size:var(--text-sm)">…I will ${esc(h.title.toLowerCase())}. The more specific the moment, the better it works.</p>
       <button class="btn tonal small">Save plan</button>
     </form>
+    ${whenForm(state, a)}
     ${h.own ? ownEditForm(h) : ''}
     <div class="card flat" style="margin:16px 0 0"><strong>Hard day?</strong> ${esc(h.tiny)}.<p class="muted" style="margin:6px 0 0;font-size:var(--text-sm)">${esc(h.why)} <a href="#/learn/${esc(h.ev)}">Why this works</a></p></div>
     <div class="actions-grid">
@@ -162,7 +192,7 @@ export default {
       const partial = idx >= 0 && !fullDone;
       return `<li><div class="lrow ${fullDone ? 'done' : ''}">
         <button class="check ${fullDone ? 'on' : partial ? 'partial' : ''}" data-action="toggle" data-id="${a.id}" aria-pressed="${fullDone}" aria-label="${esc(h.title)} done today">${icon('check')}</button>
-        <button class="body row-btn" data-action="manage" data-id="${a.id}"><div class="title"><span>${esc(h.title)}</span></div><div class="sub">${partial ? `<span style="color:var(--accent);font-weight:650">Small win · ${esc(habitLevels(a.id)[idx].label)}</span>` : esc(cueText(a.cue))}</div>
+        <button class="body row-btn" data-action="manage" data-id="${a.id}"><div class="title"><span>${esc(h.title)}</span></div><div class="sub">${partial ? `<span style="color:var(--accent);font-weight:650">Small win · ${esc(habitLevels(a.id)[idx].label)}</span>` : `${whenOf(state, a).at?.own ? `${esc(a.time)} · ` : ''}${esc(cueText(a.cue))}`}</div>
           ${days > 66 ? `<span class="sub" style="display:block;color:var(--accent);font-weight:650;margin-top:4px">Habit formed ✓ · ${st}-day streak</span>` : `<span class="meter" style="display:block;height:5px;margin:8px 0 2px"><span style="width:${Math.min(100, (days / 66) * 100).toFixed(1)}%"></span></span><span class="sub" style="display:block;font-size:var(--text-xs)">Day ${days} of ~66 · ${st}-day streak</span>`}</button></div></li>`;
     }).join('');
     const libRows = library.map((h) => `<li><div class="lrow"><span class="body"><span class="title" style="display:block">${esc(h.title)}${h.own ? ' <span class="tag" style="vertical-align:2px">yours</span>' : suggested.includes(h.id) ? ' <span class="tag" style="background:var(--accent-soft);color:var(--accent);vertical-align:2px">suggested</span>' : ''}</span><span class="sub" style="display:block">${h.own ? esc(h.cue || 'Pick a moment when you add it') : `${esc(h.cue)} · <a href="#/learn/${esc(h.ev)}">evidence</a>`}</span></span>
@@ -234,6 +264,22 @@ export default {
       });
       updateSheet(manageSheet(ctx.state, id));
       ctx.toast('Plan saved');
+    },
+    /** At a set time / Any time: show the time field or the note about any time. */
+    habitWhenPick(el, ev) {
+      for (const part of el.closest('form').querySelectorAll('[data-for]')) part.hidden = part.dataset.for !== ev.target.value;
+    },
+    /** A habit's time of day: 'HH:MM', or any time of the day. Today, your schedule and its reminder follow. */
+    habitWhen(form, ev, ctx, data) {
+      const id = form.dataset.id;
+      const time = data.when === 'any' ? 'any' : data.time;
+      if (time !== 'any' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time || '')) return ctx.toast('Pick a time first.');
+      ctx.update((st) => {
+        st.habits.active = st.habits.active.map((a) => (a.id === id ? { ...a, time } : a));
+        return st;
+      }, { quiet: true });
+      updateSheet(manageSheet(ctx.state, id));
+      ctx.toast(time === 'any' ? 'Any time of the day' : `Every day at ${time}`);
     },
     rate(el, ev, ctx) {
       updateSheet(manageSheet(ctx.state, el.dataset.id, 'rate'));

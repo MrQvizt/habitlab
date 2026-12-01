@@ -1556,7 +1556,7 @@ test('your meals: no breakfast, 0–3 snacks, fasting window and your own times'
 
 test('meal alarms: a meal you have already logged doesn’t ring, and nothing else changes', async () => {
   const { alarmSpecs, mealChimesOn, loggedMealRoutes, morningOn } = await import('../js/engine/alarms.js');
-  const { buildReminders, loggedMealReminderIds, reminderId } = await import('../js/engine/reminders.js');
+  const { buildReminders, doneReminderIds, reminderId } = await import('../js/engine/reminders.js');
   const { planWeek } = await import('../js/engine/meals.js');
   const today = '2026-12-01'; // a Tuesday
   const now = new Date(`${today}T10:00`);
@@ -1610,8 +1610,8 @@ test('meal alarms: a meal you have already logged doesn’t ring, and nothing el
   const titles = buildReminders(withPlan, now, { days: 1 }).map((r) => r.title);
   assert.ok(!titles.some((x) => x.startsWith('Lunch')), titles.join());
   assert.ok(titles.some((x) => x.startsWith('Dinner')), titles.join());
-  assert.deepEqual(loggedMealReminderIds(withPlan, now), [reminderId(today, 'lunch')]);
-  assert.deepEqual(loggedMealReminderIds(base, now), []);
+  assert.deepEqual(doneReminderIds(withPlan, now), [reminderId(today, 'lunch')]);
+  assert.deepEqual(doneReminderIds(base, now), []);
 });
 
 test('weigh-in days: daily, weekly on your check-in day, or monthly on the first one of the month', async () => {
@@ -1820,4 +1820,93 @@ test('review, weighing weekly or monthly: the rate, the plateau check and the le
   // Daily weighers are judged exactly as before: three weeks
   ({ state, today } = simulate({ weeks: 6, ratePerWeek: 0, noise: 0.2 }));
   assert.match(weeklyReview(state, { adherence: 5 }, today).recs.find((r) => r.id === 'plateau_info').title, /for 3 weeks$/);
+});
+
+test('habit times: a time of day you set, or any time — the timeline and the reminder follow', async () => {
+  const { planDay, habitTime, cueTime, validHabitTime } = await import('../js/engine/dayplan.js');
+  const { buildReminders, doneReminderIds, habitReminderId, habitRoute, reminderId } = await import('../js/engine/reminders.js');
+  const { planWeek } = await import('../js/engine/meals.js');
+  const profile = { ...woman, startDate: '2026-11-30', schedule: { wake: '07:00', bed: '23:00' } };
+  const meals = { breakfast: 7 * 60 + 30, lunch: 12 * 60 + 45, dinner: 20 * 60 };
+
+  // What may be saved
+  assert.ok(validHabitTime('06:40') && validHabitTime('23:59') && validHabitTime('any'));
+  assert.ok(!validHabitTime('24:00') && !validHabitTime('7:5') && !validHabitTime('') && !validHabitTime(null) && !validHabitTime('whenever'));
+
+  // No choice made: the time comes from the cue, with that day's meal times ("After I finish lunch" → after lunch)
+  const walk = { id: 'walk_after_meal', cue: 'After I finish lunch' };
+  assert.deepEqual(habitTime(walk, profile, meals), cueTime(walk.cue, profile, meals));
+  assert.equal(habitTime(walk, profile, meals).time, 12 * 60 + 45 + 30);
+  assert.equal(habitTime(walk, profile, { ...meals, lunch: 14 * 60 }).time, 14 * 60 + 30, 'lunch moved that day: the habit moves with it');
+  assert.equal(habitTime({ id: 'water_meals', cue: 'When I feel like a soda or juice' }, profile, meals), null, 'a cue with no time in it: any time');
+  // A time you set wins over the cue, to the minute
+  assert.deepEqual(habitTime({ ...walk, time: '06:40' }, profile, meals), { time: 6 * 60 + 40, label: '06:40', own: true });
+  // "Any time" is a choice too: the cue no longer places it
+  assert.equal(habitTime({ ...walk, time: 'any' }, profile, meals), null);
+
+  // The timeline (Today and the Day view of your schedule use this)
+  const mealList = Object.entries(meals).map(([slot, time]) => ({ slot, time }));
+  const at = (habits) => {
+    const plan = planDay(profile, { meals: mealList, habits });
+    return { timed: plan.timed.filter((x) => x.kind === 'habit').map((x) => [x.id, x.time, x.label]), any: plan.anytime.map((x) => x.id) };
+  };
+  assert.deepEqual(at([walk]), { timed: [['walk_after_meal', 12 * 60 + 45 + 30, 'After lunch']], any: [] });
+  assert.deepEqual(at([{ ...walk, time: '06:40' }]), { timed: [['walk_after_meal', 6 * 60 + 40, '06:40']], any: [] });
+  assert.deepEqual(at([{ ...walk, time: 'any' }]), { timed: [], any: ['walk_after_meal'] });
+  // It sits in order with the rest of the day: 06:40 comes before breakfast
+  const order = planDay(profile, { meals: mealList, habits: [{ ...walk, time: '06:40' }] }).timed.map((x) => x.kind);
+  assert.deepEqual(order, ['habit', 'meal', 'meal', 'meal']);
+
+  // Reminders
+  const wk = '2026-11-30';
+  const today = '2026-12-01';
+  const now = new Date(`${today}T05:00`);
+  const t = dailyTargets(woman);
+  const mk = (active, extra = {}) => ({ profile, plans: { [wk]: { days: planWeek(t, { diet: 'omnivore' }, wk) } }, mealLog: {}, weights: [], habits: { active, log: {} }, workouts: { log: {} }, checkins: [], reminders: { enabled: true }, ...extra });
+  const habits = (s, ctx = {}) => buildReminders(s, now, { days: 2, ...ctx }).filter((n) => n.title.startsWith('Habit: '));
+  const hhmm = (n) => `${String(n.at.getDate()).padStart(2, '0')} ${String(n.at.getHours()).padStart(2, '0')}:${String(n.at.getMinutes()).padStart(2, '0')}`;
+
+  // A time you set: a reminder at that minute today and tomorrow, that says what and leads to the habit
+  let s = mk([{ ...walk, time: '06:40' }]);
+  let rs = habits(s);
+  assert.deepEqual(rs.map(hhmm), ['01 06:40', '02 06:40']);
+  assert.equal(rs[0].title, 'Habit: 10-minute walk after a meal');
+  assert.match(rs[0].body, /^After I finish lunch\. Hard day\? Walk for 2 minutes after one meal — it still counts\.$/);
+  assert.equal(rs[0].route, '#/today/habit/walk_after_meal');
+  assert.equal(habitRoute('walk_after_meal'), rs[0].route);
+  assert.equal(rs[0].id, habitReminderId(today, 0));
+  // The time from the cue, when you haven't set one
+  assert.deepEqual(habits(mk([walk])).map(hhmm), ['01 13:15', '02 13:15']);
+  // Any time: no reminder
+  assert.deepEqual(habits(mk([{ ...walk, time: 'any' }])), []);
+  assert.deepEqual(habits(mk([{ id: 'water_meals', cue: 'When I feel like a soda or juice' }])), []);
+  // Already ticked today (a small win counts): today's is skipped, tomorrow's stays — and one that arrived can be cleared
+  s = mk([{ id: 'water_meals', cue: 'x', time: '09:00' }, { ...walk, time: '06:40' }]);
+  s.habits.log = { [today]: { walk_after_meal: 1 } };
+  assert.deepEqual(habits(s).map((n) => [n.title, hhmm(n)]), [['Habit: Drink water instead of sugary drinks', '01 09:00'], ['Habit: 10-minute walk after a meal', '02 06:40'], ['Habit: Drink water instead of sugary drinks', '02 09:00']]);
+  assert.deepEqual(doneReminderIds(s, now), [habitReminderId(today, 1)]);
+  // Already past today: only tomorrow's
+  assert.deepEqual(buildReminders(mk([{ ...walk, time: '04:00' }]), now, { days: 2 }).filter((n) => n.title.startsWith('Habit: ')).map(hhmm), ['02 04:00']);
+  // The Habits switch in Reminders, and reminders as a whole
+  assert.deepEqual(habits(mk([{ ...walk, time: '06:40' }], { reminders: { enabled: true, habitsOn: false } })), []);
+  assert.deepEqual(habits(mk([{ ...walk, time: '06:40' }], { reminders: { enabled: false } })), []);
+  // Habit tracking off, and habits paused by what you track: no reminder
+  assert.deepEqual(habits(mk([{ ...walk, time: '06:40' }]), { habits: false }), []);
+  const paused = [{ id: 'weigh_daily', cue: 'After the bathroom', time: '07:05' }, { id: 'log_meals', cue: 'After dinner', time: '20:30' }];
+  assert.equal(habits(mk(paused)).length, 4);
+  assert.deepEqual(habits(mk(paused), { habitsOnly: true }).map((n) => n.title), [], 'no calories, no weighing');
+  assert.deepEqual(habits(mk(paused), { habitsOnly: true, weighing: true }).map((n) => n.title), ['Habit: Weigh yourself each morning', 'Habit: Weigh yourself each morning']);
+  s = mk(paused);
+  s.profile = { ...profile, weighFreq: 'weekly' };
+  assert.ok(habits(s).every((n) => n.title === 'Habit: Tick off meals in the app'), 'weighing weekly: the daily-weigh habit is paused');
+  // Quiet until you're up: a habit set before the wake-up alarm waits for it
+  s = mk([{ ...walk, time: '06:40' }], { alarms: { wake: { list: [{ id: 'w1', time: '08:00', days: [0, 1, 2, 3, 4, 5, 6], on: true }] } } });
+  assert.deepEqual(habits(s).map(hhmm), ['01 08:10', '02 08:10']);
+  // Three habits, a week ahead: every reminder has its own id, apart from the meal and morning ones
+  s = mk([{ ...walk, time: '06:40' }, { id: 'water_meals', cue: 'x', time: '09:00' }, { id: 'kitchen_closed', cue: 'After I finish washing up' }]);
+  const all = buildReminders(s, now, { days: 7 });
+  assert.equal(all.filter((n) => n.title.startsWith('Habit: ')).length, 21);
+  assert.equal(new Set(all.map((n) => n.id)).size, all.length, 'ids unique');
+  assert.ok(all.every((n) => n.id >= 100000), 'in the range the app clears and reschedules');
+  assert.notEqual(habitReminderId(today, 0), reminderId(today, 'morning'));
 });

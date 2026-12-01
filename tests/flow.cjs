@@ -359,6 +359,70 @@ const shots = process.argv[3] || null;
   await page.waitForTimeout(300);
   const own = await page.evaluate(() => JSON.parse(localStorage.getItem('habitlab.v1')).habits.own.map((h) => h.title));
   if (own.join('|') !== 'Stretch my calves and hips') errors.push('own habits saved: ' + own.join('|'));
+  // A habit's time of day (Habits → the habit → Time of day): a set time, or any time. Today and the schedule follow.
+  {
+    await page.goto(base + '#/habits');
+    await page.waitForSelector('main button[data-action=manage]');
+    const id = await page.getAttribute('main button[data-action=manage] >> nth=0', 'data-id');
+    const saved = async () => page.evaluate((hid) => JSON.parse(localStorage.getItem('habitlab.v1')).habits.active.find((a) => a.id === hid)?.time, id);
+    const openWhen = async () => {
+      await page.goto(base + '#/habits');
+      await page.click(`main button[data-action=manage][data-id="${id}"]`);
+      await page.waitForSelector('.sheet form[data-form=habitWhen]');
+      await page.evaluate(() => document.querySelector('.sheet form[data-form=habitWhen]').scrollIntoView({ block: 'center' }));
+    };
+    const overOnToday = async () => {
+      await page.goto(base + '#/today');
+      await page.waitForSelector('.tg-day');
+      return page.evaluate((hid) => document.querySelector(`.tg-day button.row-btn[data-id="${hid}"] .over`)?.textContent || '', id);
+    };
+    await openWhen();
+    const labels = await page.evaluate(() => [...document.querySelectorAll('.sheet form[data-form=habitWhen] input[name=when]')].map((i) => i.closest('label').textContent.trim()));
+    if (labels.join() !== 'At a set time,Any time') errors.push('a habit’s time: the choices should be a set time or any time: ' + labels.join());
+    // A set time
+    await page.click('.sheet form[data-form=habitWhen] label.chip:has(input[value=time])');
+    await page.fill('.sheet form[data-form=habitWhen] input[name=time]', '06:40');
+    await page.click('.sheet form[data-form=habitWhen] button');
+    await page.waitForTimeout(300);
+    if ((await saved()) !== '06:40') errors.push('habit time not saved: ' + (await saved()));
+    await page.keyboard.press('Escape');
+    if (!(await page.textContent(`main button[data-action=manage][data-id="${id}"] .sub`)).startsWith('06:40 · ')) errors.push('the Habits list should show the time you set');
+    if (!(await overOnToday()).startsWith('06:40 ·')) errors.push('Today should show the habit at the time you set: ' + (await overOnToday()));
+    const dayView = async () => {
+      await page.goto(base + '#/calendar');
+      await page.waitForSelector('.cal-views');
+      await page.click('.cal-views button[data-v=day]');
+      await page.waitForSelector('.cal-views button[data-v=day].on');
+    };
+    await dayView();
+    await page.waitForSelector('.cg-ev.k-habitx');
+    const inDay = await page.evaluate((hid) => document.querySelector(`.cg-ev.k-habitx[data-id="${hid}"] small`)?.textContent || '', id);
+    if (inDay !== '06:40') errors.push('the Day view should show the habit at 06:40: ' + inDay);
+    // A reminder for it leads to Today with that habit open
+    await page.goto(base + `#/today/habit/${id}`);
+    await page.waitForSelector('.sheet.open .level-list').catch(() => errors.push('a habit reminder should open that habit on Today'));
+    await page.keyboard.press('Escape');
+    // Any time
+    await openWhen();
+    if (!(await page.isChecked('.sheet form[data-form=habitWhen] input[value=time]')) || (await page.inputValue('.sheet form[data-form=habitWhen] input[name=time]')) !== '06:40') errors.push('the sheet should show the time you set');
+    await page.click('.sheet form[data-form=habitWhen] label.chip:has(input[value=any])');
+    if (await page.isVisible('.sheet form[data-form=habitWhen] input[name=time]')) errors.push('any time: no time field');
+    await page.click('.sheet form[data-form=habitWhen] button');
+    await page.waitForTimeout(300);
+    if ((await saved()) !== 'any') errors.push('any time not saved: ' + (await saved()));
+    await page.keyboard.press('Escape');
+    if (!(await overOnToday()).startsWith('Any time')) errors.push('any time: Today should list the habit under “Any time today”: ' + (await overOnToday()));
+    await dayView();
+    await page.waitForSelector('.cal-chip.k-habitx');
+    if (await page.locator(`.cg-ev.k-habitx[data-id="${id}"]`).count()) errors.push('any time: the Day view should not pin the habit to a time');
+    // Back to how it was (placed by its cue), so the checks below see what they expect
+    await page.evaluate((hid) => {
+      const st = JSON.parse(localStorage.getItem('habitlab.v1'));
+      for (const a of st.habits.active) if (a.id === hid) delete a.time;
+      localStorage.setItem('habitlab.v1', JSON.stringify(st));
+    }, id);
+    await page.reload();
+  }
   // How often you weigh in (About you → Weight check): Daily, Weekly or Monthly. Today asks for a weigh-in only on your days.
   {
     const wd = (new Date().getDay() + 6) % 7; // Monday = 0, as the app stores days
