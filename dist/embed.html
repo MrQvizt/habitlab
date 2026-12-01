@@ -2654,26 +2654,59 @@ Object.assign(__m, { validHabitTime, habitTime, cueTime, PARTS, partOf, planDay 
 /* js/engine/diary.js */ 6: function (__m, __req) {
 // The evening reflection and your diary. Pure — the views draw it, the store saves it.
 //
-// Three questions close the day. Each takes a sentence, each is optional, and each is there for a reason
-// (the sources are on the Learn card "Three questions in the evening"):
-// - "What went well today?" — the "three good things" exercise: people who wrote down what went well each
-//   evening were happier and less low for months afterwards.
-// - "What did you do today that you're proud of?" — noticing what you managed builds the belief that you
-//   can do it again (self-efficacy), which goes with sticking to a change.
-// - "What are you looking forward to tomorrow?" — picturing a good near future lifts optimism and mood;
-//   hope is having something ahead and a way to get there.
-// These come from psychology trials, with modest effects. They are not a treatment for low mood.
+// Three questions close the day: one for happiness, one for keeping going, one for hope. Each takes a
+// sentence and each is optional. The wording turns from day to day, so that it stays a question and
+// doesn't become a form: next to the three the app started with are five adapted from exercises taught
+// in Yale's course "The Science of Well-Being" (Laurie Santos) — gratitude, savouring, kindness and
+// connection, using your strengths, and WOOP (wish, outcome, obstacle, plan). Adapted, not copied: the
+// course's own exercises run for a week each, and the app has no connection with the course.
+// What each rests on, and how modest the effects are, is on the Learn card "Three questions in the
+// evening" and in RESEARCH.md §4.9. This is psychology, not a treatment for low mood.
 //
 // A habit you didn't tick is asked about too: did it happen, and if not, what got in the way — so that
 // tomorrow's plan can answer it. Never as a reproach: one missed day doesn't undo a habit.
+const { daysBetween } = __req(0);
 
+// key: where the answer is saved. variants: the ways of asking; the first is the one used before the
+// wording began to turn (and for answers saved without a note of which was asked).
 const REFLECT_QUESTIONS = [
-  { key: 'good', aim: 'Happiness', q: 'What went well today?', hint: 'One thing, however small — and what made it happen.', placeholder: 'e.g. A walk in the sun after lunch — I’d put my shoes by the door' },
-  { key: 'proud', aim: 'Keeping going', q: 'What did you do today that you’re proud of?', hint: 'Showing up counts. So does starting again.', placeholder: 'e.g. I logged dinner even though it wasn’t the plan' },
-  { key: 'hope', aim: 'Hope', q: 'What are you looking forward to tomorrow?', hint: 'Something to walk towards, big or small.', placeholder: 'e.g. Coffee with Sam, and trying the new soup' },
+  { key: 'good', aim: 'Happiness', variants: [
+    { id: 'well', q: 'What went well today?', hint: 'One thing, however small — and what made it happen.', placeholder: 'e.g. A walk in the sun after lunch — I’d put my shoes by the door' },
+    { id: 'grateful', q: 'What are you grateful for today?', hint: 'A person, a moment, or something you usually take for granted.', placeholder: 'e.g. My sister calling, and a warm kitchen' },
+    { id: 'savor', q: 'Which moment today would you like to remember?', hint: 'Go back to it for a few seconds. What did you see, hear or taste?', placeholder: 'e.g. The first coffee on the balcony, before anyone was up' },
+    { id: 'kind', q: 'Who made your day better, or whose day did you make better?', hint: 'A chat, a favour, a thank-you. Small counts.', placeholder: 'e.g. A chat with the neighbour; I carried a pram down the stairs' },
+  ] },
+  { key: 'proud', aim: 'Keeping going', variants: [
+    { id: 'proud', q: 'What did you do today that you’re proud of?', hint: 'Showing up counts. So does starting again.', placeholder: 'e.g. I logged dinner even though it wasn’t the plan' },
+    { id: 'strength', q: 'Which of your strengths did you use today?', hint: 'Patience, humour, curiosity, persistence … and where it helped.', placeholder: 'e.g. Persistence: I went for the walk although it rained' },
+  ] },
+  { key: 'hope', aim: 'Hope', variants: [
+    { id: 'forward', q: 'What are you looking forward to tomorrow?', hint: 'Something to walk towards, big or small.', placeholder: 'e.g. Coffee with Sam, and trying the new soup' },
+    { id: 'woop', q: 'What would make tomorrow a good day, and what could get in the way?', hint: 'Name the wish and the obstacle. The plan for it comes in the “What if” step.', placeholder: 'e.g. An evening without snacking; the hard part is the sofa after nine' },
+  ] },
 ];
 const REFLECT_KEYS = REFLECT_QUESTIONS.map((x) => x.key);
 const ANSWER_MAX = 240;
+
+/** One way of asking: {key, aim, id, q, hint, placeholder}. An unknown or missing id is the first wording. */
+function questionAsked(key, id) {
+  const x = REFLECT_QUESTIONS.find((y) => y.key === key);
+  if (!x) return null;
+  return { key, aim: x.aim, ...(x.variants.find((v) => v.id === id) || x.variants[0]) };
+}
+
+/**
+ * The three questions of one evening. The wording follows the date, so the same day always asks the
+ * same thing: happiness turns every day through its four, keeping going alternates, hope changes
+ * every second day — a different trio four evenings running.
+ * `asked` ({key: id}): what that day was already asked and answered, which is then kept.
+ */
+function questionsFor(date, asked = {}) {
+  const n = daysBetween('2026-01-05', date);
+  const at = (i, len) => ((Math.floor(i) % len) + len) % len;
+  const turn = { good: n, proud: n, hope: n / 2 };
+  return REFLECT_QUESTIONS.map((x) => questionAsked(x.key, asked?.[x.key] && x.variants.some((v) => v.id === asked[x.key]) ? asked[x.key] : x.variants[at(turn[x.key], x.variants.length)].id));
+}
 
 // Why a habit didn't happen today. 'skip': you said "not today" and left it at that.
 const MISS_REASONS = {
@@ -2713,7 +2746,10 @@ const text = (v, max) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-/** One day's reflection, cleaned: {rate?, note?, good?, proud?, hope?, missed?} — or null when it holds nothing. */
+/**
+ * One day's reflection, cleaned: {rate?, note?, good?, proud?, hope?, asked?, missed?} — or null when it
+ * holds nothing. `asked` notes which wording each answer was given to ({good: 'savor'}).
+ */
 function cleanReflect(v, habitIds = null) {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
   const out = {};
@@ -2721,6 +2757,8 @@ function cleanReflect(v, habitIds = null) {
   if (Number.isFinite(rate) && rate >= 1) out.rate = Math.min(5, rate);
   if (text(v.note, 80)) out.note = text(v.note, 80);
   for (const k of REFLECT_KEYS) if (text(v[k], ANSWER_MAX)) out[k] = text(v[k], ANSWER_MAX);
+  const asked = Object.fromEntries(REFLECT_QUESTIONS.filter((x) => out[x.key] && x.variants.some((q) => q.id === v.asked?.[x.key])).map((x) => [x.key, v.asked[x.key]]));
+  if (Object.keys(asked).length) out.asked = asked;
   const missed = Object.fromEntries(Object.entries(v.missed && typeof v.missed === 'object' && !Array.isArray(v.missed) ? v.missed : {})
     .filter(([id, why]) => /^[a-z0-9_]{1,40}$/.test(id) && (!habitIds || habitIds.includes(id)) && MISS_KEYS.includes(why)).slice(0, 10));
   if (Object.keys(missed).length) out.missed = missed;
@@ -2758,7 +2796,7 @@ function diaryDays(state) {
   };
   for (const [date, r] of Object.entries(state.reflect || {})) {
     if (!ISO.test(date) || !r) continue;
-    const answers = REFLECT_QUESTIONS.filter((x) => r[x.key]).map((x) => ({ key: x.key, q: x.q, text: r[x.key] }));
+    const answers = REFLECT_QUESTIONS.filter((x) => r[x.key]).map((x) => ({ key: x.key, q: questionAsked(x.key, r.asked?.[x.key]).q, text: r[x.key] }));
     const done = state.habits?.log?.[date] || {};
     const missed = Object.entries(r.missed || {}).filter(([id]) => !done[id]).map(([id, reason]) => ({ id, reason }));
     if (!r.rate && !r.note && !answers.length && !missed.length) continue;
@@ -2777,7 +2815,7 @@ function dayText(d, dateLabel) {
   return parts.join('\n\n');
 }
 
-Object.assign(__m, { REFLECT_QUESTIONS, REFLECT_KEYS, ANSWER_MAX, MISS_REASONS, MISS_KEYS, missTip, cleanReflect, DIARY_MAX_CHARS, DIARY_MAX_ENTRIES, cleanDiary, diaryDays, dayText });
+Object.assign(__m, { REFLECT_QUESTIONS, REFLECT_KEYS, ANSWER_MAX, questionAsked, questionsFor, MISS_REASONS, MISS_KEYS, missTip, cleanReflect, DIARY_MAX_CHARS, DIARY_MAX_ENTRIES, cleanDiary, diaryDays, dayText });
 },
 /* js/data/foods.js */ 7: function (__m, __req) {
 // Ingredient nutrition per 100 g (approximate USDA FoodData Central values, rounded).
@@ -14892,7 +14930,7 @@ const { weekdayOf, daysBetween, parseDate, planDayFor } = __req(0);
 const { itemKey } = __req(12);
 const { byId } = __req(10);
 const { habitById, streak, suggestNext, ownHabits, MAX_ACTIVE, habitLevels } = __req(15);
-const { REFLECT_QUESTIONS, REFLECT_KEYS, ANSWER_MAX, MISS_REASONS, MISS_KEYS, missTip, cleanReflect } = __req(6);
+const { REFLECT_KEYS, ANSWER_MAX, MISS_REASONS, MISS_KEYS, missTip, cleanReflect, questionsFor } = __req(6);
 const { itemName, planEmoji, planKind } = __req(42);
 const { eventsOn, EVENT_KINDS } = __req(49);
 const { mealsFor, slotLabel } = __req(27);
@@ -14931,9 +14969,14 @@ function draftFor(state, date) {
   if (draft?.date === date) return draft;
   const saved = state.ritual?.[date];
   const r = state.reflect?.[store.today()];
-  draft = { date, rate: r?.rate || 0, note: r?.note || '', answers: Object.fromEntries(REFLECT_KEYS.map((k) => [k, r?.[k] || ''])), missed: { ...(r?.missed || {}) }, situations: saved?.situations?.slice() || [], plans: Object.fromEntries((saved?.plans || []).map((p) => [p.sit, p.text])) };
+  draft = { date, rate: r?.rate || 0, note: r?.note || '', answers: Object.fromEntries(REFLECT_KEYS.map((k) => [k, r?.[k] || ''])), asked: { ...(r?.asked || {}) }, missed: { ...(r?.missed || {}) }, situations: saved?.situations?.slice() || [], plans: Object.fromEntries((saved?.plans || []).map((p) => [p.sit, p.text])) };
   return draft;
 }
+
+/** Tonight's three questions: the wording of the day, or the one an answer was already given to. */
+const tonight = () => questionsFor(store.today(), draft?.asked);
+/** The draft as a day's reflection, noting which wording each answer belongs to. */
+const reflectOf = (d) => ({ rate: d.rate, note: d.note, ...d.answers, asked: Object.fromEntries(questionsFor(store.today(), d.asked).map((x) => [x.key, x.id])), missed: d.missed });
 
 /**
  * Tonight's reflection as it stands in the draft, saved for today straight away — so it is in your
@@ -14941,7 +14984,7 @@ function draftFor(state, date) {
  */
 function saveReflect(ctx, opts = { render: false }) {
   const today = store.today();
-  const entry = cleanReflect({ rate: draft.rate, note: draft.note, ...draft.answers, missed: draft.missed });
+  const entry = cleanReflect(reflectOf(draft));
   ctx.update((st) => {
     const all = { ...(st.reflect || {}) };
     if (entry) all[today] = entry;
@@ -15102,7 +15145,7 @@ function todayStep(state, d, n, total) {
     ${habitCard}
     <div class="card rit-card rit-three"><h2>Three questions to end the day</h2>
       <p class="muted">A sentence each is plenty, and every one is optional. Your answers are kept in your <a href="#/diary">diary</a>.</p>
-      ${REFLECT_QUESTIONS.map((x) => `<label class="field rit-q"><span><em class="rit-aim">${esc(x.aim)}</em>${esc(x.q)} <span class="hint">${esc(x.hint)}</span></span><textarea rows="2" maxlength="${ANSWER_MAX}" data-rit-answer="${x.key}" data-change="ritAnswer" placeholder="${esc(x.placeholder)}" enterkeyhint="done">${esc(d.answers[x.key] || '')}</textarea></label>`).join('')}
+      ${tonight().map((x) => `<label class="field rit-q"><span><em class="rit-aim">${esc(x.aim)}</em><span class="rit-ask">${esc(x.q)}</span> <span class="hint">${esc(x.hint)}</span></span><textarea rows="2" maxlength="${ANSWER_MAX}" data-rit-answer="${x.key}" data-change="ritAnswer" placeholder="${esc(x.placeholder)}" enterkeyhint="done">${esc(d.answers[x.key] || '')}</textarea></label>`).join('')}
       <p class="muted" style="margin:0;font-size:var(--text-sm)">Why these three? <a href="#/learn/reflect">The evidence</a></p>
     </div>`;
 }
@@ -15405,6 +15448,7 @@ __m.default = {
       const k = el.dataset.ritAnswer;
       if (!REFLECT_KEYS.includes(k)) return;
       draft.answers[k] = el.value.trim().slice(0, ANSWER_MAX);
+      draft.asked[k] = tonight().find((x) => x.key === k).id; // the wording this answer belongs to
       saveReflect(ctx); // no redraw: you may be on your way to the next field or the Next button
     },
     /** A habit that wasn't ticked: it did happen. */
@@ -15578,7 +15622,7 @@ __m.default = {
         const kept = st.ritual?.[date]?.kept;
         st.ritual = { ...(st.ritual || {}), [date]: { situations: d.situations.slice(), plans, ...(kept && JSON.stringify(st.ritual[date].plans) === JSON.stringify(plans) ? { kept } : {}) } };
         // (What you answered about today is saved as you go — see saveReflect — and kept as it is here.)
-        const r = cleanReflect({ rate: d.rate, note: d.note, ...d.answers, missed: d.missed });
+        const r = cleanReflect(reflectOf(d));
         if (r) st.reflect = { ...(st.reflect || {}), [store.today()]: r };
         // Ticks for reminders that no longer apply (you changed your mind about a meal) are dropped.
         const p = dayPlan(st, date);
@@ -15693,6 +15737,14 @@ const S = {
   bestself: ['Carrillo et al., PLoS One 2019 — imagining your best possible self (meta-analysis)', 'https://pubmed.ncbi.nlm.nih.gov/31545815/'],
   weis: ['Weis & Speridakos 2011 — hope-building strategies (meta-analysis)', 'https://doi.org/10.1186/2211-1522-1-5'],
   frattaroli: ['Frattaroli, Psychol Bull 2006 — writing about your experiences (meta-analysis)', 'https://pubmed.ncbi.nlm.nih.gov/17073523/'],
+  yalecourse: ['Yale / Coursera — The Science of Well-Being (Laurie Santos)', 'https://www.coursera.org/learn/the-science-of-well-being'],
+  yaden: ['Yaden et al., PLoS One 2021 — wellbeing after taking the Yale course online', 'https://pubmed.ncbi.nlm.nih.gov/33852597/'],
+  chen: ['Chen et al. 2026 — savouring exercises (meta-analysis of 20 trials)', 'https://pubmed.ncbi.nlm.nih.gov/41797412/'],
+  curry: ['Curry et al., J Exp Soc Psychol 2018 — acts of kindness and the wellbeing of the giver (meta-analysis)', 'https://doi.org/10.1016/j.jesp.2018.02.014'],
+  epley: ['Epley & Schroeder, J Exp Psychol Gen 2014 — talking to strangers on the commute', 'https://pubmed.ncbi.nlm.nih.gov/25019381/'],
+  schutte: ['Schutte & Malouff, J Happiness Stud 2019 — using your signature strengths (meta-analysis)', 'https://doi.org/10.1007/s10902-018-9990-2'],
+  oettingen: ['Oettingen & Wadden 1991 — expectation, fantasy and weight loss', 'https://doi.org/10.1007/BF01173206'],
+  wang: ['Wang et al., Front Psychol 2021 — wish, obstacle and plan (meta-analysis)', 'https://pubmed.ncbi.nlm.nih.gov/34054628/'],
   compassion: ['Brenton-Peters et al. — self-compassion and eating', 'https://eprints.whiterose.ac.uk/160045/3/Self-compassion%20and%20eating%20-%20CPR%20%28final%29.pdf'],
   mazeas: ['Mazeas et al., JMIR 2022 — gamification and physical activity (meta-analysis)', 'https://jmir.org/2022/1/e26779'],
   stepup: ['Patel et al., JAMA Intern Med 2019 — STEP UP gamification trial', 'https://pubmed.ncbi.nlm.nih.gov/31498375/'],
@@ -15835,16 +15887,17 @@ const LEARN = [
     ['gollwitzer'],
     'Plan tomorrow (from the wind-down alarm, an evening reminder or the card on Today) walks through tomorrow one step at a time: how today went, your habits, your meals (the times, and whether it’s a lunchbox, a prepped meal or eating out), when and where you’ll move, an if-then plan for anything out of the ordinary, and your alarm. Each choice becomes a reminder to get ready tonight — the packed bag by the door is the plan made visible. The calendar lets friends join.'),
   C('reflect', 'Habits & mindset', 'Three questions in the evening',
-    'What went well, what you’re proud of, what you’re looking forward to. Small exercises with modest, real effects.',
-    ['What went well today? In an online trial, adults who wrote down three things that went well each evening for a week, and why, were happier and less low one, three and six months later. They were volunteers who wanted to feel happier, and it worked best for those who kept it up.',
-      'Listing what you’re grateful for lifted positive mood in three randomised studies, though not on every measure. Across 27 trials, gratitude exercises had only a small effect on low mood and anxiety. So this is a lift for ordinary days, not a treatment.',
-      'What are you proud of? In a review of 35 studies of weight-management programmes, believing you can do it (self-efficacy) was among the best predictors of lasting weight control and activity, on limited evidence. The question is there to make small successes visible; that step is our reasoning, not something the review tested.',
-      'What are you looking forward to? Imagining a good future raised optimism and positive mood across 29 studies, mostly in students and with little long-term follow-up. Programmes built to raise hope had small effects on hopefulness and life satisfaction across 27 studies.',
+    'One question each for happiness, keeping going and hope, in a wording that changes from day to day. Small exercises with modest, real effects.',
+    ['What went well, and what are you grateful for? In an online trial, adults who wrote down three things that went well each evening for a week, and why, were happier and less low one, three and six months later. They were volunteers who wanted to feel happier, and it worked best for those who kept it up. Across 27 trials, gratitude exercises had only a small effect on low mood and anxiety, so this is a lift for ordinary days, not a treatment.',
+      'A moment to remember: going back to a good moment and staying with it is called savouring. Across 20 randomised trials, savouring exercises raised positive feelings, a medium effect with a wide margin of error.',
+      'Who made your day better? Across 27 experiments, doing something kind lifted the wellbeing of the person doing it a little; most of those studies were small. Commuters asked to talk to a stranger had a more pleasant journey than those asked to keep to themselves, though they had expected the opposite.',
+      'What are you proud of, and which strength did you use? In a review of 35 studies of weight-management programmes, believing you can do it (self-efficacy) was among the best predictors of lasting weight control and activity, on limited evidence. The questions are there to make small successes visible; that step is our reasoning, not something the review tested. Using a personal strength on purpose raised happiness and life satisfaction a little across 14 studies.',
+      'What are you looking forward to, and what could get in the way? Imagining a good future raised optimism and positive mood across 29 studies, mostly in students. But in a study of 25 women in a weight-loss programme, expecting to succeed went with losing more weight, while daydreaming about success went with losing less. Naming the obstacle and a plan for it (WOOP: wish, outcome, obstacle, plan) improved reaching goals across 21 studies, a small effect that may be overstated.',
+      'Where the wordings come from: five of them are adapted from exercises taught in Yale’s course “The Science of Well-Being” by Laurie Santos — gratitude, savouring, kindness and connection, using your strengths, and wish–obstacle–plan. People who took that course online ended with higher wellbeing than people who took an introductory psychology course. It was not a randomised trial, many people dropped out, and the instructor was one of the authors. A one-sentence question is far lighter than the course’s week-long exercises, and the app has no connection with the course.',
       'Is it neuroscience? Mostly not: these are psychology trials. One brain-imaging study of 43 people starting counselling found a stronger response to gratitude in a frontal brain area three months after they wrote gratitude letters. It had no scan beforehand, so treat it as a hint.',
-      'A diary: across 146 randomised studies, writing about your experiences and feelings had a positive but very small average effect.',
-      'A habit you didn’t tick is asked about without blame. What got in the way is useful to know, and one missed day doesn’t undo a habit.'],
-    ['seligman', 'emmons', 'cregg', 'teixeira', 'bestself', 'weis', 'kini', 'frattaroli'],
-    'Plan tomorrow opens with three optional questions and asks about any habit you haven’t ticked. Your answers are kept in your Diary (You → Diary), where you can also write whenever you like. If low mood lasts more than two weeks, please talk to your doctor.'),
+      'A diary, and the habit you didn’t tick: across 146 randomised studies, writing about your experiences and feelings had a positive but very small average effect. An unticked habit is asked about without blame; what got in the way is useful to know, and one missed day doesn’t undo a habit.'],
+    ['seligman', 'emmons', 'cregg', 'chen', 'curry', 'epley', 'teixeira', 'schutte', 'bestself', 'oettingen', 'wang', 'yalecourse', 'yaden', 'kini', 'frattaroli'],
+    'Plan tomorrow opens with three optional questions and asks about any habit you haven’t ticked. Your answers are kept in your Diary (You → Diary) next to the question that was asked, and you can write there whenever you like. If low mood lasts more than two weeks, please talk to your doctor.'),
   C('self_compassion', 'Habits & mindset', 'Slips are data, not failure',
     'Being kind to yourself after a lapse makes it easier to get back on track.',
     ['Self-compassion interventions improved eating behaviour in 15 of 18 studies (though study quality varies).',

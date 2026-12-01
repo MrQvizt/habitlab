@@ -10,7 +10,7 @@ It builds a **meal plan**, a **workout plan** and a small set of **habits**, and
 - **Two ways in.** The welcome screen ends in a choice: **Get started** builds a plan of your own;
   **Support someone** makes a supporter's account for cheering on a friend or family member
   ([Supporters](#supporters-two-kinds-of-account)).
-- **Built from the research.** [`RESEARCH.md`](RESEARCH.md) is the evidence brief (94 cited sources). It ends with
+- **Built from the research.** [`RESEARCH.md`](RESEARCH.md) is the evidence brief (102 cited sources). It ends with
   26 design rules, and the code implements them. The in-app **Learn** section explains each one in plain language.
 
 ## Run it
@@ -109,8 +109,11 @@ A couple of minutes in the evening, one step at a time (`js/views/plan.js`, `js/
    - Five faces.
    - A habit you haven't ticked is asked about: did it happen, a smaller version, or not today. "Not today" can
      say what got in the way (forgot, no time, too tired …) and gets one practical sentence for tomorrow.
-   - Three questions to end the day: what went well, what you're proud of, what you're looking forward to.
-     Each is optional and saved as you go.
+   - Three questions to end the day, one each for happiness, keeping going and hope. Each is optional and
+     saved as you go. The wording turns from day to day: the three the app began with (what went well, what
+     you're proud of, what you're looking forward to) and five adapted from exercises taught in Yale's
+     "The Science of Well-Being" (gratitude, savouring, kindness and connection, a strength you used, and
+     tomorrow's wish and obstacle).
 2. **Habits:** are these the ones for tomorrow? Add one, swap one in, or take one off.
 3. **Meals:** the menu and the times, which can be changed for tomorrow only (Today, the calendar, the meal alarms
    and the reminders all follow). For each meal: at home, meal-prepped, lunchbox or eating out.
