@@ -12,6 +12,7 @@ import { addDays, daysBetween, weekStart, hashString, planDayFor } from './util.
 import { creditedMinutes } from './workouts.js';
 import { habitLevels, levelIndex } from './habits.js';
 import { bodyCollection } from './body.js';
+import { weighsOn, weighsDaily, weighDays } from './weigh.js';
 
 export const XP = {
   meal: 10, // per meal you ate and logged — planned or "something else" (honesty pays the same)
@@ -107,8 +108,9 @@ export function quests(state, date, { habitsOnly = false, weighing = !habitsOnly
   const log = state.mealLog?.[date] || {};
   const logged = meals.filter((m) => log[m.slot]).length;
   out.push({ id: 'meals', label: 'Log every meal', progress: logged, total: meals.length || 1, done: meals.length > 0 && logged === meals.length, href: '#/today' });
-  // No habits quest without habit tracking; habits paused with their numbers don't count either.
-  const active = habits ? (state.habits?.active || []).filter((a) => !((a.id === 'weigh_daily' && !weighing) || (a.id === 'log_meals' && habitsOnly))) : [];
+  // No habits quest without habit tracking; habits paused with their numbers don't count either
+  // (nor "weigh yourself each morning" when you chose to weigh less often than daily).
+  const active = habits ? (state.habits?.active || []).filter((a) => !((a.id === 'weigh_daily' && (!weighing || !weighsDaily(state))) || (a.id === 'log_meals' && habitsOnly))) : [];
   if (active.length) {
     const doneH = active.filter((a) => state.habits.log?.[date]?.[a.id]).length;
     out.push({ id: 'habits', label: active.length === 1 ? 'Do your habit' : `Do your ${active.length} habits`, progress: doneH, total: active.length, done: doneH === active.length, href: '#/habits' });
@@ -116,7 +118,8 @@ export function quests(state, date, { habitsOnly = false, weighing = !habitsOnly
   // Movement you go out of your way for — a walk, the gym, a class, squash. Everyday steps don't count.
   const moved = (state.workouts?.log?.[date] || []).length > 0;
   out.push({ id: 'move', label: 'Move today', hint: 'A session, a walk or an activity you set out to do', progress: moved ? 1 : 0, total: 1, done: moved, href: '#/move' });
-  if (weighing) {
+  // The weigh-in is asked for on your weigh-in days only (every day, your check-in day, or days you chose).
+  if (weighing && weighsOn(state, date)) {
     const w = state.weights?.some((x) => x.date === date);
     out.push({ id: 'weigh', label: 'Weigh in', progress: w ? 1 : 0, total: 1, done: !!w, href: '#/today' });
   }
@@ -239,7 +242,7 @@ export function summary(state, today, { habitsOnly = false, weighing = !habitsOn
   const habitTicks = {};
   // Settings that change any day's awards (quests use the active habit list and step goal).
   const idx = dayIndexes(state);
-  const ctxKey = JSON.stringify([habitsOnly, weighing, habits, p.age, (state.habits?.active || []).map((a) => a.id)]);
+  const ctxKey = JSON.stringify([habitsOnly, weighing, habits, p.age, (state.habits?.active || []).map((a) => a.id), weighDays(state).join('')]);
   for (let i = span; i >= 0; i--) {
     const date = addDays(today, -i);
     const awards = cachedDayAwards(state, date, { habitsOnly, weighing, habits }, ctxKey, idx);

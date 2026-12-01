@@ -143,7 +143,7 @@ function morningsList(state) {
   const rows = [];
   for (let i = start; i < start + 7; i++) {
     const m = morningOn(state, addDays(isoDate(now), i), now);
-    const notes = m.meals.filter((r) => r.time !== r.base).map((r) => (r.time == null ? `no ${slotName(r.slot).toLowerCase()} chime (${fmtTime(r.base)})` : `${slotName(r.slot).toLowerCase()} chime ${fmtTime(r.base)} → ${fmtTime(r.time)}`));
+    const notes = m.meals.filter((r) => r.time !== r.base).map((r) => (r.logged ? `${slotName(r.slot).toLowerCase()} is logged, so no chime` : r.time == null ? `no ${slotName(r.slot).toLowerCase()} chime (${fmtTime(r.base)})` : `${slotName(r.slot).toLowerCase()} chime ${fmtTime(r.base)} → ${fmtTime(r.time)}`));
     rows.push(`<li class="${m.alarm == null ? 'free' : ''}"><span class="al-m-day">${esc(dayWord(m.date, now))}</span><span class="al-m-wake">${m.alarm != null ? `⏰ ${fmtTime(m.alarm)}` : 'No alarm'}</span><span class="al-m-note">${esc([m.alarm == null && m.until != null ? `quiet until ${fmtTime(m.until)}` : '', ...notes].filter(Boolean).join(' · '))}</span></li>`);
   }
   return `<ul class="al-mornings" aria-label="Your next mornings">${rows.join('')}</ul>`;

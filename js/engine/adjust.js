@@ -4,9 +4,10 @@
 // 22 maintenance band, 23 sleep/alcohol, 24 tone, 25 safety re-screen, 26 medication-neutral.
 // Principles: change one or two things at a time; when the plan isn't being followed,
 // make it easier rather than stricter; never go below the floor.
-import { weeklyRate, latestTrend, observedTdee, blendTdee } from './trend.js';
+import { rateFit, recentRate, latestTrend, observedTdee, blendTdee } from './trend.js';
 import { dailyTargets, estimateTdee } from './calc.js';
 import { addDays, daysBetween, clamp } from './util.js';
+import { weighDays } from './weigh.js';
 
 export const BARRIER_OPTIONS = {
   time: { label: 'Not enough time', fix: 'Pick two batch-cook recipes; use no-cook lunches; split workouts into 10-minute blocks.' },
@@ -28,11 +29,17 @@ function fmt(kg) {
  * Rule 8 tests "for 3 weeks" with one least-squares fit over the last 21 days of raw weigh-ins
  * (needs ≥8 weigh-ins). Shorter sub-windows are too noisy: daily water swings of ±0.7 kg make
  * 14-day slopes jump by ±0.4 kg/week, whereas a 21-day fit has a standard error of ~0.13 kg/week.
+ * Weighing less often (once or twice a week), 3 weeks hold too few weigh-ins to tell a plateau from
+ * water. The fit then runs over the last 6 weeks: ≥5 weigh-ins across ≥4 weeks; six weekly ones give
+ * a standard error of ~0.17 kg/week. So the same guardrails apply, they just take longer to speak.
+ * @returns {loss (kg/week), pct (% of body weight a week), weeks (the stretch the fit covers)} or null
  */
-function sustained(weights, today, trendKg, test) {
-  const r = weeklyRate(weights, today, 21, 8, 14);
-  return r != null && test((-r / trendKg) * 100);
+function sustainedLoss(weights, today, trendKg) {
+  const fit = rateFit(weights, today, 21, 8, 14) || rateFit(weights, today, 42, 5, 28);
+  if (!fit) return null;
+  return { loss: -fit.rate, pct: (-fit.rate / trendKg) * 100, weeks: Math.max(3, Math.round(fit.spanDays / 7)) };
 }
+const WEEKS_WORD = { 3: 'three', 4: 'four', 5: 'five', 6: 'six' };
 
 /**
  * @param state app state (profile, weights, intake, checkins, prefs, kcalAdjust, tdeeOffset, …)
@@ -43,7 +50,8 @@ export function weeklyReview(state, answers, today, opts = {}) {
   const recs = [];
   const weights = state.weights || [];
   const trendKg = latestTrend(weights) ?? p.weightKg;
-  const rate = weeklyRate(weights, today, 21); // kg/week, negative = losing
+  const recent = recentRate(weights, today); // the last 3 weeks, or 6 when you weigh too seldom for 3
+  const rate = recent?.rate ?? null; // kg/week, negative = losing
   const loss = rate == null ? null : -rate;
   const pctWeek = loss == null ? null : (loss / trendKg) * 100;
   const adherence = answers.adherence ?? 3;
@@ -71,7 +79,8 @@ export function weeklyReview(state, answers, today, opts = {}) {
   // ----- Rule 6: learned TDEE from intake logs and trend
   const formula = estimateTdee(p, trendKg).tdee;
   const currentTdee = formula + (state.tdeeOffset || 0);
-  const obs = observedTdee(state.intake || {}, weights, today);
+  // (Weighing about once a week: the same sum over 6 weeks, which holds enough weigh-ins.)
+  const obs = observedTdee(state.intake || {}, weights, today) || observedTdee(state.intake || {}, weights, today, 42, 7700, 5);
   if (obs && adherence >= 3) {
     const next = blendTdee(currentTdee, obs.value);
     if (Math.abs(next - currentTdee) >= 25) {
@@ -101,7 +110,10 @@ export function weeklyReview(state, answers, today, opts = {}) {
   }
 
   if (loss == null && !maintaining) {
-    recs.push({ id: 'data', type: 'info', priority: 5, title: 'Keep weighing in', body: 'There aren’t enough weigh-ins in the last 3 weeks to judge your rate yet (need 4+ across 10+ days). No calorie changes this week.' });
+    const weekly = weighDays(state).length === 1;
+    recs.push({ id: 'data', type: 'info', priority: 5, title: 'Keep weighing in', body: weekly
+      ? 'Weighing once a week, it takes four weigh-ins (three weeks from the first to the last) to judge your rate. No calorie changes this week.'
+      : 'There aren’t enough weigh-ins in the last 3 weeks to judge your rate yet (need 4+ across 10+ days). No calorie changes this week.' });
   }
 
   // ----- Low adherence → simplify, never cut
@@ -122,21 +134,22 @@ export function weeklyReview(state, answers, today, opts = {}) {
   }
 
   if (!maintaining && !breakActive && loss != null) {
+    const sus = sustainedLoss(weights, today, trendKg);
     // ----- Rule 8a: too fast for 3 weeks
-    const tooFast = sustained(weights, today, trendKg, (pct) => pct > 1.0);
+    const tooFast = !!sus && sus.pct > 1.0;
     // ----- Rule 8b / 20: plateau (<0.25%/week for 3 weeks with good adherence)
-    const plateau = sustained(weights, today, trendKg, (pct) => pct < 0.25);
+    const plateau = !!sus && sus.pct < 0.25;
     if (tooFast) {
       recs.push({
         id: 'too_fast', type: 'kcal', delta: +150, priority: 0, preselect: true,
-        title: `Losing fast (${fmt(loss)} kg/week) — eat a little more`,
-        body: `That’s more than 1% of your body weight a week for three weeks. Faster isn’t better here: it costs more muscle and is harder to keep up${onMeds ? ', and on appetite-lowering medicine it can mean you are eating too little' : ''}. Adding 150 kcal a day — ideally as protein — brings you back into a safe range.`,
+        title: `Losing fast (${fmt(sus.loss)} kg/week) — eat a little more`,
+        body: `That’s more than 1% of your body weight a week for ${WEEKS_WORD[sus.weeks] || sus.weeks} weeks. Faster isn’t better here: it costs more muscle and is harder to keep up${onMeds ? ', and on appetite-lowering medicine it can mean you are eating too little' : ''}. Adding 150 kcal a day — ideally as protein — brings you back into a safe range.`,
       });
     } else if (plateau && goodAdherence) {
       const targets = dailyTargets(p, { weightKg: trendKg, kcalAdjust: state.kcalAdjust || 0, tdeeOffset: state.tdeeOffset || 0 });
       const atFloor = targets.kcal <= targets.floor + 20;
       const intro = 'Plateaus are expected: as you get lighter you need less energy, and appetite pushes back. First, a quick accuracy check — are oils, sauces, drinks and weekend meals being counted? Then pick one option for the next two weeks:';
-      recs.push({ id: 'plateau_info', type: 'info', priority: 1, title: `Plateau: ${fmt(Math.max(loss, 0))} kg/week for 3 weeks`, body: onMeds ? `${intro}\n(Because you take a weight-loss medicine, a calorie cut isn’t offered — talk to your prescriber about the plateau, and keep protein and strength sessions high.)` : intro });
+      recs.push({ id: 'plateau_info', type: 'info', priority: 1, title: `Plateau: ${fmt(Math.max(sus.loss, 0))} kg/week for ${sus.weeks} weeks`, body: onMeds ? `${intro}\n(Because you take a weight-loss medicine, a calorie cut isn’t offered — talk to your prescriber about the plateau, and keep protein and strength sessions high.)` : intro });
       // Rule 26: on appetite-lowering medicine, intake is often already low, so don't offer a further cut.
       if (!atFloor && !onMeds) recs.push({ id: 'plateau_kcal', group: 'plateau', type: 'kcal', delta: -150, priority: 1, title: 'Option A: trim 150 kcal a day', body: 'A small reduction, still above your safe minimum.' });
       recs.push({ id: 'plateau_move', group: 'plateau', type: 'cardio', delta: +30, priority: 1, title: 'Option B: add 30 minutes of activity a week', body: 'About 5 extra minutes a day of walking or cycling.' });
@@ -150,7 +163,7 @@ export function weeklyReview(state, answers, today, opts = {}) {
       recs.push({
         id: 'on_track', type: 'info', priority: 4,
         title: loss > 0 ? `Trend: ${fmt(loss)} kg/week (${pctWeek.toFixed(2)}%)` : 'Trend is steady',
-        body: loss >= expected * 0.6 ? 'That’s right where the plan expects. Keep everything the same — consistency is what works.' : 'A bit slower than the estimate, but within normal variation. Keep going; the plateau check kicks in only after three slow weeks.',
+        body: loss >= expected * 0.6 ? 'That’s right where the plan expects. Keep everything the same — consistency is what works.' : `A bit slower than the estimate, but within normal variation. Keep going; the plateau check kicks in only after ${recent.weeks > 3 ? 'about five' : 'three'} slow weeks.`,
       });
     }
   }

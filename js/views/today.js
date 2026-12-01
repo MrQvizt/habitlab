@@ -22,6 +22,7 @@ import * as share from '../share.js';
 import { journey, nextStops, recentTimeStop } from '../engine/journey.js';
 import { whenLabel } from './journey.js';
 import { wrapReadyCard, bodyRingsCard } from './wrap.js';
+import { weighsDaily, weighDaysText } from '../engine/weigh.js';
 
 // ---------- Journey: the next stop on the long road (or a time stop just reached) ----------
 function journeyCard(state, date) {
@@ -100,7 +101,7 @@ function hero(state, date) {
 // ---------- Next up: the single most useful thing to do now ----------
 function nextUp(state, date) {
   const h = new Date().getHours();
-  const weigh = store.weighing(state);
+  const weigh = store.weighDue(state, date); // only on your weigh-in days
   const log = state.mealLog[date] || {};
   const meals = mealsFor(state, date);
   const card = (eyebrow, t, s, btn, done = false) => `<section class="next-card ${done ? 'done' : ''}" aria-label="Next up"><div class="body"><div class="eyebrow">${eyebrow}</div><div class="t">${t}</div>${s ? `<div class="s">${s}</div>` : ''}</div>${btn || ''}</section>`;
@@ -191,8 +192,8 @@ function yourDay(state, date) {
   const show = !store.habitsOnly(state); // calorie numbers
   const meals = mealRowList(state, date);
   const active = store.visibleHabits(state);
-  // The weigh-daily habit already sits in the morning; don't show the weigh-in twice.
-  const plan = planDay(state.profile, { meals, habits: active, weigh: store.weighing(state) && !active.some((a) => a.id === 'weigh_daily') });
+  // The weigh-daily habit already sits in the morning; don't show the weigh-in twice. (Weighing less often than daily: only on those days.)
+  const plan = planDay(state.profile, { meals, habits: active, weigh: store.weighDue(state, date) && !active.some((a) => a.id === 'weigh_daily') });
   const byId = Object.fromEntries(active.map((a) => [a.id, a]));
   const mealHtml = Object.fromEntries(meals.map((m) => [m.slot, m.html]));
   const habitHtml = (id, label) => habitRow(state, byId[id], date, 'habitCheck', 'openHabit', label);
@@ -257,7 +258,7 @@ function yourDay(state, date) {
 function firstWeek(state, date) {
   if (state.flags?.firstWeekDone || store.weeksSinceStart(state, date) > 0 || state.profile.demo) return '';
   const steps = [
-    store.weighing(state) ? ['Weigh in each morning', state.weights.length >= 4] : null,
+    !store.weighing(state) ? null : weighsDaily(state) ? ['Weigh in each morning', state.weights.length >= 4] : [`Weigh in ${weighDaysText(state)}`, state.weights.length >= 2],
     ['Tick off what you eat', Object.values(state.mealLog || {}).some((d) => Object.keys(d).length)],
     ['Do one easy strength session', Object.values(state.workouts.log || {}).some((l) => l.some((x) => x.kind === 'strength'))],
     store.habitTracking(state) ? ['Make one habit’s cue specific', state.habits.active.some((a) => a.cue !== habitById(a.id)?.cue)] : null,

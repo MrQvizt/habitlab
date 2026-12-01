@@ -245,12 +245,14 @@ export function quietOn(state, date, now = new Date(), wakeOf = null) {
 export const isHeld = (q, min) => !!q && min >= q.from && min < q.until;
 
 /**
- * The meal chimes of one day, after the quiet rule: [{slot, base, time, note?}] — `time` is null when the
- * chime is dropped. Of the meals that fall before you're up, the last one (a main meal if there is one)
- * moves to shortly after you get up, keeping your usual gap between waking and eating; the others are dropped.
+ * The meal chimes of one day, after the quiet rule: [{slot, base, time, note?, logged?}] — `time` is null
+ * when the chime is dropped. Of the meals that fall before you're up, the last one (a main meal if there
+ * is one) moves to shortly after you get up, keeping your usual gap between waking and eating; the others
+ * are dropped.
  * Meal times follow the weekday ("lunch at 13:00 on Saturdays"). A real day also uses what you gave
- * that one date — a time of its own (`base`) and a `note` about how you'll eat (lunchbox, eating out …);
- * the weekly pattern (`wakeOf`) leaves those out.
+ * that one date — a time of its own (`base`) and a `note` about how you'll eat (lunchbox, eating out …) —
+ * and what you did on it: a meal you have already logged (eaten, something else, or skipped) has no
+ * chime left to ring (`logged`). The weekly pattern (`wakeOf`) leaves all of those out.
  */
 export function mealChimesOn(state, date, now = new Date(), wakeOf = null) {
   const a = alarmsOf(state, now);
@@ -263,13 +265,22 @@ export function mealChimesOn(state, date, now = new Date(), wakeOf = null) {
   for (const r of rows) r.time = r.base;
   const q = quietOn(state, date, now, wakeOf);
   const held = rows.filter((r) => isHeld(q, r.base));
-  if (!held.length) return rows;
-  const keep = [...held].reverse().find((r) => !r.slot.startsWith('snack')) || held[held.length - 1];
-  const gap = Math.max(15, Math.min(60, d.first - d.wake));
-  const moved = q.until + gap;
-  const nextUp = Math.min(...rows.filter((r) => !held.includes(r)).map((r) => r.base), Infinity);
-  for (const r of held) r.time = r === keep && moved < 1440 && moved <= nextUp - 30 ? moved : null;
+  if (held.length) {
+    const keep = [...held].reverse().find((r) => !r.slot.startsWith('snack')) || held[held.length - 1];
+    const gap = Math.max(15, Math.min(60, d.first - d.wake));
+    const moved = q.until + gap;
+    const nextUp = Math.min(...rows.filter((r) => !held.includes(r)).map((r) => r.base), Infinity);
+    for (const r of held) r.time = r === keep && moved < 1440 && moved <= nextUp - 30 ? moved : null;
+  }
+  // Already logged that day: nothing left to ask, so no chime.
+  const log = wakeOf ? null : state.mealLog?.[date];
+  if (log) for (const r of rows) if (log[r.slot]) Object.assign(r, { time: null, logged: true });
   return rows;
+}
+
+/** Today's meals that are already logged, as the routes their alarms open (the phone silences those). */
+export function loggedMealRoutes(state, now = new Date()) {
+  return Object.keys(state.mealLog?.[isoDate(now)] || {}).map(mealLogRoute);
 }
 
 /** One morning, for the preview on the alarms page: {date, alarm, until, meals: [{slot, base, time}]}. */

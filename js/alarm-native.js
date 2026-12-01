@@ -1,6 +1,6 @@
 // Bridge to the native alarm clock (android/app/src/main/java/com/mrqvizt/habitlab/alarm).
 // In a browser there is no alarm clock: the settings still save, and the page explains why.
-import { alarmSpecs, alarmsOf } from './engine/alarms.js';
+import { alarmSpecs, alarmsOf, loggedMealRoutes } from './engine/alarms.js';
 import { morningMessages, valueInfo } from './data/affirmations.js';
 
 let lastMessage = null;
@@ -23,7 +23,8 @@ export async function sync(state) {
     const affirm = state.affirm || {};
     // The morning screen runs on the lock screen, so it needs your values and saved favourites.
     const values = (affirm.values || []).map((v) => ({ id: v, ...valueInfo(v) })).filter((v) => v.label).map((v) => ({ id: v.id, label: v.label, phrase: v.phrase || '' }));
-    return await p.setAlarms({ alarms: alarmSpecs(state), messages: morningMessages(affirm), snooze: alarmsOf(state).snooze, values, favs: affirm.favs || [] });
+    // `logged`: meals already logged today. Their alarm no longer rings — nor a snooze of it, and a chime still showing is cleared.
+    return await p.setAlarms({ alarms: alarmSpecs(state), messages: morningMessages(affirm), snooze: alarmsOf(state).snooze, values, favs: affirm.favs || [], logged: loggedMealRoutes(state) });
   } catch (e) {
     return null;
   }

@@ -300,6 +300,50 @@ const shots = process.argv[3] || null;
   await page.goto(url + '#/learn/morning_mind');
   await page.waitForSelector('#learn-morning_mind');
 
+  // A meal you have already logged doesn't ring: the phone is told, and only that meal, only today.
+  {
+    const today = await page.evaluate(() => {
+      const d = new Date();
+      const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const st = JSON.parse(localStorage.getItem('habitlab.v1'));
+      // An early wake-up alarm every day, so no meal chime waits for it; meal chimes on, snacks included
+      st.alarms = { ...st.alarms, wake: { ...(st.alarms?.wake || {}), list: [{ id: 'w1', time: '04:30', days: [0, 1, 2, 3, 4, 5, 6], on: true }] }, meals: { on: true, style: 'gentle', snacks: true } };
+      st.mealLog[iso] = {}; // nothing logged yet today
+      localStorage.setItem('habitlab.v1', JSON.stringify(st));
+      return iso;
+    });
+    await page.goto(url + '#/today');
+    await page.reload();
+    await page.waitForSelector('.tg-day button[data-action=mealCheck]');
+    await page.waitForTimeout(1500); // debounced sync
+    const lastSet = async () => (await page.evaluate(() => window.__alarm.set.at(-1)));
+    const ringing = (set) => set.alarms.filter((x) => x.kind === 'meal' && (x.only ? x.only === today : !(x.skip || []).includes(today))).map((x) => x.route).sort();
+    const before = await lastSet();
+    if ((before.logged || []).length) errors.push('nothing is logged yet, but the phone was told: ' + JSON.stringify(before.logged));
+    const slot = await page.getAttribute('.tg-day button[data-action=mealCheck] >> nth=0', 'data-slot');
+    const route = `#/today/log/${slot}`;
+    if (!ringing(before).includes(route)) errors.push(`${slot} should have an alarm today before it is logged: ${ringing(before).join()}`);
+    await page.click('.tg-day button[data-action=mealCheck] >> nth=0');
+    await page.waitForTimeout(1500);
+    const after = await lastSet();
+    if (JSON.stringify(after.logged) !== JSON.stringify([route])) errors.push('the phone should be told which meal is logged: ' + JSON.stringify(after.logged));
+    if (ringing(after).includes(route)) errors.push(`${slot} is logged, so its alarm should not ring today: ` + JSON.stringify(after.alarms.filter((x) => x.route === route)));
+    if (ringing(after).length !== ringing(before).length - 1) errors.push(`only the logged meal's alarm should go: ${ringing(before).join()} → ${ringing(after).join()}`);
+    const weekly = after.alarms.find((x) => x.route === route && !x.only);
+    if (!weekly || weekly.days.length !== 7) errors.push('the logged meal keeps its alarm on the other days: ' + JSON.stringify(weekly));
+    // The alarms page says why there is no chime (the list shows this morning only before noon)
+    await page.goto(url + '#/settings/alarms');
+    await page.waitForSelector('.al-mornings li');
+    if (new Date().getHours() < 12 && !/is logged, so no chime/.test(await page.textContent('.al-mornings li >> nth=0'))) errors.push('the morning list should say the logged meal has no chime: ' + (await page.textContent('.al-mornings li >> nth=0')));
+    // Clearing the log brings the alarm back
+    await page.goto(url + '#/today');
+    await page.waitForSelector('.tg-day button[data-action=mealCheck]');
+    await page.click(`.tg-day button[data-action=mealCheck][data-slot=${slot}]`);
+    await page.waitForTimeout(1500);
+    const cleared = await lastSet();
+    if ((cleared.logged || []).length || !ringing(cleared).includes(route)) errors.push('clearing the log should bring the alarm back: ' + JSON.stringify(cleared.logged));
+  }
+
   await browser.close();
   if (errors.length) {
     console.error(errors.join('\n'));

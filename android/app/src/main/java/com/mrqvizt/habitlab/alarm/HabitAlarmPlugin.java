@@ -29,6 +29,9 @@ import org.json.JSONObject;
 import org.json.JSONArray;
 import org.json.JSONException;
 
+import java.util.HashSet;
+import java.util.Set;
+
 /** JS bridge: window.Capacitor.Plugins.HabitAlarm */
 @CapacitorPlugin(name = "HabitAlarm")
 public class HabitAlarmPlugin extends Plugin {
@@ -127,6 +130,14 @@ public class HabitAlarmPlugin extends Plugin {
         int snooze = call.getInt("snooze", 9);
         AlarmStore.save(getContext(), alarms, messages, snooze);
         AlarmStore.saveMorning(getContext(), call.getArray("values", new JSArray()), call.getArray("favs", new JSArray()));
+        // Meals already logged today: nothing of their alarm is left to ring.
+        JSArray logged = call.getArray("logged", new JSArray());
+        Set<String> routes = new HashSet<>();
+        for (int i = 0; i < logged.length(); i++) {
+            String r = logged.optString(i, "");
+            if (!r.isEmpty()) routes.add(r);
+        }
+        AlarmScheduler.silenceLogged(getContext(), routes);
         AlarmScheduler.scheduleAll(getContext());
         call.resolve(status());
     }

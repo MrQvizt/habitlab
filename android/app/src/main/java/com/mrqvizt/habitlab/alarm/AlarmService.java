@@ -211,6 +211,8 @@ public class AlarmService extends Service {
         String body = intent.getStringExtra("body");
         String route = intent.getStringExtra("route");
         if (route == null) route = "#/today";
+        // Remembered so the chime can be cleared if you log that meal in the app without tapping it.
+        AlarmStore.setChimeRoute(this, "meal".equals(intent.getStringExtra("kind")) ? route : null);
         String action = AlarmStore.actionFor(intent.getStringExtra("kind"), intent.getStringExtra("action"));
         NotificationCompat.Builder nb = new NotificationCompat.Builder(this, AlarmReceiver.CH_CHIME)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)

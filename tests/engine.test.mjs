@@ -1553,3 +1553,213 @@ test('your meals: no breakfast, 0–3 snacks, fasting window and your own times'
   assert.deepEqual(s.prefs.meals, { breakfast: false, snacks: 3 });
   assert.equal(sanitize({ ...emptyState(), prefs: { ...emptyState().prefs, style: 'cabbage soup' } }).prefs.style, 'balanced');
 });
+
+test('meal alarms: a meal you have already logged doesn’t ring, and nothing else changes', async () => {
+  const { alarmSpecs, mealChimesOn, loggedMealRoutes, morningOn } = await import('../js/engine/alarms.js');
+  const { buildReminders, loggedMealReminderIds, reminderId } = await import('../js/engine/reminders.js');
+  const { planWeek } = await import('../js/engine/meals.js');
+  const today = '2026-12-01'; // a Tuesday
+  const now = new Date(`${today}T10:00`);
+  const profile = { ...woman, startDate: '2026-11-01', schedule: { wake: '07:00', bed: '23:00' } }; // breakfast 07:30, lunch 12:45, snack 16:30, dinner 20:00
+  const base = { profile, prefs: { mealsPerDay: 4 }, alarms: { meals: { on: true, snacks: true } } };
+  const byId = (st, at = now) => Object.fromEntries(alarmSpecs(st, at).map((x) => [x.id, x]));
+  const ringsToday = (st, at = now) => alarmSpecs(st, at).filter((x) => x.kind === 'meal' && (x.only ? x.only === today : !(x.skip || []).includes(today))).map((x) => x.route.split('/').pop()).sort();
+
+  // Nothing logged: the four weekly alarms, every day
+  assert.deepEqual(ringsToday(base), ['breakfast', 'dinner', 'lunch', 'snack']);
+  assert.deepEqual(loggedMealRoutes(base, now), []);
+
+  // Lunch and the snack logged before their time (eaten, or something else): no alarm for them today
+  const logged = { ...base, mealLog: { [today]: { lunch: { status: 'ate' }, snack: { status: 'other', label: 'An apple', kcal: 80 } } } };
+  assert.deepEqual(ringsToday(logged), ['breakfast', 'dinner']);
+  assert.deepEqual(mealChimesOn(logged, today, now).map((r) => [r.slot, r.time, !!r.logged]), [['breakfast', 7 * 60 + 30, false], ['lunch', null, true], ['snack', null, true], ['dinner', 20 * 60, false]]);
+  assert.deepEqual(loggedMealRoutes(logged, now).sort(), ['#/today/log/lunch', '#/today/log/snack']);
+  // … and only today: tomorrow every alarm rings again, at its usual time
+  const l = byId(logged);
+  assert.deepEqual(l.meal_lunch.skip, [today]);
+  assert.deepEqual(l.meal_lunch.days, [0, 1, 2, 3, 4, 5, 6]);
+  assert.equal(l[`meal_lunch@${today}`], undefined);
+  assert.equal(l[`meal_snack@${today}`], undefined);
+  assert.equal(l[`meal_dinner@${today}`].only, today);
+  assert.deepEqual([l[`meal_dinner@${today}`].hour, l[`meal_dinner@${today}`].minute], [20, 0]);
+  assert.deepEqual(mealChimesOn(logged, '2026-12-02', now).map((r) => r.time), [7 * 60 + 30, 12 * 60 + 45, 16 * 60 + 30, 20 * 60]);
+
+  // A skipped meal is logged too: you have dealt with it
+  assert.deepEqual(ringsToday({ ...base, mealLog: { [today]: { dinner: { status: 'skip' } } } }), ['breakfast', 'lunch', 'snack']);
+  // Yesterday's log says nothing about today
+  assert.deepEqual(ringsToday({ ...base, mealLog: { '2026-11-30': { lunch: { status: 'ate' } } } }), ['breakfast', 'dinner', 'lunch', 'snack']);
+  // Clearing the log (Undo) brings the alarm back
+  assert.deepEqual(ringsToday({ ...logged, mealLog: { [today]: {} } }), ['breakfast', 'dinner', 'lunch', 'snack']);
+  // Everything logged: no meal alarm at all today, and the weekly ones stay for tomorrow
+  const all = { ...base, mealLog: { [today]: { breakfast: { status: 'ate' }, lunch: { status: 'ate' }, snack: { status: 'ate' }, dinner: { status: 'ate' } } } };
+  assert.deepEqual(ringsToday(all), []);
+  assert.equal(alarmSpecs(all, now).filter((x) => x.kind === 'meal').length, 4);
+
+  // With "quiet until you're up": a breakfast that would move to after a late alarm doesn't, once it is logged
+  const lateWake = { ...base, alarms: { ...base.alarms, wake: { list: [{ id: 'w1', time: '09:00', days: [0, 1, 2, 3, 4, 5, 6], on: true }] } } };
+  assert.equal(mealChimesOn(lateWake, today, new Date(`${today}T06:00`)).find((r) => r.slot === 'breakfast').time, 9 * 60 + 30);
+  const lateLogged = { ...lateWake, mealLog: { [today]: { breakfast: { status: 'ate' } } } };
+  assert.equal(mealChimesOn(lateLogged, today, new Date(`${today}T06:00`)).find((r) => r.slot === 'breakfast').time, null);
+  // The preview of your mornings says why there is no chime
+  assert.equal(morningOn(lateLogged, today, new Date(`${today}T06:00`)).meals.find((r) => r.slot === 'breakfast').logged, true);
+
+  // The "log it" reminder 45 minutes after a meal is skipped the same way, and one that already arrived can be cleared
+  const wk = '2026-11-30';
+  const t = dailyTargets(woman);
+  const withPlan = { ...logged, plans: { [wk]: { days: planWeek(t, { diet: 'omnivore', mealsPerDay: 4 }, wk) } }, weights: [], habits: { active: [], log: {} }, workouts: { log: {} }, checkins: [], reminders: { enabled: true } };
+  const titles = buildReminders(withPlan, now, { days: 1 }).map((r) => r.title);
+  assert.ok(!titles.some((x) => x.startsWith('Lunch')), titles.join());
+  assert.ok(titles.some((x) => x.startsWith('Dinner')), titles.join());
+  assert.deepEqual(loggedMealReminderIds(withPlan, now), [reminderId(today, 'lunch')]);
+  assert.deepEqual(loggedMealReminderIds(base, now), []);
+});
+
+test('weigh-in days: every day, your check-in day, or days you choose', async () => {
+  const { weighFreq, weighDays, weighsOn, weighsDaily, weighDaysText, nextWeighDate } = await import('../js/engine/weigh.js');
+  const st = (profile = {}, reminders = {}) => ({ profile, reminders });
+  // Not chosen (every save from before the option): every day
+  assert.equal(weighFreq(st()), 'daily');
+  assert.deepEqual(weighDays(st()), [0, 1, 2, 3, 4, 5, 6]);
+  assert.ok(weighsDaily(st()) && weighsOn(st(), '2026-12-02'));
+  assert.equal(weighDaysText(st()), 'every day');
+  // With your check-in: Sunday unless you moved the check-in day, and it follows when you do
+  const weekly = st({ weighFreq: 'checkin' });
+  assert.deepEqual(weighDays(weekly), [6]);
+  assert.ok(!weighsDaily(weekly));
+  assert.ok(weighsOn(weekly, '2026-12-06') && !weighsOn(weekly, '2026-12-05') && !weighsOn(weekly, '2026-12-07'));
+  assert.equal(weighDaysText(weekly), 'on Sundays');
+  assert.equal(nextWeighDate(weekly, '2026-12-01'), '2026-12-06');
+  assert.equal(nextWeighDate(weekly, '2026-12-06'), '2026-12-06');
+  assert.deepEqual(weighDays(st({ weighFreq: 'checkin' }, { checkinDay: 4 })), [4]);
+  // Days you choose
+  const two = st({ weighFreq: 'days', weighDays: [3, 0, 3] });
+  assert.deepEqual(weighDays(two), [0, 3]);
+  assert.equal(weighDaysText(two), 'on Mondays and Thursdays');
+  assert.equal(weighDaysText(st({ weighFreq: 'days', weighDays: [0, 2, 4] })), 'on Mondays, Wednesdays and Fridays');
+  // Nothing sensible chosen: every day, never "no day at all"
+  assert.deepEqual(weighDays(st({ weighFreq: 'days', weighDays: [] })), [0, 1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(weighDays(st({ weighFreq: 'days', weighDays: [9, 'x'] })), [0, 1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(weighDays(st({ weighFreq: 'sometimes' })), [0, 1, 2, 3, 4, 5, 6]);
+});
+
+test('weighing weekly: the weigh-in is asked for on that day only — quests, perfect days, the morning reminder', async () => {
+  const { quests, dayAwards, summary, clearDayCache } = await import('../js/engine/game.js');
+  const { buildReminders } = await import('../js/engine/reminders.js');
+  const { planWeek } = await import('../js/engine/meals.js');
+  const wk = '2026-11-30'; // Monday; Sunday is 2026-12-06
+  const t = dailyTargets(woman);
+  const mk = (profile = {}) => ({ profile: { ...woman, startDate: wk, startWeightKg: 105, ...profile }, plans: { [wk]: { days: planWeek(t, { diet: 'omnivore' }, wk) } }, mealLog: {}, weights: [{ date: wk, kg: 105 }], habits: { active: [{ id: 'weigh_daily' }, { id: 'water_meals' }], log: {} }, workouts: { log: {} }, checkins: [], reminders: { enabled: true } });
+  const ids = (s, d) => quests(s, d).map((q) => q.id);
+  const daily = mk();
+  const weekly = mk({ weighFreq: 'checkin' });
+  assert.deepEqual(ids(daily, '2026-12-02'), ['meals', 'habits', 'move', 'weigh']);
+  // Weekly: Wednesday asks for no weigh-in, Sunday does
+  assert.deepEqual(ids(weekly, '2026-12-02'), ['meals', 'habits', 'move']);
+  assert.deepEqual(ids(weekly, '2026-12-06'), ['meals', 'habits', 'move', 'weigh']);
+  // The "weigh yourself each morning" habit is paused with it: one habit left to do, not two
+  assert.equal(quests(daily, '2026-12-02').find((q) => q.id === 'habits').total, 2);
+  assert.equal(quests(weekly, '2026-12-02').find((q) => q.id === 'habits').total, 1);
+  // Days you choose
+  assert.deepEqual(ids(mk({ weighFreq: 'days', weighDays: [2] }), '2026-12-02'), ['meals', 'habits', 'move', 'weigh']);
+  assert.deepEqual(ids(mk({ weighFreq: 'days', weighDays: [2] }), '2026-12-03'), ['meals', 'habits', 'move']);
+  // Weight check off wins over any day
+  assert.ok(!quests(weekly, '2026-12-06', { weighing: false }).some((q) => q.id === 'weigh'));
+
+  // A perfect day without stepping on the scale, when it isn't your day
+  const full = (s, d) => {
+    s.mealLog[d] = Object.fromEntries(s.plans[wk].days[2].map((m) => [m.slot, { status: 'ate' }]));
+    s.habits.log[d] = { water_meals: true };
+    s.workouts.log[d] = [{ kind: 'cardio', minutes: 30, mode: 'walk' }];
+    return s;
+  };
+  const wed = '2026-12-02';
+  assert.ok(!dayAwards(full(mk(), wed), wed).some((a) => a.kind === 'perfect'), 'daily: the weigh-in (and its habit) are still missing');
+  assert.ok(dayAwards(full(mk({ weighFreq: 'checkin' }), wed), wed).some((a) => a.kind === 'perfect'));
+  // A weigh-in on another day still earns its XP: nothing stops you weighing more often
+  const extra = full(mk({ weighFreq: 'checkin' }), wed);
+  extra.weights.push({ date: wed, kg: 104.6 });
+  assert.ok(dayAwards(extra, wed).some((a) => a.kind === 'weigh'));
+  // The summary notices the change of frequency (no stale cached day)
+  clearDayCache();
+  const s1 = full(mk(), wed);
+  const before = summary(s1, wed).stats.perfectDays;
+  s1.profile = { ...s1.profile, weighFreq: 'checkin' };
+  assert.equal(summary(s1, wed).stats.perfectDays, before + 1);
+
+  // The morning reminder: "weigh in" on your day, a plain good morning on the others
+  const now = new Date('2026-12-01T22:00');
+  const morning = (s, date) => buildReminders(s, now, { days: 7 }).find((n) => n.route === '#/today' && n.title.startsWith('Good morning') && n.at.getDate() === Number(date.slice(8)));
+  assert.equal(morning(daily, '2026-12-02').title, 'Good morning — weigh in');
+  assert.equal(morning(weekly, '2026-12-02').title, 'Good morning');
+  assert.doesNotMatch(morning(weekly, '2026-12-02').body, /scale/);
+  assert.equal(morning(weekly, '2026-12-06').title, 'Good morning — it’s weigh-in day');
+  assert.match(morning(weekly, '2026-12-06').body, /Step on the scale/);
+});
+
+test('trend: follows the days between weigh-ins — the same for daily, no months of lag for weekly', async () => {
+  const { latestTrend, recentRate, rateFit } = await import('../js/engine/trend.js');
+  const start = '2026-01-05';
+  const line = (i) => 100 - (0.5 / 7) * i; // losing 0.5 kg a week, no noise
+  const dailyW = Array.from({ length: 70 }, (_, i) => ({ date: addDays(start, i), kg: line(i) }));
+  const weeklyW = dailyW.filter((_, i) => i % 7 === 0);
+  // Daily weigh-ins: exactly the classic 10% step
+  let tr = dailyW[0].kg;
+  for (const w of dailyW.slice(1)) tr += 0.1 * (w.kg - tr);
+  assert.ok(Math.abs(latestTrend(dailyW) - tr) < 1e-9);
+  // Weekly weigh-ins: the trend stays within half a kilo of the scale (a per-weigh-in 10% would trail by ~4 kg)
+  const last = weeklyW[weeklyW.length - 1];
+  assert.ok(Math.abs(latestTrend(weeklyW) - last.kg) < 0.55, `lag ${latestTrend(weeklyW) - last.kg}`);
+  // A day missed here and there barely moves it
+  const gappy = dailyW.filter((_, i) => i % 5 !== 3);
+  assert.ok(Math.abs(latestTrend(gappy) - latestTrend(dailyW)) < 0.1);
+  // One weigh-in after a long break is believed: the old trend doesn't hang on
+  assert.ok(Math.abs(latestTrend([...dailyW.slice(0, 20), { date: addDays(start, 80), kg: 93 }]) - 93) < 0.05);
+
+  // Rate: 3 weeks hold enough daily weigh-ins; weekly ones need the 6-week window
+  const end = addDays(start, 63);
+  assert.deepEqual(Object.keys(recentRate(dailyW, end)), ['rate', 'weeks']);
+  assert.equal(recentRate(dailyW, end).weeks, 3);
+  const r = recentRate(weeklyW, end);
+  assert.equal(r.weeks, 6);
+  assert.ok(Math.abs(r.rate + 0.5) < 1e-6);
+  assert.equal(rateFit(weeklyW, end, 21), null, 'three weekly weigh-ins are too few for a 3-week rate');
+  // Three weekly weigh-ins: not yet; the fourth (three weeks from the first) is enough
+  assert.equal(recentRate(weeklyW.slice(0, 3), addDays(start, 14)), null);
+  assert.ok(recentRate(weeklyW.slice(0, 4), addDays(start, 21)));
+});
+
+test('review, weighing weekly: the rate, the plateau check and the learned energy needs still work', () => {
+  const weeklyOf = (sim) => {
+    const { state, today } = sim;
+    const last = state.weights.length - 1;
+    state.profile = { ...state.profile, weighFreq: 'checkin' };
+    state.weights = state.weights.filter((_, i) => (last - i) % 7 === 0); // once a week, the last one today
+    return { state, today };
+  };
+  // On track: the rate is there (from six weeks), no calorie change, and no "keep weighing in"
+  let { state, today } = weeklyOf(simulate({ weeks: 8, ratePerWeek: -0.5, noise: 0.2 }));
+  let res = weeklyReview(state, { adherence: 4 }, today);
+  assert.ok(Math.abs(res.rate + 0.5) < 0.15, `rate ${res.rate}`);
+  assert.ok(res.recs.some((r) => r.id === 'on_track') && !res.recs.some((r) => r.id === 'data' || r.type === 'kcal'), res.recs.map((r) => r.id).join());
+  // A real plateau is still caught, and says over how many weeks
+  ({ state, today } = weeklyOf(simulate({ weeks: 8, ratePerWeek: 0, noise: 0.2 })));
+  res = weeklyReview(state, { adherence: 5 }, today);
+  const p = res.recs.find((r) => r.id === 'plateau_info');
+  assert.ok(p, res.recs.map((r) => r.id).join());
+  assert.match(p.title, /for [456] weeks$/);
+  // Losing too fast is still caught
+  ({ state, today } = weeklyOf(simulate({ weeks: 8, ratePerWeek: -1.5, noise: 0.2 })));
+  res = weeklyReview(state, { adherence: 4 }, today);
+  assert.ok(res.recs.find((r) => r.id === 'too_fast')?.delta > 0, res.recs.map((r) => r.id).join());
+  // The first weeks: too few weigh-ins yet, and the note says what weekly weighing needs
+  ({ state, today } = weeklyOf(simulate({ weeks: 2, ratePerWeek: -0.5 })));
+  res = weeklyReview(state, { adherence: 4 }, today);
+  assert.match(res.recs.find((r) => r.id === 'data').body, /once a week.*four weigh-ins/);
+  // Energy needs are learned from six weeks of logs and weekly weigh-ins
+  ({ state, today } = weeklyOf(simulate({ weeks: 8, ratePerWeek: -0.5, intake: 1700, noise: 0 })));
+  res = weeklyReview(state, { adherence: 4 }, today);
+  assert.ok(res.observed && Math.abs(res.observed.value - 2250) < 120, JSON.stringify(res.observed));
+  // Daily weighers are judged exactly as before: three weeks
+  ({ state, today } = simulate({ weeks: 6, ratePerWeek: 0, noise: 0.2 }));
+  assert.match(weeklyReview(state, { adherence: 5 }, today).recs.find((r) => r.id === 'plateau_info').title, /for 3 weeks$/);
+});

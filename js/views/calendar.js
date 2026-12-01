@@ -165,7 +165,7 @@ function wholeDay(state, d) {
   const hide = store.habitsOnly(state);
   const meals = hide ? [] : mealsOn(state, d);
   const habits = store.visibleHabits(state);
-  const plan = planDay(state.profile, { meals, habits, weigh: store.weighing(state) && !habits.some((a) => a.id === 'weigh_daily') });
+  const plan = planDay(state.profile, { meals, habits, weigh: store.weighDue(state, d) && !habits.some((a) => a.id === 'weigh_daily') });
   const hlog = state.habits.log[d] || {};
   const out = [];
   const any = [];

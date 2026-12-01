@@ -175,3 +175,50 @@ test('import rejects empty, invalid, oversized and wrong-shaped files with frien
   const back = importJson(exportJson(emptyState()));
   assert.equal(back.version, emptyState().version);
 });
+
+test('how often you weigh in: saved safely, and the daily-weigh habit pauses when it isn’t every day', async () => {
+  const { weighDue } = await import('../js/store.js');
+  const sunday = '2026-12-06';
+  const wednesday = '2026-12-02';
+  const mk = (profile = {}, reminders = {}) => {
+    const s = baseState();
+    s.habits.active = [{ id: 'weigh_daily', cue: 'After the bathroom', started: '2026-11-16' }, { id: 'water_meals', cue: 'With meals', started: '2026-11-16' }];
+    Object.assign(s.profile, profile);
+    Object.assign(s.reminders, reminders);
+    return s;
+  };
+  // A save from before the option: every day, as it always was
+  let s = migrate(structuredClone(mk()));
+  assert.equal(s.profile.weighFreq, 'daily');
+  assert.deepEqual(s.profile.weighDays, []);
+  assert.ok(weighDue(s, wednesday) && weighDue(s, sunday));
+  assert.deepEqual(visibleHabits(s).map((a) => a.id), ['weigh_daily', 'water_meals']);
+
+  // Once a week, on the check-in day
+  s = migrate(structuredClone(mk({ weighFreq: 'checkin' })));
+  assert.equal(s.profile.weighFreq, 'checkin', 'the choice survives a save');
+  assert.ok(!weighDue(s, wednesday) && weighDue(s, sunday));
+  assert.deepEqual(visibleHabits(s).map((a) => a.id), ['water_meals'], '“weigh yourself each morning” is paused');
+  assert.ok(habitHidden(s, 'weigh_daily') && !habitHidden(s, 'water_meals'));
+  assert.equal(s.habits.active.length, 2, 'the habit itself is kept for when you go back to daily');
+  assert.deepEqual(game(s, wednesday).quests.map((q) => q.id), ['meals', 'habits', 'move']);
+  assert.deepEqual(game(s, sunday).quests.map((q) => q.id), ['meals', 'habits', 'move', 'weigh']);
+  // The check-in day moved to Friday: the weigh-in moves with it
+  s = mk({ weighFreq: 'checkin' }, { checkinDay: 4 });
+  assert.ok(weighDue(s, '2026-12-04') && !weighDue(s, sunday));
+
+  // Days you choose, cleaned up on load
+  s = migrate(structuredClone(mk({ weighFreq: 'days', weighDays: [5, '1', 5, 9, 'x'] })));
+  assert.deepEqual(s.profile.weighDays, [1, 5]);
+  assert.ok(weighDue(s, '2026-12-01') && weighDue(s, '2026-12-05') && !weighDue(s, wednesday));
+  // Rubbish in a backup falls back to every day
+  s = migrate(structuredClone(mk({ weighFreq: 'never', weighDays: 'all' })));
+  assert.equal(s.profile.weighFreq, 'daily');
+  assert.deepEqual(s.profile.weighDays, []);
+
+  // Weight check off (or a safety block): no weigh-in is due on any day, whatever the frequency
+  s = mk({ weighFreq: 'checkin', weighing: false });
+  assert.ok(!weighDue(s, sunday));
+  s = mk({ weighFreq: 'checkin', medical: ['eating_disorder'] });
+  assert.ok(!weighDue(s, sunday));
+});
