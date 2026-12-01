@@ -359,84 +359,94 @@ const shots = process.argv[3] || null;
   await page.waitForTimeout(300);
   const own = await page.evaluate(() => JSON.parse(localStorage.getItem('habitlab.v1')).habits.own.map((h) => h.title));
   if (own.join('|') !== 'Stretch my calves and hips') errors.push('own habits saved: ' + own.join('|'));
-  // How often you weigh in (About you → What you track): Today asks for a weigh-in only on your days.
+  // How often you weigh in (About you → Weight check): Daily, Weekly or Monthly. Today asks for a weigh-in only on your days.
   {
     const wd = (new Date().getDay() + 6) % 7; // Monday = 0, as the app stores days
-    const other = (wd + 3) % 7;
+    const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
     const profile = async () => page.evaluate(() => JSON.parse(localStorage.getItem('habitlab.v1')).profile);
-    const save = async () => {
-      await page.click('form[data-form=profile] button.primary');
-      await page.waitForTimeout(300);
+    // Put the daily-weigh habit back if the swap above took it out, and choose which day the weekly check-in is on
+    const setState = async (checkinDay) => {
+      await page.evaluate((day) => {
+        const st = JSON.parse(localStorage.getItem('habitlab.v1'));
+        if (!st.habits.active.some((x) => x.id === 'weigh_daily')) st.habits.active.unshift({ id: 'weigh_daily', cue: 'After I use the bathroom in the morning', started: st.profile.startDate, automaticity: null });
+        st.reminders = { ...st.reminders, checkinDay: day };
+        localStorage.setItem('habitlab.v1', JSON.stringify(st));
+      }, checkinDay);
+      await page.reload();
     };
-    const openProfile = async () => {
+    const pick = async (freq) => {
       await page.goto(base + '#/settings/profile');
       await page.waitForSelector('[data-weigh-freq]');
       await page.evaluate(() => document.querySelector('[data-weigh-freq]').scrollIntoView({ block: 'center' }));
+      await page.click(`[data-weigh-freq] label.chip:has(input[value=${freq}])`);
+      if (!(await page.isVisible(`[data-weigh-freq] p[data-for=${freq}]`))) errors.push(`${freq}: its explanation should show`);
+      const text = await page.textContent(`[data-weigh-freq] p[data-for=${freq}]`);
+      await page.click('form[data-form=profile] button.primary');
+      await page.waitForTimeout(300);
+      const p = await profile();
+      if (p.weighFreq !== freq) errors.push(`${freq} not saved: ${p.weighFreq}`);
+      return text;
     };
     const todayHas = async () => {
       await page.goto(base + '#/today');
       await page.waitForSelector('.tg-day');
       return page.evaluate(() => ({ weighRow: !!document.querySelector('.tg-day li.k-weigh'), weighHabit: !!document.querySelector('.tg-day button[data-id=weigh_daily]'), nextUp: document.querySelector('.next-card .t')?.textContent || '' }));
     };
-    // (The habit swap above may have taken "weigh yourself each morning" out: put it back for these checks.)
-    await page.evaluate(() => {
-      const st = JSON.parse(localStorage.getItem('habitlab.v1'));
-      if (!st.habits.active.some((x) => x.id === 'weigh_daily')) st.habits.active.unshift({ id: 'weigh_daily', cue: 'After I use the bathroom in the morning', started: st.profile.startDate, automaticity: null });
-      localStorage.setItem('habitlab.v1', JSON.stringify(st));
-    });
-    await page.reload();
-    await openProfile();
-    if (!(await page.isChecked('[data-weigh-freq] input[value=daily]'))) errors.push('weigh-in frequency should start at every day');
-    if (await page.isVisible('[data-weigh-freq] [data-for=days]')) errors.push('the day chips show only for “Days I choose”');
+    const sheetSays = async () => {
+      await page.click('.bottomnav .tab-log');
+      await page.click('.sheet .ql-tile[data-action=openWeigh]');
+      await page.waitForSelector('.sheet form[data-form=sheetWeigh]');
+      const text = await page.textContent('.sheet');
+      await page.keyboard.press('Escape');
+      return text;
+    };
+    await setState(wd);
+    await page.goto(base + '#/settings/profile');
+    await page.waitForSelector('[data-weigh-freq]');
+    const labels = await page.evaluate(() => [...document.querySelectorAll('[data-weigh-freq] input[name=weighFreq]')].map((i) => i.closest('label').textContent.trim()));
+    if (labels.join() !== 'Daily,Weekly,Monthly') errors.push('the choices should be Daily, Weekly, Monthly: ' + labels.join());
+    if (!(await page.isChecked('[data-weigh-freq] input[value=daily]'))) errors.push('weigh-in frequency should start at Daily');
     let t = await todayHas();
     if (!t.weighHabit) errors.push('daily: the weigh-each-morning habit is on Today');
-    // Days I choose: a weekday that isn't today → nothing about weighing on Today
-    await openProfile();
-    await page.click('[data-weigh-freq] label.chip:has(input[value=days])');
-    await page.waitForSelector('[data-weigh-freq] [data-for=days]:not([hidden])');
-    const chip = (d) => `[data-weigh-freq] label.chip:has(input[name=weighDays][value="${d}"])`;
-    const ticked = () => page.evaluate(() => [...document.querySelectorAll('[data-weigh-freq] input[name=weighDays]:checked')].map((i) => i.value));
-    for (const d of await ticked()) await page.click(chip(d));
-    await page.click(chip(other));
-    await save();
-    let p = await profile();
-    if (p.weighFreq !== 'days' || p.weighDays.join() !== String(other)) errors.push('days I choose not saved: ' + JSON.stringify([p.weighFreq, p.weighDays]));
+
+    // Weekly, and today is the check-in day: the weigh-in is on Today, as its own row (the daily habit is paused)
+    let hint = await pick('weekly');
+    if (!hint.includes(`Every ${DAYS[wd]}, the day of your weekly check-in`)) errors.push('weekly should name the check-in day: ' + hint);
     t = await todayHas();
-    if (t.weighRow || t.weighHabit || /Weigh in/.test(t.nextUp)) errors.push('not a weigh-in day: Today should not ask for a weigh-in: ' + JSON.stringify(t));
-    // The scale is still one tap away from the + button, and says how often you weigh in
-    await page.click('.bottomnav .tab-log');
-    await page.click('.sheet .ql-tile[data-action=openWeigh]');
-    await page.waitForSelector('.sheet form[data-form=sheetWeigh]');
-    if (!/You weigh in on \w+days\./.test(await page.textContent('.sheet'))) errors.push('the weigh-in sheet should say how often you weigh in: ' + (await page.textContent('.sheet')).slice(0, 200));
-    await page.keyboard.press('Escape');
-    // Today's weekday added → the weigh-in is back on Today, as its own row (the daily habit stays paused)
-    await openProfile();
-    await page.click(chip(wd));
-    await save();
+    if (!t.weighRow || t.weighHabit) errors.push('weekly on the check-in day: Today should show the weigh-in row, not the daily habit: ' + JSON.stringify(t));
+    if (!(await sheetSays()).includes(`You weigh in on ${DAYS[wd]}s.`)) errors.push('the weigh-in sheet should say how often you weigh in');
+    // The check-in moves to another day: so does the weigh-in, and Today no longer asks
+    await setState((wd + 3) % 7);
     t = await todayHas();
-    if (!t.weighRow || t.weighHabit) errors.push('a weigh-in day: Today should show the weigh-in row, not the daily habit: ' + JSON.stringify(t));
-    // Check-in day: once a week, with the weekly check-in
-    await openProfile();
-    await page.click('[data-weigh-freq] label.chip:has(input[value=checkin])');
-    if (await page.isVisible('[data-weigh-freq] [data-for=days]')) errors.push('check-in day: no day chips');
-    if (!(await page.isVisible('[data-weigh-freq] p[data-for=checkin]'))) errors.push('check-in day: its explanation should show');
-    await save();
-    p = await profile();
-    if (p.weighFreq !== 'checkin') errors.push('check-in day not saved: ' + p.weighFreq);
+    if (t.weighRow || t.weighHabit || /Weigh in/.test(t.nextUp)) errors.push('weekly, not the check-in day: Today should not ask for a weigh-in: ' + JSON.stringify(t));
+    if (!(await sheetSays()).includes(`You weigh in on ${DAYS[(wd + 3) % 7]}s.`)) errors.push('the weekly weigh-in should follow the check-in day');
     await page.goto(base + '#/progress');
     await page.waitForSelector('.w-hero');
     if (!/\dweigh-ins,last4weeks/.test((await page.textContent('.w-hero .w-tiles')).replace(/\s+/g, ''))) errors.push('Progress should count your weigh-ins, not days weighed out of 28: ' + (await page.textContent('.w-hero .w-tiles')));
+
+    // Monthly: the first check-in day of the month, and no other
+    await setState(wd);
+    hint = await pick('monthly');
+    if (!hint.includes(`On the first ${DAYS[wd]} of each month`)) errors.push('monthly should name its day: ' + hint);
+    const firstOfMonth = new Date().getDate() <= 7;
+    t = await todayHas();
+    if (t.weighRow !== firstOfMonth || t.weighHabit) errors.push(`monthly on ${firstOfMonth ? 'the first' : 'a later'} check-in day of the month: ` + JSON.stringify(t));
+    if (!(await sheetSays()).includes(`You weigh in on the first ${DAYS[wd]} of each month.`)) errors.push('the weigh-in sheet should say monthly');
+    await page.goto(base + '#/progress');
+    await page.waitForSelector('.w-hero');
+    if (!/\dweigh-ins,last3months/.test((await page.textContent('.w-hero .w-tiles')).replace(/\s+/g, ''))) errors.push('Progress should count monthly weigh-ins over 3 months: ' + (await page.textContent('.w-hero .w-tiles')));
+
     // Weight check off: the how-often choice goes with it (and comes back)
-    await openProfile();
+    await page.goto(base + '#/settings/profile');
+    await page.waitForSelector('[data-weigh-freq]');
+    await page.evaluate(() => document.querySelector('[data-weigh-freq]').scrollIntoView({ block: 'center' }));
     await page.click('label.option:has(input[name=trackWeight])');
     if (await page.isVisible('[data-weigh-freq]')) errors.push('without the weight check there is nothing to choose');
     await page.click('label.option:has(input[name=trackWeight])');
     if (!(await page.isVisible('[data-weigh-freq]'))) errors.push('the how-often choice should come back with the weight check');
-    // Back to every day, so the checks below see what they expect
-    await page.click('[data-weigh-freq] label.chip:has(input[value=daily])');
-    await save();
-    p = await profile();
-    if (p.weighFreq !== 'daily') errors.push('back to daily not saved: ' + p.weighFreq);
+    // Back to Daily and a Sunday check-in, so the checks below see what they expect
+    await pick('daily');
+    await setState(6);
     t = await todayHas();
     if (!t.weighHabit) errors.push('back to daily: the weigh-each-morning habit returns');
   }

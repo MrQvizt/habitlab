@@ -22,7 +22,7 @@ import * as share from '../share.js';
 import { journey, nextStops, recentTimeStop } from '../engine/journey.js';
 import { whenLabel } from './journey.js';
 import { wrapReadyCard, bodyRingsCard } from './wrap.js';
-import { weighsDaily, weighDaysText } from '../engine/weigh.js';
+import { weighFreq, weighText } from '../engine/weigh.js';
 
 // ---------- Journey: the next stop on the long road (or a time stop just reached) ----------
 function journeyCard(state, date) {
@@ -258,7 +258,8 @@ function yourDay(state, date) {
 function firstWeek(state, date) {
   if (state.flags?.firstWeekDone || store.weeksSinceStart(state, date) > 0 || state.profile.demo) return '';
   const steps = [
-    !store.weighing(state) ? null : weighsDaily(state) ? ['Weigh in each morning', state.weights.length >= 4] : [`Weigh in ${weighDaysText(state)}`, state.weights.length >= 2],
+    // (Weighing monthly, the next weigh-in may be weeks away: nothing to tick in a first week.)
+    !store.weighing(state) || weighFreq(state) === 'monthly' ? null : weighFreq(state) === 'daily' ? ['Weigh in each morning', state.weights.length >= 4] : [`Weigh in ${weighText(state)}`, state.weights.length >= 2],
     ['Tick off what you eat', Object.values(state.mealLog || {}).some((d) => Object.keys(d).length)],
     ['Do one easy strength session', Object.values(state.workouts.log || {}).some((l) => l.some((x) => x.kind === 'strength'))],
     store.habitTracking(state) ? ['Make one habit’s cue specific', state.habits.active.some((a) => a.cue !== habitById(a.id)?.cue)] : null,

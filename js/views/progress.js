@@ -4,8 +4,8 @@
 import { html, esc, icon, fmtWeight, fmtDelta, weightNum, toKg, fmtDate } from '../ui/dom.js';
 import { trendChart, barChart } from '../ui/charts.js';
 import * as store from '../store.js';
-import { trendSeries, recentRate } from '../engine/trend.js';
-import { weighsDaily } from '../engine/weigh.js';
+import { trendSeries, recentRate, rateSpanText } from '../engine/trend.js';
+import { weighFreq } from '../engine/weigh.js';
 import { milestones, bmi, bmiCategory } from '../engine/calc.js';
 import { addDays, weekStart, round, cmToIn, inToCm } from '../engine/util.js';
 import { journey, nextStops } from '../engine/journey.js';
@@ -116,8 +116,10 @@ function weightHero(state, date) {
   const target = maintain ? null : next ? { kg: next.weightKg, label: `−${next.pct}% · ${conv(next.weightKg).toFixed(1)}` } : null;
   const band = maintain ? { lo: state.maintainKg - 2, hi: state.maintainKg + 2 } : null;
   const narrow = typeof window !== 'undefined' && window.innerWidth < 600;
-  const weighed = state.weights.filter((w) => w.date > addDays(date, -28)).length;
-  const daily = weighsDaily(state);
+  // How often you've weighed in: days out of the last 28 weighing daily; a plain count over 4 weeks (weekly) or 3 months (monthly).
+  const freq = weighFreq(state);
+  const daily = freq === 'daily';
+  const weighed = state.weights.filter((w) => w.date > addDays(date, freq === 'monthly' ? -91 : -28)).length;
   const rateText = rate == null ? '–' : Math.abs(rate) < 0.05 ? 'Steady' : `${rate < 0 ? '−' : '+'}${conv(Math.abs(rate)).toFixed(1)}`;
   return `<section class="card w-hero" aria-label="Weight">
     <div class="w-top"><div>
@@ -129,9 +131,9 @@ function weightHero(state, date) {
     <div class="w-ranges" role="tablist" aria-label="Chart range">${RANGES.map(([k, l]) => `<button role="tab" class="${range === k ? 'on' : ''}" aria-selected="${range === k}" data-action="range" data-value="${k}">${l}</button>`).join('')}</div>
     ${trendChart(shown, { target, projection, band, conv, unitLabel: unit, width: narrow ? 360 : 640, height: narrow ? 210 : 240 })}
     <div class="w-tiles">
-      <div class="w-tile"><b>${rateText}</b><span>${rate == null ? 'a week (need more weigh-ins)' : `${unit} a week, last ${pace.weeks} weeks`}</span></div>
+      <div class="w-tile"><b>${rateText}</b><span>${rate == null ? 'a week (need more weigh-ins)' : `${unit} a week, ${rateSpanText(pace.weeks)}`}</span></div>
       <div class="w-tile"><b>${next ? `${conv(Math.max(0, trend - next.weightKg)).toFixed(1)} ${unit}` : '🎉'}</b><span>${next ? `to −${next.pct}%${eta ? ` · ~${eta}` : ''}` : 'every milestone reached'}</span></div>
-      <div class="w-tile"><b>${daily ? `${weighed}/28` : weighed}</b><span>${daily ? 'days weighed' : 'weigh-ins, last 4 weeks'}</span></div>
+      <div class="w-tile"><b>${daily ? `${weighed}/28` : weighed}</b><span>${daily ? 'days weighed' : `weigh-ins, last ${freq === 'monthly' ? '3 months' : '4 weeks'}`}</span></div>
     </div>
     ${maintain ? '' : `<div class="ms-strip">${ms.map((m) => `<div class="ms ${done.includes(m) ? 'done' : m === next ? 'next' : ''}"><b>${done.includes(m) ? '✓ ' : ''}${m.pct}%</b><span>${conv(m.weightKg).toFixed(1)}</span></div>`).join('')}</div>
     <p class="ms-info">${esc((next || ms[ms.length - 1]).info)}</p>`}

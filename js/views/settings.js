@@ -16,7 +16,7 @@ import { dayFields, daySummary, readDay } from './day.js';
 import { daySchedule, toHHMM, mealTimes, eatingWindow } from '../engine/schedule.js';
 import { STYLES, FASTS, slotSplit } from '../data/styles.js';
 import { SLOT_LABEL } from '../engine/meals.js';
-import { weighFreq, weighDays, weighsDaily, weighDaysText, checkinDay } from '../engine/weigh.js';
+import { WEIGH_FREQS, weighFreq, weighsDaily, weighText, checkinDay } from '../engine/weigh.js';
 
 let showBackup = false;
 let reminderStatus = '';
@@ -49,7 +49,7 @@ function remindersHtml(state) {
       ${timeKey ? `<input type="time" name="${timeKey}" value="${esc(r[timeKey])}" aria-label="${esc(title)} time" style="width:auto;min-width:108px">` : ''}</li>`;
   return `<div class="card" style="padding:14px 16px"><label class="row nowrap" style="gap:14px;cursor:pointer"><span class="grow"><strong style="display:block">Reminders & encouragement</strong><span class="muted" style="font-size:var(--text-sm)">${esc(where)}</span></span><span class="switch"><input type="checkbox" name="enabled" value="1" ${r.enabled ? 'checked' : ''} aria-label="Turn on reminders"><span></span></span></label></div>
     <div class="card tight reminder-list"><ul class="rows">
-      ${row('morningOn', 'morning', 'Morning', !store.weighing(state) ? 'Today’s plan' : weighsDaily(state) ? 'Weigh-in and today’s plan' : `Today’s plan, and your weigh-in ${weighDaysText(state)}`)}
+      ${row('morningOn', 'morning', 'Morning', !store.weighing(state) ? 'Today’s plan' : weighsDaily(state) ? 'Weigh-in and today’s plan' : `Today’s plan, and your weigh-in ${weighText(state)}`)}
       <li class="lrow" style="cursor:default;flex-wrap:wrap;row-gap:10px">
         <label class="switch"><input type="checkbox" name="meals" value="1" ${r.meals ? 'checked' : ''} aria-label="Meal logging"><span></span></label>
         <span class="body"><span class="title" style="display:block">Meal logging</span><span class="sub" style="display:block">45 min after each meal in <a href="#/settings/day">your day</a></span></span></li>
@@ -60,7 +60,7 @@ function remindersHtml(state) {
       ${row('friendsOn', null, 'Friends joining & cheers', 'When someone joins your activity or sends a cheer (shared calendar, Android app)')}
       ${row('checkin', 'checkinAt', 'Weekly check-in', DAY_NAMES[Number(r.checkinDay)] + 's')}
     </ul></div>
-    <label class="field"><span>Check-in day</span><select name="checkinDay">${DAY_NAMES.map((d, i) => `<option value="${i}" ${Number(r.checkinDay) === i ? 'selected' : ''}>${d}</option>`).join('')}</select>${store.weighing(state) && weighFreq(state) === 'checkin' ? '<span class="hint">Your weekly weigh-in is on this day too.</span>' : ''}</label>
+    <label class="field"><span>Check-in day</span><select name="checkinDay">${DAY_NAMES.map((d, i) => `<option value="${i}" ${Number(r.checkinDay) === i ? 'selected' : ''}>${d}</option>`).join('')}</select>${!store.weighing(state) || weighsDaily(state) ? '' : `<span class="hint">Your weigh-in follows this day: you weigh in ${weighText(state)}.</span>`}</label>
     <div class="action-bar"><button type="button" class="btn ghost" data-action="testNotify">Send a test</button><button class="btn primary">Save</button></div>
     ${reminderStatus ? `<p class="muted" style="font-size:var(--text-sm)" role="status">${esc(reminderStatus)}</p>` : ''}`;
 }
@@ -70,23 +70,21 @@ function trackOption(name, on, title, sub, attrs = '') {
   return `<label class="option"><input type="checkbox" name="${name}" value="1" ${on ? 'checked' : ''} ${attrs}><div><strong>${title}</strong><small class="muted">${sub}</small></div></label>`;
 }
 
-/** How often you weigh in, under "Weight check": every day, on your check-in day, or on days you choose. */
+/** How often you weigh in, under "Weight check": daily, weekly (your check-in day) or monthly. */
 function weighFreqHtml(state) {
   const freq = weighFreq(state);
   const day = DAY_NAMES[checkinDay(state)];
-  const picked = freq === 'days' ? weighDays(state) : [checkinDay(state)];
-  const choices = [['daily', 'Every day'], ['checkin', `Weekly, on ${day}`], ['days', 'Days I choose']];
+  const move = 'move it under <a href="#/settings/reminders">Reminders</a>';
   const hints = {
     daily: 'One day’s number swings 1–2 kg with water and salt. Weighing every day evens that out soonest, so the trend is at its steadiest.',
-    checkin: `Once a week, on the day of your weekly check-in (move it under <a href="#/settings/reminders">Reminders</a>). You’re asked for a weigh-in only then. With one number a week, your trend and pace take a few weeks longer to show.`,
-    days: 'You’re asked for a weigh-in only on the days you tick. Fewer weigh-ins mean your trend and pace take longer to show.',
+    weekly: `Every ${day}, the day of your weekly check-in (${move}). You’re asked for a weigh-in only then. With one number a week, your pace takes about three weeks to show.`,
+    monthly: `On the first ${day} of each month, a check-in day (${move}). You’re asked for a weigh-in only then. With one number a month, your pace takes about two months to show.`,
   };
   const habit = state.habits?.active?.some((a) => a.id === 'weigh_daily');
   const extra = `${habit ? ' Your habit “Weigh yourself each morning” is paused meanwhile.' : ''} You can still weigh in on any day from the + button.`;
   return `<div class="weigh-freq" data-weigh-freq ${store.weighing(state) ? '' : 'hidden'}>
       <span class="field-label" id="weigh-freq-label">How often do you weigh in?</span>
-      <div data-change="weighFreqPick" role="radiogroup" aria-labelledby="weigh-freq-label">${chips('weighFreq', choices, freq, { multi: false })}</div>
-      <div data-for="days" ${freq === 'days' ? '' : 'hidden'} style="margin-top:10px"><span class="field-label">Which days?</span>${chips('weighDays', dayChoices(), picked.map(String))}</div>
+      <div data-change="weighFreqPick" role="radiogroup" aria-labelledby="weigh-freq-label">${chips('weighFreq', [['daily', 'Daily'], ['weekly', 'Weekly'], ['monthly', 'Monthly']], freq, { multi: false })}</div>
       ${Object.entries(hints).map(([k, t]) => `<p class="muted" data-for="${k}" ${freq === k ? '' : 'hidden'} style="font-size:var(--text-xs);margin:10px 0 0">${t}${k === 'daily' ? '' : extra}</p>`).join('')}
     </div>`;
 }
@@ -304,7 +302,7 @@ export default {
       const box = el.closest('form')?.querySelector('[data-weigh-freq]');
       if (box) box.hidden = !el.checked;
     },
-    /** Every day / check-in day / days I choose: show that choice's explanation (and the day chips). */
+    /** Daily / Weekly / Monthly: show that choice's explanation. */
     weighFreqPick(el, ev) {
       for (const part of el.closest('[data-weigh-freq]').querySelectorAll('[data-for]')) part.hidden = part.dataset.for !== ev.target.value;
     },
@@ -393,11 +391,8 @@ export default {
         if (data.trackNumbers) {
           p.weighing = !!data.trackWeight;
           p.habitsOnly = !data.trackCalories;
-          // How often you weigh in. "Days I choose" with every day ticked, or none, is simply every day.
-          const days = (data.weighDays || []).map(Number).filter((d) => d >= 0 && d <= 6).sort();
-          if (data.weighFreq === 'checkin') p.weighFreq = 'checkin';
-          else if (data.weighFreq === 'days' && days.length > 0 && days.length < 7) Object.assign(p, { weighFreq: 'days', weighDays: days });
-          else if (data.weighFreq) p.weighFreq = 'daily';
+          // How often you weigh in: daily, weekly (on your check-in day) or monthly.
+          if (WEIGH_FREQS.includes(data.weighFreq)) p.weighFreq = data.weighFreq;
         }
         return st;
       });

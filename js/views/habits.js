@@ -8,7 +8,7 @@ import { daysBetween } from '../engine/util.js';
 import { openSheet, closeSheet, updateSheet } from '../ui/sheet.js';
 import { toggleHabit, habitLevelsHtml } from './sheets.js';
 import { habitLevels, levelIndex } from '../engine/habits.js';
-import { weighDaysText } from '../engine/weigh.js';
+import { weighText } from '../engine/weigh.js';
 
 let filter = 'all';
 const CONNECTOR = /^(after|when|before|as soon|once|while|every|at|on|during|whenever)\b/i;
@@ -144,7 +144,7 @@ export default {
     const full = state.habits.active.length >= MAX_ACTIVE;
     // Habits that wait for a setting (About you → What you track): said out loud, since they still hold a slot.
     const paused = store.habitTracking(state) ? state.habits.active.filter((a) => store.habitHidden(state, a.id)) : [];
-    const pausedWhy = (id) => (id === 'weigh_daily' ? (store.weighing(state) ? `you weigh in ${weighDaysText(state)}` : 'the weight check is off') : 'calorie counting is off');
+    const pausedWhy = (id) => (id === 'weigh_daily' ? (store.weighing(state) ? `you weigh in ${weighText(state)}` : 'the weight check is off') : 'calorie counting is off');
     const suggested = suggestNext(activeIds.concat(state.habits.retired.map((r) => r.id)), state.profile).slice(0, 3);
     const retiredIds = state.habits.retired.map((r) => r.id);
     const own = ownHabits();
