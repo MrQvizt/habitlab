@@ -28,6 +28,40 @@ jobs:
       - name: Browser suites
         run: npm run test:browser
 
+  database-tests:
+    # Supporters, on the database side: who may see and do what, in a scratch Postgres (never the real
+    # project) — then the supporter walkthrough with the app talking to those real functions.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm install --no-save playwright@1.63.0
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - name: SQL access rules, then the app against the real SQL
+        run: tools/sql-tests.sh --browser
+
   build:
     runs-on: ubuntu-latest
     steps:

@@ -119,7 +119,8 @@ public class HabitAlarmPlugin extends Plugin {
     @PluginMethod
     public void friendsSeen(PluginCall call) {
         Double cheer = call.getDouble("cheer", 0.0);
-        FriendsWatch.markSeen(getContext(), call.getArray("signups", new JSArray()), cheer == null ? 0 : cheer.longValue());
+        Double supporter = call.getDouble("supporter", 0.0);
+        FriendsWatch.markSeen(getContext(), call.getArray("signups", new JSArray()), cheer == null ? 0 : cheer.longValue(), supporter == null ? 0 : supporter.longValue());
         call.resolve();
     }
 

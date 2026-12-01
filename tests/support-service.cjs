@@ -1,0 +1,201 @@
+// The service behind tests/support.cjs: Supabase Auth and the hl_* functions, two ways.
+//   standIn()   the rules of supabase/supporters.sql written out in a few lines of JavaScript —
+//               needs nothing, so it runs everywhere (CI's browser suites use it).
+//   postgres()  the real SQL: every call runs the actual function in a scratch Postgres that
+//               tools/sql-tests.sh set up, as the role (anon / logged in) the app would have.
+//               Used when HL_PG is set, to prove the app and the SQL agree on names, types and rules.
+// Both answer rpc(fn, body, userEmail) with a value or { __status, message }, and can be looked
+// into (peek) and tampered with (poke) by the tests. Accounts are kept here in both cases.
+const { spawnSync } = require('child_process');
+
+const SECTIONS = ['streak', 'habits', 'move', 'weight'];
+const NEED_LOGIN = ['hl_follow', 'hl_unfollow', 'hl_following', 'hl_join_me', 'hl_leave', 'hl_my_data', 'hl_save_my_data', 'hl_delete_my_data'];
+const fail = (message, status = 400) => ({ __status: status, message });
+
+function standIn() {
+  const cals = {};
+  const data = {};
+  let seq = 1;
+  const owner = (b) => (cals[b.p_id]?.key === b.p_key ? cals[b.p_id] : null);
+  const prune = (c) => {
+    c.progress = Object.fromEntries(Object.entries(c.progress).filter(([k]) => c.supporters.some((s) => s.access.includes(k))));
+  };
+  const going = (c, ev) => c.signups.filter((s) => s.event === ev).length;
+  const fns = {
+    hl_publish(b) {
+      const c = (cals[b.p_id] ||= { key: b.p_key, name: '', events: [], progress: {}, progressAt: null, supporters: [], signups: [], cheers: [] });
+      if (c.key !== b.p_key) return fail('not allowed');
+      c.name = b.p_name;
+      c.events = b.p_events;
+      return null;
+    },
+    hl_unpublish(b) {
+      if (owner(b)) delete cals[b.p_id];
+      return null;
+    },
+    hl_calendar: (b) => (cals[b.p_id] ? { name: cals[b.p_id].name, events: cals[b.p_id].events.map((e) => ({ ...e, going: going(cals[b.p_id], e.id) })) } : null),
+    hl_join(b) {
+      const c = cals[b.p_id];
+      if (!c?.events.some((e) => e.id === b.p_event)) return fail('This activity is no longer on the calendar');
+      if (!c.signups.some((s) => s.event === b.p_event && s.name.toLowerCase() === b.p_name.toLowerCase())) c.signups.push({ event: b.p_event, name: b.p_name, at: new Date().toISOString(), user: null });
+      return { going: going(c, b.p_event) };
+    },
+    hl_cheer(b) {
+      const c = cals[b.p_id];
+      if (!c) return fail('This calendar isn’t shared any more');
+      c.cheers.unshift({ id: seq++, name: b.p_name, message: b.p_message, at: new Date().toISOString() });
+      return null;
+    },
+    hl_signups: (b) => (owner(b) ? owner(b).signups.map(({ event, name, at }) => ({ event, name, at })) : []),
+    hl_cheers: (b) => (owner(b) ? owner(b).cheers : []),
+    hl_supporters: (b) => (owner(b) ? owner(b).supporters.map(({ id, name, access, at }) => ({ id, name, access, at })) : []),
+    hl_set_supporter(b) {
+      const s = owner(b)?.supporters.find((x) => x.id === b.p_supporter);
+      if (!s) return fail('not allowed');
+      if (!b.p_access.every((a) => SECTIONS.includes(a))) return fail('bad access');
+      s.access = [...new Set(b.p_access)].sort();
+      prune(owner(b));
+      return null;
+    },
+    hl_remove_supporter(b) {
+      const c = owner(b);
+      const s = c?.supporters.find((x) => x.id === b.p_supporter);
+      if (!s) return fail('not allowed');
+      c.supporters = c.supporters.filter((x) => x !== s);
+      c.signups = c.signups.filter((x) => x.user !== s.user);
+      prune(c);
+      return null;
+    },
+    hl_publish_progress(b) {
+      const c = owner(b);
+      if (!c) return fail('not allowed');
+      c.progress = Object.fromEntries(Object.entries(b.p_progress).filter(([k, v]) => SECTIONS.includes(k) && v && typeof v === 'object' && c.supporters.some((s) => s.access.includes(k))));
+      c.progressAt = new Date().toISOString();
+      return null;
+    },
+    // ---- logged in ----
+    hl_follow(b, u) {
+      const c = cals[b.p_id];
+      if (!c) return fail('This link isn’t shared any more');
+      const mine = c.supporters.find((s) => s.user === u);
+      if (mine) mine.name = b.p_name;
+      else c.supporters.push({ id: seq++, user: u, name: b.p_name, access: [], at: new Date().toISOString() });
+      return { id: b.p_id, name: c.name };
+    },
+    hl_unfollow(b, u) {
+      const c = cals[b.p_id];
+      if (!c) return null;
+      c.supporters = c.supporters.filter((s) => s.user !== u);
+      c.signups = c.signups.filter((s) => s.user !== u);
+      prune(c);
+      return null;
+    },
+    hl_following: (b, u) => Object.entries(cals).filter(([, c]) => c.supporters.some((s) => s.user === u)).map(([id, c]) => {
+      const s = c.supporters.find((x) => x.user === u);
+      return {
+        id, name: c.name, me: s.name, since: s.at, access: s.access,
+        progress: Object.fromEntries(Object.entries(c.progress).filter(([k]) => s.access.includes(k))),
+        progress_at: s.access.length ? c.progressAt : null,
+        events: c.events.map((e) => ({ ...e, going: going(c, e.id), mine: c.signups.some((g) => g.event === e.id && g.user === u) })),
+      };
+    }),
+    hl_join_me(b, u) {
+      const c = cals[b.p_id];
+      const s = c?.supporters.find((x) => x.user === u);
+      if (!s) return fail('You’re not supporting this person any more');
+      if (!c.events.some((e) => e.id === b.p_event)) return fail('This activity is no longer on the calendar');
+      if (!c.signups.some((g) => g.event === b.p_event && g.user === u)) c.signups.push({ event: b.p_event, name: s.name, at: new Date().toISOString(), user: u });
+      return { going: going(c, b.p_event) };
+    },
+    hl_leave(b, u) {
+      const c = cals[b.p_id];
+      if (c) c.signups = c.signups.filter((g) => !(g.event === b.p_event && g.user === u));
+      return { going: c ? going(c, b.p_event) : 0 };
+    },
+    hl_my_data: (b, u) => data[u] || null,
+    hl_save_my_data(b, u) {
+      data[u] = { data: b.p_data, saved_at: b.p_saved_at };
+      return new Date().toISOString();
+    },
+  };
+  return {
+    kind: 'stand-in',
+    addUser() {},
+    rpc(fn, body, user) {
+      if (!fns[fn]) return fail(`no function ${fn}`, 404);
+      if (NEED_LOGIN.includes(fn) && !user) return fail(`permission denied for function ${fn}`, 401);
+      return fns[fn](body, user);
+    },
+    /** What is stored for a calendar. */
+    peek(id) {
+      const c = cals[id];
+      return c ? { name: c.name, events: c.events.map((e) => e.id), progress: c.progress, signups: c.signups.map(({ event, name, user }) => ({ event, name, user })), supporters: c.supporters.map(({ name, user, access }) => ({ name, user, access })), cheers: c.cheers.map(({ name, message }) => ({ name, message })) } : null;
+    },
+    /** Put hostile text where a person's name and their summary are stored. */
+    poke(id, { name, habitTitle, streakTitle }) {
+      const c = cals[id];
+      if (name != null) c.name = name;
+      if (habitTitle != null && c.progress.habits) c.progress.habits.list[0].title = habitTitle;
+      if (streakTitle != null && c.progress.streak) c.progress.streak.title = streakTitle;
+    },
+  };
+}
+
+function postgres(conn) {
+  const args = conn.split(/\s+/).filter(Boolean);
+  const psql = (sql) => {
+    const r = spawnSync('psql', [...args, '-X', '-A', '-t', '-q', '-v', 'ON_ERROR_STOP=1', '-f', '-'], { input: sql, encoding: 'utf8' });
+    if (r.status !== 0) throw new Error(((r.stderr || '').match(/ERROR:\s*(.*)/) || [null, r.stderr || 'psql failed'])[1].trim());
+    return r.stdout;
+  };
+  const lit = (v) => `'${String(v).replace(/'/g, "''")}'`;
+  const one = (sql) => JSON.parse(psql(`select '@@' || (${sql})::text;`).split('\n').find((l) => l.startsWith('@@')).slice(2));
+  // The functions as the database has them: argument names and types, and what they return.
+  const sig = Object.fromEntries(one(`select json_agg(json_build_object('fn', p.proname, 'names', coalesce(p.proargnames, '{}'), 'types', (select coalesce(json_agg(t::regtype::text order by n), '[]') from unnest(p.proargtypes::oid[]) with ordinality as x(t, n)), 'ret', p.prorettype::regtype::text))
+    from pg_proc p join pg_namespace ns on ns.oid = p.pronamespace where ns.nspname = 'public' and p.proname like 'hl\\_%'`).map((f) => [f.fn, f]));
+  const ids = {}; // email → the account's id
+  return {
+    kind: 'postgres',
+    addUser(email) {
+      ids[email] = one('select to_json(gen_random_uuid())');
+      psql(`insert into auth.users (id, email) values (${lit(ids[email])}, ${lit(email)});`);
+    },
+    rpc(fn, body, user) {
+      const f = sig[fn];
+      // Like the real API: the function must exist with exactly these argument names.
+      if (!f || Object.keys(body).sort().join() !== [...f.names].sort().join()) return fail(`Could not find the function public.${fn}(${Object.keys(body).join(', ')}) in the schema cache`, 404);
+      const list = f.names.map((n, i) => {
+        const v = body[n];
+        const t = f.types[i];
+        return `${n} => ${v === null ? 'null' : t === 'jsonb' ? lit(JSON.stringify(v)) : t.endsWith('[]') ? `array[${v.map(lit).join(',')}]` : lit(v)}::${t}`;
+      }).join(', ');
+      const call = `public.${fn}(${list})`;
+      try {
+        const out = psql(`begin; set local role ${user ? 'authenticated' : 'anon'}; select set_config('request.jwt.claim.sub', ${lit(user ? ids[user] : '')}, true);
+          ${f.ret === 'void' ? `select ${call}; select '@@null';` : `select '@@' || coalesce(to_jsonb(${call}), 'null'::jsonb)::text;`} commit;`);
+        return JSON.parse(out.split('\n').find((l) => l.startsWith('@@')).slice(2));
+      } catch (e) {
+        return fail(e.message, /permission denied/.test(e.message) ? 401 : 400);
+      }
+    },
+    peek(id) {
+      const emails = Object.fromEntries(Object.entries(ids).map(([e, u]) => [u, e]));
+      const c = one(`select to_json(x) from (select c.name, c.progress,
+        (select coalesce(json_agg(e.id), '[]') from hl.events e where e.calendar_id = c.id) as events,
+        (select coalesce(json_agg(json_build_object('event', g.event_id, 'name', g.name, 'user', g.user_id) order by g.id), '[]') from hl.signups g where g.calendar_id = c.id) as signups,
+        (select coalesce(json_agg(json_build_object('name', s.name, 'user', s.user_id, 'access', s.access) order by s.id), '[]') from hl.supporters s where s.calendar_id = c.id) as supporters,
+        (select coalesce(json_agg(json_build_object('name', h.name, 'message', h.message) order by h.id desc), '[]') from hl.cheers h where h.calendar_id = c.id) as cheers
+        from (select 1) o left join hl.calendars c on c.id = ${lit(id)}) x`);
+      if (!c?.name && !c?.events?.length) return null;
+      for (const k of ['signups', 'supporters']) for (const r of c[k]) r.user = r.user ? emails[r.user] || r.user : null;
+      return c;
+    },
+    poke(id, { name, habitTitle, streakTitle }) {
+      if (name != null) psql(`update hl.calendars set name = ${lit(name)} where id = ${lit(id)};`);
+      if (habitTitle != null) psql(`update hl.calendars set progress = jsonb_set(progress, '{habits,list,0,title}', to_jsonb(${lit(habitTitle)}::text)) where id = ${lit(id)} and progress ? 'habits';`);
+      if (streakTitle != null) psql(`update hl.calendars set progress = jsonb_set(progress, '{streak,title}', to_jsonb(${lit(streakTitle)}::text)) where id = ${lit(id)} and progress ? 'streak';`);
+    },
+  };
+}
+
+module.exports = { standIn, postgres };

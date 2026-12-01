@@ -21,6 +21,7 @@ create table hl.events (
   place text not null default '' check (char_length(place) <= 80),
   kind text not null default 'other' check (kind ~ '^[a-z]{1,12}$'),
   notes text not null default '' check (char_length(notes) <= 140),
+  dur smallint check (dur is null or dur between 5 and 720), -- length in minutes (added by the later migration shared_event_length)
   primary key (calendar_id, id)
 );
 create table hl.signups (

@@ -307,8 +307,13 @@ export function sanitize(s) {
     ...(e.repeat && typeof e.repeat === 'object' && ['daily', 'weekly', 'biweekly', 'monthly'].includes(e.repeat.freq) ? { repeat: { freq: e.repeat.freq, ...(Array.isArray(e.repeat.days) ? { days: [...new Set(e.repeat.days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort() } : {}), ...(ISO.test(e.repeat.until || '') ? { until: e.repeat.until } : {}) }, ...(Array.isArray(e.skip) ? { skip: e.skip.filter((d) => ISO.test(d)).slice(-200) } : {}) } : {}),
   }));
   const sh = s.share;
-  if (sh && typeof sh === 'object' && /^[0-9a-f-]{36}$/i.test(sh.id || '') && /^[0-9a-f]{32,64}$/.test(sh.key || '')) s.share = { id: sh.id, key: sh.key, name: String(sh.name || '').slice(0, 40), ...(num(sh.seen, 1, 1e15, 0) ? { seen: num(sh.seen, 1, 1e15, 0) } : {}), ...(typeof sh.inboxSeen === 'string' && !Number.isNaN(Date.parse(sh.inboxSeen)) ? { inboxSeen: sh.inboxSeen } : {}) };
+  if (sh && typeof sh === 'object' && /^[0-9a-f-]{36}$/i.test(sh.id || '') && /^[0-9a-f]{32,64}$/.test(sh.key || '')) s.share = { id: sh.id, key: sh.key, name: String(sh.name || '').slice(0, 40), ...(num(sh.seen, 1, 1e15, 0) ? { seen: num(sh.seen, 1, 1e15, 0) } : {}), ...(typeof sh.inboxSeen === 'string' && !Number.isNaN(Date.parse(sh.inboxSeen)) ? { inboxSeen: sh.inboxSeen } : {}), ...(num(sh.supSeen, 1, 1e15, 0) ? { supSeen: num(sh.supSeen, 1, 1e15, 0) } : {}) };
   else delete s.share;
+  // A supporter's account on this phone: the name the people you support see. With no plan of your
+  // own (no profile) the app opens on the people you support instead of on Today.
+  const su = s.supporter;
+  if (su && typeof su === 'object' && !Array.isArray(su)) s.supporter = { name: typeof su.name === 'string' ? su.name.trim().slice(0, 40) : '' };
+  else delete s.supporter;
   // Plan tomorrow: how each day went, and the if-then plans made for the next one.
   s.reflect = dateMap(s.reflect, (v) => cleanReflect(v)); // also the three evening questions and habits you said you missed (js/engine/diary.js)
   s.diary = cleanDiary(s.diary); // your diary: [{id, date, time?, text}]

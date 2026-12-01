@@ -12,6 +12,9 @@ const url = process.argv[2] || 'file://' + path.join(__dirname, '..', 'www', 'in
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  // The shared-calendar part below gives the app a link: answer its questions here ("nobody yet")
+  // instead of letting a test call the real service.
+  await page.route('https://jwjabhcebwnzhfphsuwg.supabase.co/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
   await page.addInitScript(() => {
     const calls = (window.__ln = { schedule: [], cancel: [], channels: [], listeners: {}, perm: 'prompt' });
     const ln = {

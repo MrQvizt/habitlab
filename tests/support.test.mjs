@@ -1,0 +1,141 @@
+// Supporters: the summary a person's phone publishes (only what was asked for, never the weight
+// itself), how untrusted summaries are cleaned on arrival, links, and what the store keeps.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { SECTION_IDS, progressSummary, cleanProgress, cleanPeople, cleanAccess, linkId, headline } from '../js/engine/support.js';
+import { emptyState, migrate, game, weighing, visibleHabits, trendWeight, ensureProgress, schedule } from '../js/store.js';
+import { addDays } from '../js/engine/util.js';
+import { HABITS } from '../js/data/habits.js';
+
+const TODAY = '2026-11-19'; // a Thursday
+
+function person() {
+  const s = emptyState();
+  s.profile = { sex: 'female', age: 40, heightCm: 165, weightKg: 100, activity: 'sedentary', pace: 'steady', phase: 'lose', startDate: '2026-11-02', startWeightKg: 100, units: 'metric', medical: [], equipment: [], limitations: [], daysAvailable: [0, 2, 4] };
+  s.weights = [{ date: '2026-11-02', kg: 100 }, { date: '2026-11-10', kg: 98.6 }, { date: '2026-11-18', kg: 97.4 }];
+  const walk = HABITS.find((h) => h.id === 'walk_after_meal');
+  s.habits.active = [{ id: walk.id, cue: walk.cue, started: '2026-11-02', automaticity: null }];
+  // Done (in full) on three of the last seven days, a smaller version once.
+  s.habits.log = { [addDays(TODAY, -6)]: { [walk.id]: true }, [addDays(TODAY, -3)]: { [walk.id]: 1 }, [addDays(TODAY, -1)]: { [walk.id]: true }, [TODAY]: { [walk.id]: true } };
+  s.workouts.log = { [addDays(TODAY, -2)]: [{ kind: 'cardio', mode: 'walk', minutes: 30, intensity: 'moderate' }, { kind: 'strength', variant: 'A', minutes: 25 }], [addDays(TODAY, -10)]: [{ kind: 'cardio', mode: 'walk', minutes: 90, intensity: 'moderate' }] };
+  return ensureProgress(migrate(s));
+}
+
+/** What the app passes in (js/share.js summaryFor). */
+function derived(s, date = TODAY) {
+  const plan = schedule(s, date);
+  return { today: date, game: game(s, date), habits: visibleHabits(s), weighing: weighing(s), trendKg: trendWeight(s), cardioMin: plan.cardioMin, strengthPlanned: plan.schedule.reduce((n, d) => n + d.items.filter((i) => i.kind === 'strength').length, 0) };
+}
+
+test('the summary holds only the parts asked for', () => {
+  const s = person();
+  assert.deepEqual(progressSummary(s, [], derived(s)), {});
+  assert.deepEqual(Object.keys(progressSummary(s, ['streak'], derived(s))), ['streak']);
+  assert.deepEqual(Object.keys(progressSummary(s, ['move', 'habits'], derived(s))).sort(), ['habits', 'move']);
+  assert.deepEqual(Object.keys(progressSummary(s, [...SECTION_IDS, 'diary', 'meals'], derived(s))).sort(), ['habits', 'move', 'streak', 'weight']);
+});
+
+test('streak, habits and movement say what happened', () => {
+  const s = person();
+  const p = progressSummary(s, SECTION_IDS, derived(s));
+  assert.equal(p.streak.since, '2026-11-02');
+  assert.ok(p.streak.level >= 1 && p.streak.days >= 1 && typeof p.streak.title === 'string');
+  assert.equal(p.habits.day, TODAY);
+  assert.equal(p.habits.list.length, 1);
+  assert.equal(p.habits.list[0].title, HABITS.find((h) => h.id === 'walk_after_meal').title);
+  assert.deepEqual(p.habits.list[0].week, [2, 0, 0, 1, 0, 2, 2], 'the last seven days, oldest first: whole habit, a smaller version, or not done');
+  assert.equal(p.move.minutes, 30, 'this week only (the long walk the week before is not counted)');
+  assert.equal(p.move.strength, 1);
+  assert.equal(p.move.sessions, 2);
+  assert.ok(p.move.goal >= 30);
+});
+
+test('weight is a change since the start — never the weight, and not at all without "Weight check"', () => {
+  const s = person();
+  const p = progressSummary(s, ['weight'], derived(s));
+  assert.deepEqual(Object.keys(p.weight).sort(), ['change', 'units']);
+  assert.ok(p.weight.change < 0 && p.weight.change > -5, `a loss of a few kg since the start: ${p.weight.change}`);
+  const text = JSON.stringify(progressSummary(s, SECTION_IDS, derived(s)));
+  for (const kg of ['100', '98.6', '97.4']) assert.ok(!text.includes(`:${kg}`), `the summary must not carry a weigh-in (${kg})`);
+  assert.ok(!/kcal|heightCm|age|sex|medical|diary/.test(text), 'nor anything about food, body or health');
+  // Weight check switched off (or a safety block): no weight, whatever a supporter was given.
+  const off = { ...s, profile: { ...s.profile, weighing: false } };
+  assert.equal(progressSummary(off, SECTION_IDS, derived(off)).weight, undefined);
+  const young = { ...s, profile: { ...s.profile, age: 16 } }; // safety screening blocks weight for under-18s
+  assert.equal(weighing(young), false);
+  assert.equal(progressSummary(young, SECTION_IDS, derived(young)).weight, undefined);
+});
+
+test('sample data and habits that are switched off are not shown', () => {
+  const s = person();
+  const demo = { ...s, profile: { ...s.profile, demo: true } };
+  assert.deepEqual(progressSummary(demo, SECTION_IDS, derived(demo)), {});
+  const noHabits = { ...s, profile: { ...s.profile, habitTracking: false } };
+  assert.equal(progressSummary(noHabits, SECTION_IDS, derived(noHabits)).habits, undefined);
+  assert.deepEqual(progressSummary(emptyState(), SECTION_IDS, { today: TODAY }), {}, 'nobody yet: nothing');
+});
+
+test('a summary from the service is cleaned: known parts, expected types, bounded sizes', () => {
+  const dirty = {
+    streak: { days: '12', level: 1e9, title: '<b>'.repeat(40), since: 'yesterday', extra: 'x' },
+    habits: { day: '2026-11-19', list: [{ title: 'A'.repeat(200), week: [2, 9, -1, 'x', 1], streak: -4 }, { title: '' }, 'nope', { title: 'b' }, { title: 'c' }, { title: 'd' }] },
+    move: { minutes: 1e9, goal: 'lots', sessions: 3.6, strength: null },
+    weight: { change: -9999, units: 'stone', kg: 97.4 },
+    diary: { text: 'private' },
+    meals: [1, 2, 3],
+  };
+  const p = cleanProgress(dirty);
+  assert.deepEqual(Object.keys(p).sort(), ['habits', 'move', 'streak', 'weight']);
+  assert.deepEqual(p.streak, { days: 12, level: 999, title: '<b>'.repeat(40).slice(0, 30), since: '' });
+  assert.equal(p.habits.list.length, 3, 'at most three habits, none without a title');
+  assert.equal(p.habits.list[0].title.length, 80);
+  assert.deepEqual(p.habits.list[0].week, [2, 2, 0, 0, 1, 0, 0]);
+  assert.equal(p.habits.list[0].streak, 0);
+  assert.deepEqual(p.move, { minutes: 20000, goal: 0, sessions: 4, strength: 0, strengthGoal: 0 });
+  assert.deepEqual(p.weight, { change: -300, units: 'metric' });
+  for (const junk of [null, 'x', 7, [], { streak: 'no', habits: { list: 'no' }, move: [], weight: { change: 'heavy' } }]) assert.deepEqual(cleanProgress(junk), {});
+});
+
+test('the people you support are cleaned the same way', () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  const people = cleanPeople([
+    { id, name: '  Alex  ', me: 'Sam', since: '2026-11-01T10:00:00Z', access: ['streak', 'diary', 'weight'], progress: { streak: { days: 3, level: 2 }, secret: { a: 1 } }, progress_at: '2026-11-19T08:00:00Z',
+      events: [{ id: 'ev1', title: 'Walk', date: '2026-11-20', time: '18:00', place: 'Lake', kind: 'walk', notes: '', dur: 60, going: 2, mine: true }, { id: 'bad id!', title: 'x', date: '2026-11-20' }, { id: 'ev2', title: 'No date' }, { id: 'ev3', title: 'Odd', date: '2026-11-21', time: '25:99', kind: 'hacking', going: -3, mine: 'yes' }] },
+    { id: 'not-a-link', name: 'Nobody' },
+    null,
+  ]);
+  assert.equal(people.length, 1);
+  const p = people[0];
+  assert.equal(p.name, 'Alex');
+  assert.deepEqual(p.access, ['streak', 'weight']);
+  assert.deepEqual(Object.keys(p.progress), ['streak']);
+  assert.equal(p.progressAt, '2026-11-19T08:00:00Z');
+  assert.deepEqual(p.events.map((e) => e.id), ['ev1', 'ev3']);
+  assert.deepEqual(p.events[1], { id: 'ev3', title: 'Odd', date: '2026-11-21', time: '', place: '', kind: 'other', notes: '', going: 0, mine: false });
+  assert.deepEqual(cleanPeople(cleanPeople([{ id, name: 'Alex', progress_at: '2026-11-19T08:00:00Z' }])), cleanPeople([{ id, name: 'Alex', progress_at: '2026-11-19T08:00:00Z' }]), 'the copy kept on the phone reads back the same');
+  assert.deepEqual(cleanPeople('nope'), []);
+  assert.equal(headline(p), '3-day streak · 2 activities to join');
+  assert.equal(headline({ progress: {}, events: [] }), '');
+});
+
+test('a pasted link gives the calendar id', () => {
+  const id = '0a1b2c3d-1111-4111-8111-abcdefabcdef';
+  assert.equal(linkId(`https://habitlab-eight.vercel.app/#/join/${id}`), id);
+  assert.equal(linkId(`  Here it is: https://habitlab-eight.vercel.app/#/join/${id.toUpperCase()} — see you!`), id);
+  assert.equal(linkId(id), id);
+  assert.equal(linkId('https://habitlab-eight.vercel.app/'), '');
+  assert.equal(linkId(''), '');
+  assert.equal(linkId(null), '');
+  assert.deepEqual(cleanAccess(['weight', 'streak', 'x', 'streak']), ['streak', 'weight']);
+  assert.deepEqual(cleanAccess('streak'), []);
+});
+
+test('the store keeps a supporter’s name and what you have seen, and nothing odd', () => {
+  const s = migrate({ ...emptyState(), supporter: { name: `  ${'S'.repeat(60)}  `, role: 'admin' }, share: { id: '11111111-1111-4111-8111-111111111111', key: 'a'.repeat(48), name: 'Alex', supSeen: 12, extra: true } });
+  assert.deepEqual(s.supporter, { name: 'S'.repeat(40) });
+  assert.equal(s.share.supSeen, 12);
+  assert.equal(s.share.extra, undefined);
+  assert.equal(migrate({ ...emptyState(), supporter: 'yes' }).supporter, undefined);
+  assert.equal(migrate({ ...emptyState(), supporter: ['Sam'] }).supporter, undefined);
+  assert.equal(migrate(emptyState()).supporter, undefined, 'most people are not supporters');
+});

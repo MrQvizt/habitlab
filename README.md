@@ -3,9 +3,13 @@
 An evidence-based, adaptive habit coach for adults with overweight or obesity who want to lose weight and keep it off.
 It builds a **meal plan**, a **workout plan** and a small set of **habits**, and adjusts all three from a weekly check-in.
 
-- **No server, no account, no tracking.** Plain HTML, CSS and JavaScript modules. All data stays on the device
+- **No account needed, no tracking.** Plain HTML, CSS and JavaScript modules. Your data stays on the device
   (`localStorage`, mirrored to native storage in the Android app), with export/import for backups. Works offline
-  and installs as a PWA. The app makes no network requests.
+  and installs as a PWA. The app only talks to a server for the things you switch on: saving your progress to
+  an account, a link friends can join you through, and what you choose to show a supporter.
+- **Two ways in.** The welcome screen ends in a choice: **Get started** builds a plan of your own;
+  **Support someone** makes a supporter's account for cheering on a friend or family member
+  ([Supporters](#supporters-two-kinds-of-account)).
 - **Built from the research.** [`RESEARCH.md`](RESEARCH.md) is the evidence brief (102 cited sources). It ends with
   26 design rules, and the code implements them. The in-app **Learn** section explains each one in plain language.
 
@@ -127,6 +131,51 @@ the three evening questions next to anything you write yourself, and a day can b
 Everything to get ready is a reminder you tick off, collected under **Before bed** on the summary, with tomorrow
 at a glance. Planning earns XP once per evening. The next morning Today lists what must leave the house with you.
 
+## Supporters: two kinds of account
+
+Changing habits is easier with someone in your corner. So there are two kinds of account
+(`js/account.js`, `js/support.js`, `js/views/support.js`, `js/views/supporters.js`):
+
+- **Your own plan** — everything above. An account is optional and only saves your progress online.
+- **A supporter's account** — no plan to fill in. A first name, an email and a password, then the app opens on
+  **the people you support**:
+  - *How it's going:* the parts that person has chosen to show you.
+  - *Join them:* the walks and activities they opened to friends, one tap to join under your name, add it to
+    your own calendar, or say you can't make it after all. Your joins follow your account to any phone.
+  - *Send a cheer:* it lands in their inbox. The screen suggests cheering the effort, not the scale.
+
+**How two people connect.** The person with the plan has a link (You → Supporters, the same link as their shared
+calendar). A supporter pastes it into their app, or opens it and taps *Create a supporter account* — the link
+is then followed as soon as the account exists, even if the confirmation email opens in another browser.
+Without an account the link still works as before: join an activity or send a cheer with just a first name.
+
+**The person chooses what each supporter sees** (You → Supporters → tap a name). A new supporter sees only the
+activities marked *Open to friends*. Four things can be switched on, per supporter:
+
+| Switch | What the supporter sees |
+| --- | --- |
+| Streak and level | Day streak, level, days since the start |
+| Habits | The habits being built and the last seven days of each (done, a smaller version, not done) |
+| Movement | This week's active minutes and strength sessions against the plan |
+| Weight change | The trend's change since the start — never the weight itself. Not offered while "Weight check" is off |
+
+Never shared: what you eat, calories, your weight, your diary, your health answers.
+
+How it's kept private:
+- The phone publishes a short summary holding **only the parts at least one supporter may see**, and nothing at
+  all while nobody may see anything. The server drops anything else it is sent.
+- Each supporter is given only their own parts. Switching something off, removing a supporter, or a supporter
+  leaving removes it from what is stored, not just from what is shown.
+- A supporter is removed with one tap; their joins go with them. If they follow the link again they start
+  with nothing.
+- Sample (demo) data is never shown to supporters.
+
+Someone with a plan of their own can support a friend too (You → Support someone), and a supporter can start a
+plan later and keeps supporting the same people.
+
+Server side: `supabase/supporters.sql` — locked tables, one function per action. The person's functions need
+their calendar's secret key; a supporter's need a login.
+
 ## What it does
 
 | Area | How it adapts |
@@ -145,22 +194,27 @@ at a glance. Planning earns XP once per evening. The next morning Today lists wh
 
 ```
 js/engine/   pure logic (no DOM): calc, trend, meals, workouts, habits, adjust, safety, game (XP),
-             journey, body (Body Wrap rings and levels), alarms, reminders, schedule, prep (the evening plan)
+             journey, body (Body Wrap rings and levels), alarms, reminders, schedule, prep (the evening plan),
+             support (the summary a supporter may see)
 js/data/     foods, recipes, exercises, habits, hobbies (836, 2024 Compendium), learn cards,
              affirmations, melodies
 js/views/    one module per screen; render() returns HTML, actions handle events
 js/store.js  state, persistence, sanitising and derived values (targets, plans, schedules)
+js/account.js, sync.js, share.js, support.js   your account, merging two copies of your data, your shared
+             link and supporters, and (for a supporter) the people you support
+supabase/    the server side: locked tables and the functions the app may call
 android/     Capacitor shell + native alarm clock (app/src/main/java/.../alarm)
-tests/       unit tests (*.test.mjs) and browser suites (*.cjs)
+tests/       unit tests (*.test.mjs), browser suites (*.cjs) and database checks (*.sql)
 tools/       build.mjs (bundler + security headers), serve.mjs, browser-tests.mjs, heavy-state.mjs
 ```
 
 ## Tests
 
 ```bash
-npm test                      # 85 unit tests: engines, store, fuzzing, performance budgets, build/CSP check
-npm run build && npm run test:browser   # 17 browser suites against the production build + headers
+npm test                      # 106 unit tests: engines, store, fuzzing, performance budgets, build/CSP check
+npm run build && npm run test:browser   # 18 browser suites against the production build + headers
 cd android && ./gradlew testDebugUnitTest   # native alarm scheduling (incl. daylight saving)
+tools/sql-tests.sh --browser  # supporters: the SQL in a scratch Postgres, then the app against it (PGHOST/PGUSER…)
 ```
 
 Browser suites need Playwright and axe-core: `npm install --no-save playwright@1.63.0 axe-core@4.10.2 && npx playwright install chromium`.
@@ -178,8 +232,9 @@ Browser suites need Playwright and axe-core: `npm install --no-save playwright@1
 | `food` | Grams and household units, build-it meals, your own foods, saved meals, swap chooser, moved meal times |
 | `textfit` | Every screen and sheet with Android's font size at 130% (360 px) and at 320 px: no cut-off, spilling or overlapping text |
 | `plan` | Plan tomorrow step by step: how today went, habits, meals (lunchbox, eating out, times), movement, if-then plans, the alarm, tonight's checklist; where "Log it" and "Plan tomorrow" lead |
+| `support` | The two kinds of account: sign up as a supporter, follow a link, see only what was switched on, join, leave, cheer; access taken back, a supporter removed, a new phone, following from the link page and from the confirmation email. `tests/supporters.sql` proves the same rules in the database, and `tools/sql-tests.sh --browser` runs this walkthrough against that real SQL |
 
-CI (`.github/workflows/android.yml`) runs all three layers on every push and pull request.
+CI (`.github/workflows/android.yml`) runs all of it on every push and pull request.
 Release, deployment and rollback: see [`RELEASE.md`](RELEASE.md).
 
 ## Data and fonts

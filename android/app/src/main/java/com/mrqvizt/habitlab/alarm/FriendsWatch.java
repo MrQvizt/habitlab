@@ -28,9 +28,9 @@ import java.util.Set;
 
 /**
  * Friends on your shared calendar: about every 15 minutes (inexact, battery-friendly, even when the
- * app is closed) ask the calendar service who's joining and who sent a cheer, and show a
- * notification for anything new. Uses only your own calendar id and key, kept on this phone.
- * Things you already saw in the app are marked seen, so they don't notify twice.
+ * app is closed) ask the calendar service who's joining, who sent a cheer and who has started
+ * supporting you, and show a notification for anything new. Uses only your own calendar id and key,
+ * kept on this phone. Things you already saw in the app are marked seen, so they don't notify twice.
  */
 public final class FriendsWatch {
     static final String ACTION_CHECK = "com.mrqvizt.habitlab.friends.CHECK";
@@ -53,7 +53,7 @@ public final class FriendsWatch {
         if (!on || id == null || key == null) {
             e.putBoolean("on", false);
         } else {
-            if (!id.equals(prefs(c).getString("id", ""))) e.remove("seen").remove("cheer").putBoolean("baselined", false);
+            if (!id.equals(prefs(c).getString("id", ""))) e.remove("seen").remove("cheer").remove("supporter").putBoolean("baselined", false);
             e.putBoolean("on", true).putString("id", id).putString("key", key);
             if (titles != null) e.putString("titles", titles.toString());
         }
@@ -62,13 +62,14 @@ public final class FriendsWatch {
     }
 
     /** From the app: what you've already seen on screen (so it won't notify again). */
-    public static void markSeen(Context c, JSONArray signups, long cheerId) {
+    public static void markSeen(Context c, JSONArray signups, long cheerId, long supporterId) {
         Set<String> seen = seen(c);
         for (int i = 0; signups != null && i < signups.length(); i++) {
             JSONObject s = signups.optJSONObject(i);
             if (s != null) seen.add(keyOf(s.optString("event"), s.optString("name")));
         }
         save(c, seen, Math.max(prefs(c).getLong("cheer", 0), cheerId), true);
+        if (supporterId > prefs(c).getLong("supporter", 0)) prefs(c).edit().putLong("supporter", supporterId).apply();
     }
 
     static String keyOf(String event, String name) {
@@ -163,8 +164,28 @@ public final class FriendsWatch {
                 maxCheer = Math.max(maxCheer, cid);
             }
             save(c, seen, maxCheer, true);
+            supporters(c, args.toString(), first);
         } catch (Exception ignored) {
             // offline or the service is busy: try again next time
+        }
+    }
+
+    /** Someone followed you with a supporter account: say so once, so you can choose what they see. */
+    private static void supporters(Context c, String args, boolean first) {
+        try {
+            JSONArray list = new JSONArray(post("hl_supporters", args));
+            long last = prefs(c).getLong("supporter", 0);
+            long max = last;
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject s = list.optJSONObject(i);
+                if (s == null) continue;
+                long sid = s.optLong("id");
+                if (sid > last && !first) notify(c, (int) (9000 + (sid % 1000)), "🤝 " + s.optString("name") + " wants to support you", "Choose what they can see", "#/supporters");
+                max = Math.max(max, sid);
+            }
+            if (max > last) prefs(c).edit().putLong("supporter", max).apply();
+        } catch (Exception ignored) {
+            // offline: next time
         }
     }
 
@@ -173,7 +194,7 @@ public final class FriendsWatch {
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
         NotificationChannel ch = new NotificationChannel(CHANNEL, "Friends", NotificationManager.IMPORTANCE_DEFAULT);
-        ch.setDescription("When a friend joins one of your activities or sends you a cheer");
+        ch.setDescription("When a friend joins one of your activities, sends you a cheer or starts supporting you");
         nm.createNotificationChannel(ch);
     }
 

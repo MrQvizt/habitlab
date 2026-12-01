@@ -58,7 +58,7 @@ function remindersHtml(state) {
       ${row('encourage', 'encourageAt', 'Encouragement', 'A short tip or pep talk')}
       ${row('eveningOn', 'evening', 'Evening wrap-up', 'Only if quests are left')}
       ${row('planOn', null, 'Plan tomorrow', 'An hour before bed — unless your wind-down alarm already opens it')}
-      ${row('friendsOn', null, 'Friends joining & cheers', 'When someone joins your activity or sends a cheer (shared calendar, Android app)')}
+      ${row('friendsOn', null, 'Friends joining & cheers', 'When someone joins your activity, sends a cheer or starts supporting you (Android app)')}
       ${row('checkin', 'checkinAt', 'Weekly check-in', DAY_NAMES[Number(r.checkinDay)] + 's')}
     </ul></div>
     <label class="field"><span>Check-in day</span><select name="checkinDay">${DAY_NAMES.map((d, i) => `<option value="${i}" ${Number(r.checkinDay) === i ? 'selected' : ''}>${d}</option>`).join('')}</select>${!store.weighing(state) || weighsDaily(state) ? '' : `<span class="hint">Your weigh-in follows this day: you weigh in ${weighText(state)}.</span>`}</label>

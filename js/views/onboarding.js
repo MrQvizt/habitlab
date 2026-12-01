@@ -1,4 +1,6 @@
 // Onboarding wizard: about you → health check → food → movement → habits → your plan.
+// The welcome screen is also where the two kinds of account part ways: "Get started" builds your
+// own plan; "Support someone" makes a supporter's account instead (js/views/support.js).
 import { html, esc, chips, icon, toKg, weightNum, heightFromFtIn, fmtWeight, fmtKg } from '../ui/dom.js';
 import { ACTIVITY_LEVELS, PACES, dailyTargets, weightAtBmi } from '../engine/calc.js';
 import { DIETS, ALLERGENS, FOODS } from '../data/foods.js';
@@ -12,6 +14,8 @@ import { demoState } from '../demo.js';
 import { dayFields, daySummary, readDay } from './day.js';
 import { journey, suggestedGoalKg, healthyRange, timeline } from '../engine/journey.js';
 import { stopRow } from './journey.js';
+import * as account from '../account.js';
+import { enterSupporter } from './account.js';
 
 let draft = { step: 0, units: 'metric' };
 
@@ -47,7 +51,8 @@ function num(name, value, { min, max, step = 'any', unit = '', placeholder = '',
   return `<div class="inline-inputs"><input type="number" inputmode="decimal" name="${name}" value="${esc(value ?? '')}" min="${min}" max="${max}" step="${step}" placeholder="${placeholder}" ${required ? 'required' : ''}>${unit ? `<span class="unit">${unit}</span>` : ''}</div>`;
 }
 
-function welcome() {
+function welcome(state) {
+  const supporting = !!state?.supporter; // already supporting someone: this is about adding a plan of their own
   const feat = (ic, t, d) => `<li class="row nowrap" style="align-items:flex-start;gap:14px;padding:12px 0"><span class="slot-ico" style="background:var(--accent-soft);color:var(--accent)">${icon(ic)}</span><span><strong style="display:block">${t}</strong><span class="muted" style="font-size:var(--text-md)">${d}</span></span></li>`;
   return html`
   <section style="padding:28px 4px 8px">
@@ -62,15 +67,16 @@ function welcome() {
     ${feat('star', 'Rewards for showing up', 'XP, quests and badges for logging and moving — never for eating less.')}
   </ul></div>
   <div class="card flat" style="font-size:var(--text-md)">
-    <p style="margin:0 0 8px"><strong>Private.</strong> <span class="muted-2">Everything stays on this device — no account, nothing sent anywhere.</span></p>
+    <p style="margin:0 0 8px"><strong>Private.</strong> <span class="muted-2">Your plan stays on this device — no account needed, and nothing is shared unless you choose to.</span></p>
     <p style="margin:0 0 8px"><strong>Not medical care.</strong> <span class="muted-2">If you have a condition or take medication, check with your doctor.</span></p>
     <p style="margin:0"><strong>Evidence-based.</strong> <span class="muted-2">See <a href="#/learn">the research</a> behind every feature.</span></p>
   </div>
-  <p class="muted" style="text-align:center;font-size:var(--text-sm);margin-bottom:4px">Already have an account? <a class="btn small ghost" href="#/account" style="display:inline-flex;color:var(--accent)">Log in</a></p>
-  <p class="muted" style="text-align:center;font-size:var(--text-sm)">Moving from another device? <label class="btn small ghost" style="display:inline-flex;color:var(--accent)"><input type="file" accept="application/json,.json" data-change="importFile" hidden>Import a backup</label></p>
-  <div class="action-bar" style="flex-direction:column;align-items:stretch">
-    <button class="btn primary large" data-action="next" style="max-width:none">Get started</button>
-    <button class="btn ghost" data-action="demo">Explore with demo data first</button>
+  ${supporting ? `<p class="muted" style="text-align:center;font-size:var(--text-sm);margin-bottom:4px"><a class="btn small ghost" href="#/support" style="display:inline-flex;color:var(--accent)">${icon('back')}Back to the people you support</a></p>` : `<p class="muted" style="text-align:center;font-size:var(--text-sm);margin-bottom:4px">Already have an account? <a class="btn small ghost" href="#/account" style="display:inline-flex;color:var(--accent)">Log in</a></p>`}
+  <p class="muted" style="text-align:center;font-size:var(--text-sm);margin-bottom:4px">Moving from another device? <label class="btn small ghost" style="display:inline-flex;color:var(--accent)"><input type="file" accept="application/json,.json" data-change="importFile" hidden>Import a backup</label></p>
+  <p class="muted" style="text-align:center;font-size:var(--text-sm)">Just looking? <button class="btn small ghost" data-action="demo" style="display:inline-flex;color:var(--accent)">Explore with demo data first</button></p>
+  <div class="action-bar start-choices">
+    <button class="btn primary large" data-action="next"><span>Get started</span><small>Build a plan of my own</small></button>
+    ${supporting ? '' : '<button class="btn large" data-action="supportStart"><span>Support someone</span><small>Cheer on a friend or family member</small></button>'}
   </div>`;
 }
 
@@ -310,6 +316,7 @@ function finish(ctx) {
   const habitsOnly = s.blocked || (draft.edFlags || []).length > 0; // no calorie numbers and no weighing
   const profile = { ...p, startDate: today, startWeightKg: p.weightKg, habitsOnly, weighing: !habitsOnly, habitTracking: true, edFlags: draft.edFlags || [] };
   const state = emptyState();
+  if (ctx.state.supporter) state.supporter = ctx.state.supporter; // a supporter starting a plan keeps supporting
   state.profile = profile;
   state.prefs = {
     ...state.prefs,
@@ -335,8 +342,8 @@ function finish(ctx) {
 }
 
 export default {
-  render() {
-    const body = [welcome, about, health, foodMove, planStep][draft.step]();
+  render(state) {
+    const body = [welcome, about, health, foodMove, planStep][draft.step](state);
     return `<div style="max-width:640px;margin:0 auto">${draft.step ? stepper() : ''}${body}<p class="footer-note">Habit Lab gives general information based on published guidelines. It isn’t a substitute for advice from your doctor.</p></div>`;
   },
   actions: {
@@ -344,8 +351,14 @@ export default {
       const input = el.closest('form')?.querySelector('[name=goal]');
       if (input) input.value = el.dataset.value;
     },
+    /** "Support someone": the other kind of account. Already logged in → straight to your people. */
+    supportStart(el, ev, ctx) {
+      if (!account.current()) return ctx.go('#/account/supporter');
+      enterSupporter(ctx);
+      ctx.go('#/support');
+    },
     demo(el, ev, ctx) {
-      ctx.set(demoState(), { render: false });
+      ctx.set({ ...demoState(), ...(ctx.state.supporter ? { supporter: ctx.state.supporter } : {}) }, { render: false });
       ctx.toast('Demo loaded: 10 weeks of sample data. Reset it any time in Settings.');
       ctx.go('#/today');
     },
