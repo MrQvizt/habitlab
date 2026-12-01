@@ -6,7 +6,7 @@ It builds a **meal plan**, a **workout plan** and a small set of **habits**, and
 - **No server, no account, no tracking.** Plain HTML, CSS and JavaScript modules. All data stays on the device
   (`localStorage`, mirrored to native storage in the Android app), with export/import for backups. Works offline
   and installs as a PWA. The app makes no network requests.
-- **Built from the research.** [`RESEARCH.md`](RESEARCH.md) is the evidence brief (86 cited sources). It ends with
+- **Built from the research.** [`RESEARCH.md`](RESEARCH.md) is the evidence brief (94 cited sources). It ends with
   26 design rules, and the code implements them. The in-app **Learn** section explains each one in plain language.
 
 ## Run it
@@ -101,7 +101,12 @@ screenshot tour for design review.
 
 A couple of minutes in the evening, one step at a time (`js/views/plan.js`, `js/engine/prep.js`):
 
-1. **Today:** how did today go? Five faces and an optional note.
+1. **Today:** how did today go?
+   - Five faces.
+   - A habit you haven't ticked is asked about: did it happen, a smaller version, or not today. "Not today" can
+     say what got in the way (forgot, no time, too tired …) and gets one practical sentence for tomorrow.
+   - Three questions to end the day: what went well, what you're proud of, what you're looking forward to.
+     Each is optional and saved as you go.
 2. **Habits:** are these the ones for tomorrow? Add one, swap one in, or take one off.
 3. **Meals:** the menu and the times, which can be changed for tomorrow only (Today, the calendar, the meal alarms
    and the reminders all follow). For each meal: at home, meal-prepped, lunchbox or eating out.
@@ -112,6 +117,9 @@ A couple of minutes in the evening, one step at a time (`js/views/plan.js`, `js/
 5. **What if:** anything different tomorrow (a late day, a party, travel, stress, short on sleep)? An if-then plan
    for each, from suggestions or in your own words. They show on Today the next day, to tick off when used.
 6. **Alarm:** when you'll wake up tomorrow. Only that morning changes; regular alarms stay as they are.
+
+**Diary** (You → Diary, or ＋ → Diary): your journey in your own words, day by day. It keeps your answers to
+the three evening questions next to anything you write yourself, and a day can be shared as text.
 
 Everything to get ready is a reminder you tick off, collected under **Before bed** on the summary, with tomorrow
 at a glance. Planning earns XP once per evening. The next morning Today lists what must leave the house with you.

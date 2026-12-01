@@ -4,6 +4,7 @@ import { dailyTargets, estimateTdee } from './engine/calc.js';
 import { latestTrend } from './engine/trend.js';
 import { WEIGH_FREQS, weighsOn, weighsDaily } from './engine/weigh.js';
 import { validHabitTime } from './engine/dayplan.js';
+import { cleanReflect, cleanDiary } from './engine/diary.js';
 import { planWeek } from './engine/meals.js';
 import { initialProgress, weekSchedule, applyMoves } from './engine/workouts.js';
 import { screen } from './engine/safety.js';
@@ -42,6 +43,8 @@ export function emptyState() {
     wakes: {},
     dayPlans: {}, // what you planned the evening before, per day: how you'll eat each meal, prep reminders (js/engine/prep.js)
     planned: {}, // evenings you planned the next day: { evening: day planned }
+    reflect: {}, // how each day went and what you answered in the evening: { date: {rate, good, proud, hope, missed} }
+    diary: [], // your diary, in your own words: [{id, date, time?, text}]
     alarms: {},
     affirm: { values: [], own: [], why: '', sets: null, custom: [], favs: [] },
     kcalAdjust: 0,
@@ -307,7 +310,8 @@ export function sanitize(s) {
   if (sh && typeof sh === 'object' && /^[0-9a-f-]{36}$/i.test(sh.id || '') && /^[0-9a-f]{32,64}$/.test(sh.key || '')) s.share = { id: sh.id, key: sh.key, name: String(sh.name || '').slice(0, 40), ...(num(sh.seen, 1, 1e15, 0) ? { seen: num(sh.seen, 1, 1e15, 0) } : {}), ...(typeof sh.inboxSeen === 'string' && !Number.isNaN(Date.parse(sh.inboxSeen)) ? { inboxSeen: sh.inboxSeen } : {}) };
   else delete s.share;
   // Plan tomorrow: how each day went, and the if-then plans made for the next one.
-  s.reflect = dateMap(s.reflect, (v) => (num(v?.rate, 1, 5, null) ? { rate: Math.round(num(v.rate, 1, 5, 3)), ...(typeof v.note === 'string' && v.note.trim() ? { note: v.note.trim().slice(0, 80) } : {}) } : null));
+  s.reflect = dateMap(s.reflect, (v) => cleanReflect(v)); // also the three evening questions and habits you said you missed (js/engine/diary.js)
+  s.diary = cleanDiary(s.diary); // your diary: [{id, date, time?, text}]
   const SITS = ['out', 'late', 'social', 'travel', 'stress', 'tired', 'none'];
   s.ritual = dateMap(s.ritual, (v) => {
     if (!v || typeof v !== 'object') return null;

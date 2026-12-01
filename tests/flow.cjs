@@ -359,6 +359,98 @@ const shots = process.argv[3] || null;
   await page.waitForTimeout(300);
   const own = await page.evaluate(() => JSON.parse(localStorage.getItem('habitlab.v1')).habits.own.map((h) => h.title));
   if (own.join('|') !== 'Stretch my calves and hips') errors.push('own habits saved: ' + own.join('|'));
+  // The evening check-in: a habit that isn't ticked is asked about, three questions end the day, and the diary keeps it all.
+  {
+    const iso = await page.evaluate(() => {
+      const d = new Date();
+      const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const st = JSON.parse(localStorage.getItem('habitlab.v1'));
+      st.habits.log[today] = {}; // nothing ticked yet today
+      delete (st.reflect || {})[today];
+      st.diary = [];
+      localStorage.setItem('habitlab.v1', JSON.stringify(st));
+      return today;
+    });
+    await page.reload();
+    const st = async () => page.evaluate(() => JSON.parse(localStorage.getItem('habitlab.v1')));
+    await page.goto(base + '#/plan/today');
+    await page.waitForSelector('.rit-three');
+    const visible = await page.locator('.rit-habits li.rit-habit').count();
+    if (visible < 2) errors.push('the evening check-in should ask about each habit that isn’t ticked: ' + visible);
+    const [first, second] = await page.evaluate(() => [...document.querySelectorAll('.rit-habits button[data-action=ritHabitMiss]')].map((b) => b.dataset.id));
+    // Not today → what got in the way → a word for tomorrow
+    await page.click(`.rit-habits button[data-action=ritHabitMiss][data-id="${first}"]`);
+    await page.waitForSelector('.rit-why');
+    await page.click(`.rit-why button[data-action=ritHabitWhy][data-id="${first}"][data-why=time]`);
+    await page.waitForSelector('.rit-why button[data-why=time][aria-pressed=true]');
+    if (!/small version|still counts/.test(await page.textContent('.rit-tip'))) errors.push('“no time” should point to the small version: ' + (await page.textContent('.rit-tip')));
+    if ((await st()).reflect?.[iso]?.missed?.[first] !== 'time') errors.push('what got in the way should be saved: ' + JSON.stringify((await st()).reflect?.[iso]));
+    // Did it → ticked, and no longer asked about
+    await page.click(`.rit-habits button[data-action=ritHabitDid][data-id="${second}"]`);
+    await page.waitForFunction((n) => document.querySelectorAll('.rit-habits li.rit-habit').length === n - 1, visible);
+    if (!(await st()).habits.log[iso]?.[second]) errors.push('“Did it” should tick the habit for today');
+    // Three questions, saved as you go (the plan isn't finished)
+    const labels = await page.evaluate(() => [...document.querySelectorAll('.rit-three .rit-q')].map((l) => l.querySelector('.rit-aim').textContent + ': ' + l.querySelector('textarea').dataset.ritAnswer));
+    if (labels.join(' | ') !== 'Happiness: good | Keeping going: proud | Hope: hope') errors.push('three questions: happiness, keeping going, hope — got ' + labels.join(' | '));
+    await page.fill('textarea[data-rit-answer=good]', 'A walk in the sun after lunch');
+    await page.fill('textarea[data-rit-answer=proud]', 'I logged dinner <b>honestly</b>');
+    await page.fill('textarea[data-rit-answer=hope]', 'Coffee with Sam');
+    await page.click('.rit-face >> nth=3');
+    await page.waitForSelector('.rit-face.on');
+    const r = (await st()).reflect?.[iso] || {};
+    if (r.good !== 'A walk in the sun after lunch' || r.proud !== 'I logged dinner <b>honestly</b>' || r.hope !== 'Coffee with Sam' || r.rate !== 4) errors.push('answers should be saved without finishing the plan: ' + JSON.stringify(r));
+    if ((await page.inputValue('textarea[data-rit-answer=good]')) !== 'A walk in the sun after lunch') errors.push('answers should stay in their fields after a redraw');
+    if (await st().then((x) => x.flags?.planned && x.planned?.[iso])) errors.push('answering the questions must not mark tomorrow as planned');
+    // The diary: today's answers, the habit that didn't happen, and your own entries
+    await page.goto(base + '#/you');
+    await page.click('main a[href="#/diary"]');
+    await page.waitForSelector('.diary-day');
+    const dayTextNow = async () => (await page.textContent('.diary-day >> nth=0')).replace(/\s+/g, ' ');
+    let text = await dayTextNow();
+    for (const want of ['Today', 'What went well today?', 'A walk in the sun after lunch', 'I logged dinner <b>honestly</b>', 'Coffee with Sam', 'Not today:', '(no time)']) if (!text.includes(want)) errors.push(`diary should show “${want}”: ${text}`);
+    if (await page.locator('.diary-day b').count()) errors.push('what you write must be shown as text, not as markup');
+    await page.click('header button[data-action=diaryWrite]');
+    await page.waitForSelector('.sheet form[data-form=diarySave]');
+    await page.fill('.sheet textarea[name=text]', 'Third week.\nThe evenings are still the hard part.');
+    await page.click('.sheet form[data-form=diarySave] button.primary');
+    await page.waitForSelector('.diary-entry');
+    if (!(await page.textContent('.diary-entry p')).includes('Third week.\nThe evenings')) errors.push('a diary entry should keep its line breaks: ' + JSON.stringify(await page.textContent('.diary-entry p')));
+    // Edit it, delete it, and undo that
+    await page.click('.diary-entry button[data-action=diaryWrite]');
+    await page.waitForSelector('.sheet form[data-form=diarySave] textarea');
+    await page.fill('.sheet textarea[name=text]', 'Third week, and it is getting easier.');
+    await page.click('.sheet form[data-form=diarySave] button.primary');
+    await page.waitForFunction(() => document.querySelector('.diary-entry p')?.textContent === 'Third week, and it is getting easier.');
+    if ((await st()).diary.length !== 1) errors.push('editing should change the entry, not add one');
+    await page.click('.diary-entry button[data-action=diaryWrite]');
+    await page.click('.sheet button[data-action=diaryDelete]');
+    await page.waitForFunction(() => !document.querySelector('.diary-entry'));
+    await page.click('.toast button:has-text("Undo")');
+    await page.waitForSelector('.diary-entry');
+    // Sharing a day never breaks the page (a share sheet on the phone; copied to paste elsewhere here)
+    await page.click('.diary-day button[data-action=diaryShare] >> nth=0');
+    await page.waitForTimeout(300);
+    // ＋ → Diary writes from anywhere
+    await page.goto(base + '#/today');
+    await page.click('.bottomnav .tab-log');
+    await page.click('.sheet .ql-tile[data-action=diaryWrite]');
+    await page.waitForSelector('.sheet form[data-form=diarySave]');
+    await page.fill('.sheet textarea[name=text]', 'Written from Today.');
+    await page.click('.sheet form[data-form=diarySave] button.primary');
+    await page.click('.toast button:has-text("Open")');
+    await page.waitForSelector('.diary-entry');
+    if ((await st()).diary.length !== 2) errors.push('an entry written from the + sheet should be saved: ' + (await st()).diary.length);
+    if ((await page.evaluate(() => document.querySelector('.bottomnav a.active')?.getAttribute('href'))) !== '#/you') errors.push('Diary belongs to the You tab');
+    // Leave today as the checks below expect it
+    await page.evaluate((today) => {
+      const s2 = JSON.parse(localStorage.getItem('habitlab.v1'));
+      s2.habits.log[today] = {};
+      delete s2.reflect[today];
+      s2.diary = [];
+      localStorage.setItem('habitlab.v1', JSON.stringify(s2));
+    }, iso);
+    await page.reload();
+  }
   // A habit's time of day (Habits → the habit → Time of day): a set time, or any time. Today and the schedule follow.
   {
     await page.goto(base + '#/habits');

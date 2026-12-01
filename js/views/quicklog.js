@@ -32,6 +32,7 @@ export function quickLogHtml(state) {
       ${tile('🌊', 'Craving', 'data-action="quickGo" data-href="#/sos"')}
       ${tile('📅', 'Add to calendar', `data-action="calAdd" data-date="${today}"`)}
       ${tile('🌙', 'Plan tomorrow', 'data-action="quickGo" data-href="#/plan"')}
+      ${tile('📔', 'Diary', 'data-action="diaryWrite"')}
     </div>`;
 }
 

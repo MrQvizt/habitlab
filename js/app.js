@@ -48,15 +48,17 @@ import { daySummary, readDay } from './views/day.js';
 import youView from './views/you.js';
 import { openQuickLog, quickActions } from './views/quicklog.js';
 import { logPlannedActivity } from './views/move.js';
+import diaryView from './views/diary.js';
+import { diaryActions, resetDiary } from './views/diary.js';
 
-const VIEWS = { you: youView, inbox: inboxView, account: accountView, sos: sosView, plan: planView, calendar: calendarView, join: joinView, rewards, journey: journeyView, wrap: wrapView, wake: wakeView, body: bodyView, start: onboarding, today: todayView, meals, move, habits, progress, checkin, learn, settings, shopping };
+const VIEWS = { diary: diaryView, you: youView, inbox: inboxView, account: accountView, sos: sosView, plan: planView, calendar: calendarView, join: joinView, rewards, journey: journeyView, wrap: wrapView, wake: wakeView, body: bodyView, start: onboarding, today: todayView, meals, move, habits, progress, checkin, learn, settings, shopping };
 // Screens without their own tab light up the tab they belong to.
 // Five tabs: Today · Plan · (+) · Progress · You. Screens without their own tab light up the one they belong to.
 const TAB_OF = {
   journey: 'progress', body: 'progress', checkin: 'progress', wrap: 'progress',
   calendar: 'planner', meals: 'planner', move: 'planner', shopping: 'planner',
   rewards: 'progress', learn: 'progress',
-  habits: 'you', settings: 'you', account: 'you', inbox: 'you',
+  habits: 'you', settings: 'you', account: 'you', inbox: 'you', diary: 'you',
   plan: 'planner', wake: 'today', sos: 'today',
 };
 const NAV = [
@@ -364,6 +366,7 @@ const GLOBAL = {
   ...organActions,
   ...ritualActions,
   ...quickActions,
+  ...diaryActions,
   activityDone(el, ev, ctx) {
     logPlannedActivity(ctx, el.dataset.id);
   },
@@ -507,6 +510,7 @@ function navigate(ev) {
   // Opening the craving SOS from anywhere else starts it from the beginning.
   if (ev?.oldURL != null && !/#\/sos(\/|$)/.test(ev.oldURL) && /^#\/sos(\/|$)/.test(location.hash)) resetSos();
   if (ev?.oldURL != null && /#\/inbox(\/|$)/.test(ev.oldURL) && !/^#\/inbox(\/|$)/.test(location.hash)) resetInbox();
+  if (ev?.oldURL != null && /#\/diary(\/|$)/.test(ev.oldURL) && !/^#\/diary(\/|$)/.test(location.hash)) resetDiary();
   closeSheet(true);
   // A message belongs to the screen it was about: an old one goes when you move on (Undo, and anything said about leaving, stay).
   if (!toastEl.querySelector('button') && Date.now() - toastAt > 800) toastEl.classList.remove('show');

@@ -121,7 +121,7 @@ const base = process.argv[2] || 'http://localhost:8771/';
   await page.waitForSelector('main h1:has-text("Plan tomorrow")'); // not Today's evening "Plan tomorrow" card
   // First step: how today went. Then on to movement: times and places
   await page.click('button[data-action=ritRate][data-v="4"]');
-  await page.fill('[data-rit-note]', 'prepped lunch');
+  await page.fill('textarea[data-rit-answer=good]', 'prepped lunch');
   const tmr = await page.getAttribute('.pm', 'data-date'); // tomorrow (or, after midnight, the day just begun)
   await page.click('.pm-step[href="#/plan/move"]');
   await page.waitForSelector('.pm-step.on[href="#/plan/move"]');
@@ -150,7 +150,7 @@ const base = process.argv[2] || 'http://localhost:8771/';
   await page.waitForSelector('.pm-step.on[href="#/plan/move"]');
   await page.click('.pm-step[href="#/plan/today"]');
   await page.waitForSelector('.rit-face.on[data-v="4"]');
-  if ((await page.inputValue('[data-rit-note]')) !== 'prepped lunch') errors.push('today’s note should be remembered while planning');
+  if ((await page.inputValue('textarea[data-rit-answer=good]')) !== 'prepped lunch') errors.push('today’s answer should be remembered while planning');
   // What's different tomorrow, and an if-then plan for each. (Eating out is planned with the meal itself.)
   await page.click('.pm-step[href="#/plan/whatif"]');
   await page.waitForSelector('button[data-action=ritSit]');
@@ -165,7 +165,7 @@ const base = process.argv[2] || 'http://localhost:8771/';
   const rs = await page.evaluate(() => JSON.parse(localStorage.getItem('habitlab.v1')));
   if (rs.flags.planned !== tmr) errors.push('planned flag');
   const tday = ymd(new Date());
-  if (rs.reflect?.[tday]?.rate !== 4 || rs.reflect[tday].note !== 'prepped lunch') errors.push('today’s rating not saved: ' + JSON.stringify(rs.reflect));
+  if (rs.reflect?.[tday]?.rate !== 4 || rs.reflect[tday].good !== 'prepped lunch') errors.push('today’s rating and answer not saved: ' + JSON.stringify(rs.reflect));
   const rp = rs.ritual?.[tmr]?.plans || [];
   if (rp.length !== 2 || !/small plate/.test(rp[0].text) || !/walk to work/.test(rp[1].text)) errors.push('if-then plans not saved: ' + JSON.stringify(rs.ritual));
   if (!(await page.locator('.pm .rit-list li:has-text("walk to work")').count())) errors.push('the summary should list the if-then plans');

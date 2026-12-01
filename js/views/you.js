@@ -31,6 +31,7 @@ export default {
       </ul>
       <h2 class="you-h">Progress & learning</h2>
       <ul class="you-list">
+        ${row('#/diary', 'pen', 'Diary', (state.diary || []).length ? `${state.diary.length} ${state.diary.length === 1 ? 'entry' : 'entries'} · your journey in your own words` : 'Your journey in your own words')}
         ${row('#/rewards', 'star', 'Rewards', g ? `${g.xp} XP` : '')}
         ${row('#/checkin', 'calendar', 'Weekly check-in')}
         ${row('#/learn', 'learn', 'The evidence', 'Why the plan works')}
