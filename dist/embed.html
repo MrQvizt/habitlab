@@ -9597,6 +9597,7 @@ const { cleanPeople, linkId } = __req(33);
 
 const KEY = 'habitlab.following'; // the last list, for a quick start
 const PENDING = 'habitlab.follow'; // a link you opened before you had an account
+const PENDING_NAME = 'habitlab.followName'; // whose link it is, to say so while the account is being made
 const EVERY = 30000;
 
 const readJson = (k) => {
@@ -9689,7 +9690,18 @@ function cheer(id, message) {
 }
 
 /** A link opened before there was an account: remembered here, and with the account when it is created. */
-const setPending = (id) => keepLocal(PENDING, linkId(id) || null);
+function setPending(id, name = '') {
+  keepLocal(PENDING, linkId(id) || null);
+  keepLocal(PENDING_NAME, linkId(id) && name ? String(name).slice(0, 40) : null);
+}
+/** Whose link is waiting (known only on the phone where it was opened). */
+function pendingName() {
+  try {
+    return linkId(localStorage.getItem(PENDING)) ? (localStorage.getItem(PENDING_NAME) || '').slice(0, 40) : '';
+  } catch (e) {
+    return '';
+  }
+}
 function pending() {
   let local = '';
   try {
@@ -9701,6 +9713,7 @@ function pending() {
 }
 function clearPending() {
   keepLocal(PENDING, null);
+  keepLocal(PENDING_NAME, null);
   if (account.current()?.follow) account.setAbout({ follow: null }).catch(() => {});
 }
 
@@ -9711,6 +9724,7 @@ function forget() {
   loadedAt = 0;
   keepLocal(KEY, null);
   keepLocal(PENDING, null);
+  keepLocal(PENDING_NAME, null);
 }
 // The login ran out on its own (not a tap on "Log out"): the list goes too. A link waiting for an account stays.
 account.onChange(() => {
@@ -9721,7 +9735,7 @@ account.onChange(() => {
   keepLocal(KEY, null);
 });
 
-Object.assign(__m, { list, isFresh, person, load, follow, unfollow, join, leave, cheer, setPending, pending, clearPending, forget });
+Object.assign(__m, { list, isFresh, person, load, follow, unfollow, join, leave, cheer, setPending, pendingName, pending, clearPending, forget });
 },
 /* js/views/account.js */ 38: function (__m, __req) {
 // Account: log in so your progress is saved online and comes back on a new phone. Works before
@@ -9809,7 +9823,7 @@ function loggedOut(state) {
   const head = `<a class="btn ghost small" href="${back}" style="margin:0 0 6px -10px">${icon('back')}${sup ? 'Back' : state.profile ? 'Settings' : 'Back'}</a>`;
   if (sent) {
     return `${head}<header class="page-head"><div><h1>Check your email</h1></div></header>
-      <div class="card"><p style="margin-top:0">${sent === 'confirm' ? (sup ? 'We sent you a link to confirm your email. Open it and you’re in. In the Habit Lab app on your phone, come back here afterwards and log in.' : 'We sent you a link to confirm your email. Open it, then come back here and log in.') : 'If there’s an account with that email, we sent a link to choose a new password.'}</p>
+      <div class="card"><p style="margin-top:0">${sent === 'confirm' ? (sup ? `We sent you a link to confirm your email. Open it and you’re in${support.pendingName() ? ` — connected to <strong>${esc(support.pendingName())}</strong>` : support.pending() ? ', and connected to the person who invited you' : ''}. In the Habit Lab app on your phone, come back here afterwards and log in.` : 'We sent you a link to confirm your email. Open it, then come back here and log in.') : 'If there’s an account with that email, we sent a link to choose a new password.'}</p>
       <p class="muted" style="font-size:var(--text-sm)">Nothing there after a few minutes? Check spam.</p>
       <button class="btn primary" data-action="accountMode" data-m="login">Back to log in</button></div>`;
   }
@@ -9844,8 +9858,11 @@ function supporterForm(state, step) {
         <button type="button" class="btn ghost block" data-action="accountMode" data-m="login" style="margin-top:6px">Back to log in</button></form>`;
   }
   const signup = step === 'signup';
+  // Came here from someone's link: say that it connects by itself once they're in.
+  const invited = support.pending() ? `<div class="notice ok" style="margin-bottom:14px">${icon('check')}<div>You’ll be connected to <strong>${esc(support.pendingName() || 'the person who invited you')}</strong> as soon as ${signup ? 'your account is ready' : 'you’re logged in'} — nothing to paste.</div></div>` : '';
   return `<header class="page-head"><div><div class="eyebrow">Support someone</div><h1>${signup ? 'Create a supporter account' : 'Log in'}</h1></div></header>
     <p class="muted" style="margin:-8px 0 14px">${signup ? 'An account for cheering someone on: follow how it’s going — the parts they choose to show you — join their walks and send a cheer. No plan to fill in.' : 'Log in to see the people you support.'}${state.profile && !state.profile.demo ? ' Your own progress on this phone is kept, and saved to the account too.' : ''}</p>
+    ${invited}
     <div class="segmented" role="tablist" aria-label="Create a supporter account or log in" style="margin-bottom:12px"><button role="tab" class="${signup ? 'on' : ''}" aria-selected="${signup}" data-action="accountMode" data-m="signup">Create account</button><button role="tab" class="${signup ? '' : 'on'}" aria-selected="${!signup}" data-action="accountMode" data-m="login">Log in</button></div>
     <form class="card" data-form="accountSubmit">
       ${signup ? `<label class="field"><span>Your first name <span class="hint">What the people you support see</span></span><input type="text" name="name" required maxlength="40" autocomplete="given-name" value="${esc(typedName || state.supporter?.name || '')}"></label>` : ''}
@@ -19246,7 +19263,7 @@ __m.default = {
         <p class="join-intro">${h} is making some healthy changes — and it’s so much easier with someone in their corner. Join a walk or an activity, send a few kind words, and see how it’s going.</p>
         ${followBlock(state, id, host)}
         <ul class="join-promises" style="margin-top:16px">
-          <li>${icon('check')} A free supporter account: your first name, an email and a password</li>
+          <li>${icon('check')} A free supporter account: your first name, an email and a password — then you’re connected to ${h}, nothing more to do</li>
           <li>${icon('check')} You see what ${h} chooses to show you</li>
           <li>${icon('check')} ${h} knows who is in their corner</li>
         </ul>
@@ -19276,12 +19293,12 @@ __m.default = {
       const id = data?.id;
       if (!id) return;
       if (!account.current()) {
-        support.setPending(id);
+        support.setPending(id, data.cal?.name); // followed by itself as soon as the account exists
         return ctx.go('#/account/supporter');
       }
       const name = ctx.state.supporter?.name || account.current().name || ctx.state.share?.name || myName();
       if (!name) {
-        support.setPending(id); // the people-you-support screen asks for a name, with this link filled in
+        support.setPending(id, data.cal?.name); // the people-you-support screen asks for a name, with this link filled in
         enterSupporter(ctx);
         return ctx.go('#/support');
       }
@@ -19297,7 +19314,7 @@ __m.default = {
       }
     },
     joinFollowLogin(el, ev, ctx) {
-      if (data?.id) support.setPending(data.id);
+      if (data?.id) support.setPending(data.id, data.cal?.name);
       ctx.go('#/account/supporter/login');
     },
   },

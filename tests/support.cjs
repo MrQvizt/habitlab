@@ -350,11 +350,13 @@ const SHOTS = process.env.SHOTS || ''; // a folder: also save screenshots of the
   await shot(bea, 'link-page-follow');
   await bea.click('button[data-action=joinFollow]');
   await bea.waitForSelector('form[data-form=accountSubmit] input[name=name]');
+  expect(/You’ll be connected to\s*Alex/.test(await text(bea)), 'the sign-up says it connects to Alex by itself: ' + (await text(bea)).slice(0, 300));
   await bea.fill('input[name=name]', 'Bea');
   await bea.fill('input[name=email]', 'bea@example.com');
   await bea.fill('input[name=password]', 'longenough1');
   await bea.click('form[data-form=accountSubmit] button.primary');
   await bea.waitForSelector('main >> text=Check your email');
+  expect(/connected to\s*Alex/.test(await text(bea)), 'and so does the "check your email" screen');
   expect(db.users['bea@example.com']?.meta.follow === calId, 'the link they came from is kept with the account');
   // The confirmation email opens in another browser: logged in, the link is followed, and they land on Alex
   const { page: mail } = await open('mail');
@@ -376,6 +378,35 @@ const SHOTS = process.env.SHOTS || ''; // a folder: also save screenshots of the
   expect(/Sees your default/.test(await alex.textContent('.sup-people >> nth=1')), 'Alex sees Bea on the default');
   await mail.reload();
   await mail.waitForSelector('.sup-progress >> text=Day streak');
+
+  // ---------- From the link, when no confirmation email is asked: connected the moment the account exists ----------
+  db.confirmEmail = false;
+  const { page: cy } = await open('cy');
+  await cy.goto(base + '#/join/' + calId);
+  await cy.waitForSelector('.join-follow');
+  await cy.click('button[data-action=joinFollow]');
+  await cy.waitForSelector('form[data-form=accountSubmit] input[name=name]');
+  await cy.fill('input[name=name]', 'Cy');
+  await cy.fill('input[name=email]', 'cy@example.com');
+  await cy.fill('input[name=password]', 'longenough1');
+  await cy.click('form[data-form=accountSubmit] button.primary');
+  await cy.waitForSelector('.sup-person h1 >> text=Alex'); // no link to paste: straight to Alex
+  expect(svc.peek(calId).supporters.some((x) => x.user === 'cy@example.com' && x.name === 'Cy'), 'Cy is connected to Alex without pasting anything: ' + JSON.stringify(svc.peek(calId).supporters));
+  expect(!(await cy.evaluate(() => localStorage.getItem('habitlab.follow') || localStorage.getItem('habitlab.followName'))), 'the waiting link is cleared once followed');
+  expect(await cy.locator('.join-ev >> text=Walk with friends').count(), 'and Cy can join from there');
+
+  // ---------- From the link, with an account they already have: logging in connects them ----------
+  const { page: sam3 } = await open('sam3');
+  await sam3.goto(base + '#/join/' + calId);
+  await sam3.waitForSelector('.join-follow');
+  await sam3.click('[data-action=joinFollowLogin]');
+  await sam3.waitForSelector('form[data-form=accountSubmit]');
+  expect(/You’ll be connected to\s*Alex/.test(await text(sam3)) && !(await sam3.locator('form[data-form=accountSubmit] input[name=name]').count()), 'the log-in says it connects to Alex: ' + (await text(sam3)).slice(0, 300));
+  await sam3.fill('form[data-form=accountSubmit] input[name=email]', 'sam@example.com');
+  await sam3.fill('form[data-form=accountSubmit] input[name=password]', 'longenough1');
+  await sam3.click('form[data-form=accountSubmit] button.primary');
+  await sam3.waitForSelector('.sup-person h1 >> text=Alex');
+  expect(svc.peek(calId).supporters.some((x) => x.user === 'sam@example.com'), 'logging in from the link connects Sam again: ' + JSON.stringify(svc.peek(calId).supporters));
 
   // ---------- Someone with a plan can support a friend too ----------
   await alex.goto(base + '#/support');

@@ -83,7 +83,7 @@ function loggedOut(state) {
   const head = `<a class="btn ghost small" href="${back}" style="margin:0 0 6px -10px">${icon('back')}${sup ? 'Back' : state.profile ? 'Settings' : 'Back'}</a>`;
   if (sent) {
     return `${head}<header class="page-head"><div><h1>Check your email</h1></div></header>
-      <div class="card"><p style="margin-top:0">${sent === 'confirm' ? (sup ? 'We sent you a link to confirm your email. Open it and you’re in. In the Habit Lab app on your phone, come back here afterwards and log in.' : 'We sent you a link to confirm your email. Open it, then come back here and log in.') : 'If there’s an account with that email, we sent a link to choose a new password.'}</p>
+      <div class="card"><p style="margin-top:0">${sent === 'confirm' ? (sup ? `We sent you a link to confirm your email. Open it and you’re in${support.pendingName() ? ` — connected to <strong>${esc(support.pendingName())}</strong>` : support.pending() ? ', and connected to the person who invited you' : ''}. In the Habit Lab app on your phone, come back here afterwards and log in.` : 'We sent you a link to confirm your email. Open it, then come back here and log in.') : 'If there’s an account with that email, we sent a link to choose a new password.'}</p>
       <p class="muted" style="font-size:var(--text-sm)">Nothing there after a few minutes? Check spam.</p>
       <button class="btn primary" data-action="accountMode" data-m="login">Back to log in</button></div>`;
   }
@@ -118,8 +118,11 @@ function supporterForm(state, step) {
         <button type="button" class="btn ghost block" data-action="accountMode" data-m="login" style="margin-top:6px">Back to log in</button></form>`;
   }
   const signup = step === 'signup';
+  // Came here from someone's link: say that it connects by itself once they're in.
+  const invited = support.pending() ? `<div class="notice ok" style="margin-bottom:14px">${icon('check')}<div>You’ll be connected to <strong>${esc(support.pendingName() || 'the person who invited you')}</strong> as soon as ${signup ? 'your account is ready' : 'you’re logged in'} — nothing to paste.</div></div>` : '';
   return `<header class="page-head"><div><div class="eyebrow">Support someone</div><h1>${signup ? 'Create a supporter account' : 'Log in'}</h1></div></header>
     <p class="muted" style="margin:-8px 0 14px">${signup ? 'An account for cheering someone on: follow how it’s going — the parts they choose to show you — join their walks and send a cheer. No plan to fill in.' : 'Log in to see the people you support.'}${state.profile && !state.profile.demo ? ' Your own progress on this phone is kept, and saved to the account too.' : ''}</p>
+    ${invited}
     <div class="segmented" role="tablist" aria-label="Create a supporter account or log in" style="margin-bottom:12px"><button role="tab" class="${signup ? 'on' : ''}" aria-selected="${signup}" data-action="accountMode" data-m="signup">Create account</button><button role="tab" class="${signup ? '' : 'on'}" aria-selected="${!signup}" data-action="accountMode" data-m="login">Log in</button></div>
     <form class="card" data-form="accountSubmit">
       ${signup ? `<label class="field"><span>Your first name <span class="hint">What the people you support see</span></span><input type="text" name="name" required maxlength="40" autocomplete="given-name" value="${esc(typedName || state.supporter?.name || '')}"></label>` : ''}

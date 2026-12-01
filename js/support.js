@@ -7,6 +7,7 @@ import { cleanPeople, linkId } from './engine/support.js';
 
 const KEY = 'habitlab.following'; // the last list, for a quick start
 const PENDING = 'habitlab.follow'; // a link you opened before you had an account
+const PENDING_NAME = 'habitlab.followName'; // whose link it is, to say so while the account is being made
 const EVERY = 30000;
 
 const readJson = (k) => {
@@ -99,7 +100,18 @@ export function cheer(id, message) {
 }
 
 /** A link opened before there was an account: remembered here, and with the account when it is created. */
-export const setPending = (id) => keepLocal(PENDING, linkId(id) || null);
+export function setPending(id, name = '') {
+  keepLocal(PENDING, linkId(id) || null);
+  keepLocal(PENDING_NAME, linkId(id) && name ? String(name).slice(0, 40) : null);
+}
+/** Whose link is waiting (known only on the phone where it was opened). */
+export function pendingName() {
+  try {
+    return linkId(localStorage.getItem(PENDING)) ? (localStorage.getItem(PENDING_NAME) || '').slice(0, 40) : '';
+  } catch (e) {
+    return '';
+  }
+}
 export function pending() {
   let local = '';
   try {
@@ -111,6 +123,7 @@ export function pending() {
 }
 export function clearPending() {
   keepLocal(PENDING, null);
+  keepLocal(PENDING_NAME, null);
   if (account.current()?.follow) account.setAbout({ follow: null }).catch(() => {});
 }
 
@@ -121,6 +134,7 @@ export function forget() {
   loadedAt = 0;
   keepLocal(KEY, null);
   keepLocal(PENDING, null);
+  keepLocal(PENDING_NAME, null);
 }
 // The login ran out on its own (not a tap on "Log out"): the list goes too. A link waiting for an account stays.
 account.onChange(() => {

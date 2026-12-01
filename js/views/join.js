@@ -83,7 +83,7 @@ export default {
         <p class="join-intro">${h} is making some healthy changes — and it’s so much easier with someone in their corner. Join a walk or an activity, send a few kind words, and see how it’s going.</p>
         ${followBlock(state, id, host)}
         <ul class="join-promises" style="margin-top:16px">
-          <li>${icon('check')} A free supporter account: your first name, an email and a password</li>
+          <li>${icon('check')} A free supporter account: your first name, an email and a password — then you’re connected to ${h}, nothing more to do</li>
           <li>${icon('check')} You see what ${h} chooses to show you</li>
           <li>${icon('check')} ${h} knows who is in their corner</li>
         </ul>
@@ -113,12 +113,12 @@ export default {
       const id = data?.id;
       if (!id) return;
       if (!account.current()) {
-        support.setPending(id);
+        support.setPending(id, data.cal?.name); // followed by itself as soon as the account exists
         return ctx.go('#/account/supporter');
       }
       const name = ctx.state.supporter?.name || account.current().name || ctx.state.share?.name || myName();
       if (!name) {
-        support.setPending(id); // the people-you-support screen asks for a name, with this link filled in
+        support.setPending(id, data.cal?.name); // the people-you-support screen asks for a name, with this link filled in
         enterSupporter(ctx);
         return ctx.go('#/support');
       }
@@ -134,7 +134,7 @@ export default {
       }
     },
     joinFollowLogin(el, ev, ctx) {
-      if (data?.id) support.setPending(data.id);
+      if (data?.id) support.setPending(data.id, data.cal?.name);
       ctx.go('#/account/supporter/login');
     },
   },
