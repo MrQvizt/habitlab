@@ -2,7 +2,7 @@
 // - Android app (Capacitor): native scheduled local notifications, delivered even when the app is closed.
 // - Browser: best effort — notifications fire only while the page is open (browsers can't schedule
 //   reliably without a server), so the Settings screen explains that the app is better for reminders.
-import { buildReminders, loggedMealReminderIds } from './engine/reminders.js';
+import { buildReminders, doneReminderIds } from './engine/reminders.js';
 
 const MAX_WEB_DELAY = 24 * 3600 * 1000;
 let webTimers = [];
@@ -75,8 +75,9 @@ export async function sync(state, ctx) {
       const pending = await ln.getPending();
       const ours = (pending.notifications || []).filter((n) => n.id >= 100000);
       if (ours.length) await ln.cancel({ notifications: ours.map((n) => ({ id: n.id })) });
-      // "Lunch: log it" that arrived before you logged lunch: it has nothing left to ask, so it leaves the shade.
-      const done = loggedMealReminderIds(state);
+      // "Lunch: log it" that arrived before you logged lunch, or a habit's reminder once it is ticked:
+      // it has nothing left to ask, so it leaves the shade.
+      const done = doneReminderIds(state);
       if (done.length && ln.removeDeliveredNotifications) await ln.removeDeliveredNotifications({ notifications: done.map((id) => ({ id })) }).catch(() => {});
       if (list.length) {
         await ln.schedule({

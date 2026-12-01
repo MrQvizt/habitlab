@@ -60,6 +60,9 @@ const url = process.argv[2] || 'file://' + path.join(__dirname, '..', 'www', 'in
   }
   if (new Set(last.map((n) => n.id)).size !== last.length) errors.push('duplicate ids');
   if (!last.some((n) => /Planned: /.test(n.body))) errors.push('no specific meal reminder');
+  // Each habit with a time of day gets a reminder that names it and leads to it
+  const habitNotes = last.filter((n) => /^#\/today\/habit\/[a-z0-9_]+$/.test(n.extra.route));
+  if (!habitNotes.length || !habitNotes.every((n) => n.title.startsWith('Habit: ') && /Hard day\?/.test(n.body))) errors.push('no habit reminders, or not specific: ' + JSON.stringify(habitNotes.slice(0, 2)));
   // Logging a meal reschedules (debounced) and drops that meal's reminder for today.
   const before = ln.schedule.length;
   await page.goto(url + '#/today');

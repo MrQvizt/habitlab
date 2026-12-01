@@ -400,7 +400,8 @@ function glance(state, date) {
   for (const m of meals) row(m.time, m.how === 'home' ? '🍴' : HOW[m.how].emoji, `${m.label}: ${m.how === 'out' ? 'eating out' : m.name}`, m.how === 'out' ? (plan.mindful[m.slot] ? `“${plan.mindful[m.slot]}”` : '') : m.how === 'home' ? '' : howLabel(m.how, m.slot));
   for (const s of sessions) row(mins(s.time), planEmoji(s.it), s.name, s.place);
   for (const e of own) row(mins(e.time), (EVENT_KINDS[e.kind] || EVENT_KINDS.other).emoji, e.title, e.place);
-  for (const a of store.visibleHabits(state)) row(null, '✅', habitById(a.id)?.title || a.id, cueText(a.cue));
+  // A habit you gave a time of day sits at that time; the others are listed under "Any time" with their cue.
+  for (const a of store.visibleHabits(state)) row(mins(a.time), '✅', habitById(a.id)?.title || a.id, cueText(a.cue));
   timed.sort((a, b) => a.time - b.time);
   const li = (r) => `<li><span class="pm-g-time">${r.time != null ? toHHMM(r.time) : ''}</span><span class="pm-g-emoji" aria-hidden="true">${r.emoji}</span><span class="grow"><strong>${esc(r.title)}</strong>${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</span></li>`;
   // The day starts with your alarm — or, without one, whenever you wake.

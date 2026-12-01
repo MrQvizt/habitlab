@@ -12,6 +12,8 @@ import { mealTimesOn, howOf } from './prep.js';
 import { weekBody } from './body.js';
 import { quietOn, isHeld, mealChimesOn } from './alarms.js';
 import { weighsOn, weighsDaily } from './weigh.js';
+import { habitTime } from './dayplan.js';
+import { habitById } from './habits.js';
 
 export const DEFAULT_REMINDERS = {
   enabled: false,
@@ -31,6 +33,7 @@ export const DEFAULT_REMINDERS = {
   checkinDay: 6, // 0 = Monday … 6 = Sunday
   checkinAt: '18:00',
   planOn: true, // plan tomorrow in the evening (only when the wind-down alarm isn't doing it)
+  habitsOn: true, // each habit at its time of day (habits set to "any time" have none)
   friendsOn: true, // a notification when a friend joins your activity or sends a cheer (Android app)
 };
 
@@ -58,11 +61,27 @@ export function reminderId(date, slot) {
   return 100000 + dayNum * 10 + DAY_SLOTS.indexOf(slot);
 }
 
-/** The ids of today's "log it" reminders for meals that are logged by now: one that already arrived can be cleared away. */
-export function loggedMealReminderIds(state, now = new Date()) {
+/** A habit's reminder id: stable per (date, its place in your habit list), in a range of its own. */
+export function habitReminderId(date, index) {
+  const dayNum = Math.floor(parseDate(date).getTime() / 86400000) % 1000;
+  return 200000 + dayNum * 10 + index;
+}
+
+/** Where a habit's reminder leads: Today, with that habit open. */
+export const habitRoute = (id) => `#/today/habit/${id}`;
+
+/**
+ * The ids of today's reminders for things that are done by now — a meal that is logged, a habit that
+ * is ticked. One that already arrived has nothing left to ask, so it can be cleared away.
+ */
+export function doneReminderIds(state, now = new Date()) {
   const today = isoDate(now);
   const log = state.mealLog?.[today] || {};
-  return ['breakfast', 'lunch', 'dinner'].filter((slot) => log[slot]).map((slot) => reminderId(today, slot));
+  const done = state.habits?.log?.[today] || {};
+  return [
+    ...['breakfast', 'lunch', 'dinner'].filter((slot) => log[slot]).map((slot) => reminderId(today, slot)),
+    ...(state.habits?.active || []).map((a, i) => (done[a.id] ? habitReminderId(today, i) : null)).filter((id) => id != null),
+  ];
 }
 
 function at(date, hhmm) {
@@ -97,11 +116,11 @@ export function buildReminders(state, now, ctx = {}) {
   const today = isoDate(now);
   const out = [];
   let quiet = null; // the stretch of this morning before you're up (wake-up alarm, or a lie-in): nothing rings in it
-  const push = (date, slot, time, title, body, route) => {
+  const push = (date, slot, time, title, body, route, id = reminderId(date, slot)) => {
     let when = typeof time === 'number' ? atMin(date, time) : at(date, time);
     const min = typeof time === 'number' ? time : when.getHours() * 60 + when.getMinutes();
     if (isHeld(quiet, min)) when = atMin(date, quiet.until + 10); // wait until you're up
-    if (when > now) out.push({ id: reminderId(date, slot), at: when, title, body, route });
+    if (when > now) out.push({ id, at: when, title, body, route });
   };
   for (let i = 0; i < days; i++) {
     const date = addDays(today, i);
@@ -154,6 +173,19 @@ export function buildReminders(state, now, ctx = {}) {
           : `${session.minutes} minutes of ${session.label?.toLowerCase() || 'cardio'} today. Walking counts.`;
       const title = session.kind === 'strength' ? 'Strength time' : session.kind === 'activity' ? `Enjoy ${session.name.toLowerCase()}` : 'Time to move';
       push(date, 'move', r.move, title, body, session.kind === 'strength' ? `#/move/session/${session.variant}` : '#/today');
+    }
+
+    // Habits: each at its time of day — the one you set, or the one its cue gives. "Any time" has no reminder.
+    if (r.habitsOn && ctx.habits !== false) {
+      const mt = mealTimesOn(state, date, meals.map((m) => m.slot));
+      (state.habits?.active || []).forEach((a, i) => {
+        if ((a.id === 'weigh_daily' && (!weighs || !weighsDaily(state))) || (a.id === 'log_meals' && habitsOnly)) return; // paused with their numbers
+        const h = habitById(a.id);
+        const when = h ? habitTime(a, state.profile, mt) : null;
+        if (!when || (isToday && state.habits?.log?.[date]?.[a.id])) return; // any time, or already ticked today
+        const cue = String(a.cue || '').trim().replace(/[.!\s]+$/, '');
+        push(date, 'habit', when.time, `Habit: ${h.title}`, `${cue ? `${cue}. ` : ''}Hard day? ${h.tiny} — it still counts.`, habitRoute(a.id), habitReminderId(date, i));
+      });
     }
 
     // Encouragement (rotates by date)
