@@ -2206,7 +2206,8 @@ const { addDays, daysBetween, slope } = __req(0);
 
 // Smoothing per day (classic "Hacker's Diet" style 10% moving average). A weigh-in after a gap takes
 // one such step for every day since the last one, so the trend keeps the same pace in calendar time
-// however often you weigh: 10% a day weighing daily, about half-way to each weigh-in weighing weekly.
+// however often you weigh: 10% a day weighing daily, about half-way to each weigh-in weighing weekly,
+// and nearly all the way weighing monthly (a month-old trend says little about today).
 const ALPHA = 0.1;
 
 /**
@@ -2281,14 +2282,22 @@ function weeklyRate(entries, endDate, windowDays = 21, minPoints = 4, minSpanDay
 
 /**
  * Your current rate, for the screens and the weekly review: {rate (kg/week), weeks} or null.
- * The last 3 weeks when they hold enough weigh-ins (4+ across 10+ days). Weighing once a week leaves
- * 3 weeks too thin, so the fit then runs over the last 6 weeks (4+ weigh-ins across 3+ weeks).
+ * The shortest stretch that holds enough weigh-ins to judge:
+ * - the last 3 weeks (4+ weigh-ins across 10+ days): weighing daily, or a few times a week;
+ * - else the last 6 weeks (4+ across 3+ weeks): weighing weekly;
+ * - else the last 13 weeks (3+ across 7+ weeks): weighing monthly.
  */
 function recentRate(entries, endDate) {
-  const short = weeklyRate(entries, endDate, 21);
-  if (short != null) return { rate: short, weeks: 3 };
-  const long = weeklyRate(entries, endDate, 42, 4, 21);
-  return long == null ? null : { rate: long, weeks: 6 };
+  for (const [weeks, minPoints, minSpanDays] of [[3, 4, 10], [6, 4, 21], [13, 3, 49]]) {
+    const rate = weeklyRate(entries, endDate, weeks * 7, minPoints, minSpanDays);
+    if (rate != null) return { rate, weeks };
+  }
+  return null;
+}
+
+/** "last 3 weeks", "last 6 weeks", "last 3 months": the stretch a recentRate covers, in words. */
+function rateSpanText(weeks) {
+  return weeks > 8 ? `last ${Math.round(weeks / 4.345)} months` : `last ${weeks} weeks`;
 }
 
 /**
@@ -2320,20 +2329,21 @@ function blendTdee(currentTdee, observed) {
   return Math.round(currentTdee + delta);
 }
 
-Object.assign(__m, { ALPHA, trendSeries, latestTrend, rateFit, weeklyRate, recentRate, observedTdee, blendTdee });
+Object.assign(__m, { ALPHA, trendSeries, latestTrend, rateFit, weeklyRate, recentRate, rateSpanText, observedTdee, blendTdee });
 },
 /* js/engine/weigh.js */ 3: function (__m, __req) {
-// How often you weigh in: every day, once a week on your check-in day, or on weekdays you choose.
+// How often you weigh in: daily, weekly or monthly.
+// - Weekly is the day of your weekly check-in, so the scale and the look back at your week go together.
+// - Monthly is the first of those days in each month.
 // Daily weighing has the best evidence (Steinberg 2015), but a rhythm you keep beats one you don't.
 // The app asks for a weigh-in only on your days, and reads the trend from whatever it gets
 // (see trend.js: the smoothing follows the days between weigh-ins).
 const { weekdayOf, addDays } = __req(0);
 
-const WEIGH_FREQS = ['daily', 'checkin', 'days'];
-const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+const WEIGH_FREQS = ['daily', 'weekly', 'monthly'];
 const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
-/** Your choice: 'daily', 'checkin' (the day of your weekly check-in) or 'days' (weekdays you picked). */
+/** Your choice: 'daily', 'weekly' or 'monthly'. */
 function weighFreq(state) {
   const f = state.profile?.weighFreq;
   return WEIGH_FREQS.includes(f) ? f : 'daily';
@@ -2345,41 +2355,37 @@ function checkinDay(state) {
   return Number.isInteger(d) && d >= 0 && d <= 6 ? d : 6;
 }
 
-/** The weekdays you weigh in on (Monday = 0), sorted. Days you choose, with none chosen, is every day. */
-function weighDays(state) {
-  const f = weighFreq(state);
-  if (f === 'checkin') return [checkinDay(state)];
-  if (f === 'days') {
-    const picked = [...new Set((Array.isArray(state.profile?.weighDays) ? state.profile.weighDays : []).map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort();
-    if (picked.length) return picked;
-  }
-  return ALL_DAYS;
-}
-
 function weighsDaily(state) {
-  return weighDays(state).length === 7;
+  return weighFreq(state) === 'daily';
 }
 
 /** Is this date one of your weigh-in days? */
 function weighsOn(state, date) {
-  return weighDays(state).includes(weekdayOf(date));
+  const f = weighFreq(state);
+  if (f === 'daily') return true;
+  if (weekdayOf(date) !== checkinDay(state)) return false;
+  return f === 'weekly' || Number(date.slice(8, 10)) <= 7; // monthly: the first check-in day of the month
 }
 
 /** Your next weigh-in day, from `date` on (that date included). */
 function nextWeighDate(state, date) {
-  for (let i = 0; i < 7; i++) if (weighsOn(state, addDays(date, i))) return addDays(date, i);
+  for (let i = 0; i < 45; i++) if (weighsOn(state, addDays(date, i))) return addDays(date, i);
   return date;
 }
 
-/** "every day", "on Sundays", "on Mondays and Thursdays": how often you weigh in, in words. */
-function weighDaysText(state) {
-  const days = weighDays(state);
-  if (days.length === 7) return 'every day';
-  const names = days.map((d) => `${DAY_NAMES[d]}s`);
-  return `on ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]}`;
+/** "every day", "on Sundays", "on the first Sunday of each month": how often you weigh in, in words. */
+function weighText(state) {
+  const f = weighFreq(state);
+  const day = DAY_NAMES[checkinDay(state)];
+  return f === 'daily' ? 'every day' : f === 'weekly' ? `on ${day}s` : `on the first ${day} of each month`;
 }
 
-Object.assign(__m, { WEIGH_FREQS, weighFreq, checkinDay, weighDays, weighsDaily, weighsOn, nextWeighDate, weighDaysText });
+/** What identifies your weigh-in days (for caches that depend on them). */
+function weighKey(state) {
+  return `${weighFreq(state)}${checkinDay(state)}`;
+}
+
+Object.assign(__m, { WEIGH_FREQS, weighFreq, checkinDay, weighsDaily, weighsOn, nextWeighDate, weighText, weighKey });
 },
 /* js/data/foods.js */ 4: function (__m, __req) {
 // Ingredient nutrition per 100 g (approximate USDA FoodData Central values, rounded).
@@ -5720,7 +5726,7 @@ const { addDays, daysBetween, weekStart, hashString, planDayFor } = __req(0);
 const { creditedMinutes } = __req(9);
 const { habitLevels, levelIndex } = __req(12);
 const { bodyCollection } = __req(16);
-const { weighsOn, weighsDaily, weighDays } = __req(3);
+const { weighsOn, weighsDaily, weighKey } = __req(3);
 
 const XP = {
   meal: 10, // per meal you ate and logged — planned or "something else" (honesty pays the same)
@@ -5826,7 +5832,7 @@ function quests(state, date, { habitsOnly = false, weighing = !habitsOnly, habit
   // Movement you go out of your way for — a walk, the gym, a class, squash. Everyday steps don't count.
   const moved = (state.workouts?.log?.[date] || []).length > 0;
   out.push({ id: 'move', label: 'Move today', hint: 'A session, a walk or an activity you set out to do', progress: moved ? 1 : 0, total: 1, done: moved, href: '#/move' });
-  // The weigh-in is asked for on your weigh-in days only (every day, your check-in day, or days you chose).
+  // The weigh-in is asked for on your weigh-in days only (daily, weekly on your check-in day, or monthly).
   if (weighing && weighsOn(state, date)) {
     const w = state.weights?.some((x) => x.date === date);
     out.push({ id: 'weigh', label: 'Weigh in', progress: w ? 1 : 0, total: 1, done: !!w, href: '#/today' });
@@ -5950,7 +5956,7 @@ function summary(state, today, { habitsOnly = false, weighing = !habitsOnly, hab
   const habitTicks = {};
   // Settings that change any day's awards (quests use the active habit list and step goal).
   const idx = dayIndexes(state);
-  const ctxKey = JSON.stringify([habitsOnly, weighing, habits, p.age, (state.habits?.active || []).map((a) => a.id), weighDays(state).join('')]);
+  const ctxKey = JSON.stringify([habitsOnly, weighing, habits, p.age, (state.habits?.active || []).map((a) => a.id), weighKey(state)]);
   for (let i = span; i >= 0; i--) {
     const date = addDays(today, -i);
     const awards = cachedDayAwards(state, date, { habitsOnly, weighing, habits }, ctxKey, idx);
@@ -7242,13 +7248,15 @@ function sanitize(s) {
       habitsOnly: !!p.habitsOnly,
       // "Weight check". Saves from before it had a switch of its own showed weighing exactly when they showed calories.
       weighing: typeof p.weighing === 'boolean' ? p.weighing : !p.habitsOnly,
-      // How often you weigh in: every day, on your check-in day, or on weekdays you chose (engine/weigh.js).
-      weighFreq: oneOf(p.weighFreq, WEIGH_FREQS, 'daily'),
-      weighDays: subset((Array.isArray(p.weighDays) ? p.weighDays : []).map(Number), [0, 1, 2, 3, 4, 5, 6]).sort(),
+      // How often you weigh in: daily, weekly (on your check-in day) or monthly (engine/weigh.js).
+      // One build offered "check-in day" and "days I choose" instead: the first is weekly, the second
+      // becomes daily when most days were chosen and weekly otherwise.
+      weighFreq: p.weighFreq === 'checkin' ? 'weekly' : p.weighFreq === 'days' ? (Array.isArray(p.weighDays) && p.weighDays.length >= 4 ? 'daily' : 'weekly') : oneOf(p.weighFreq, WEIGH_FREQS, 'daily'),
       habitTracking: p.habitTracking !== false,
       demo: !!p.demo,
     };
   }
+  if (s.profile) delete s.profile.weighDays; // (from the build with "days I choose")
   const recipeIds = RECIPES.map((r) => r.id);
   const pr = s.prefs;
   s.prefs = {
@@ -10300,7 +10308,7 @@ const { habitById, streak, habitLevels, levelIndex, levelValue } = __req(12);
 const { round, weekStart, isoDate, addDays } = __req(0);
 const { toHHMM } = __req(18);
 const { HOW, howOf, howLabel, dayPlan } = __req(19);
-const { weighsDaily, weighDaysText } = __req(3);
+const { weighsDaily, weighText } = __req(3);
 
 const SLOT_ICON = { breakfast: 'today', lunch: 'meals', dinner: 'meals', snack: 'star', snack2: 'star', snack3: 'star' };
 const slotIcon = (slot) => SLOT_ICON[slot] || 'meals';
@@ -10504,7 +10512,7 @@ function weighSheetHtml(state, withDate = false) {
   const step = u === 'imperial' ? 0.2 : 0.1;
   return `<div class="sheet-head"><div><div class="over">Weigh-in</div><h2>${todays ? 'Update today’s weight' : 'Today’s weight'}</h2></div><button class="icon-btn" data-action="sheetClose" aria-label="Close">${icon('x')}</button></div>
     <p class="muted" style="margin:0">${weighsDaily(state) ? 'Same time each morning, after the bathroom. Daily numbers bounce with water — the trend is what counts.' : 'Same time of the morning each time, after the bathroom. A single number bounces with water — the trend is what counts.'}</p>
-    <p class="muted" style="margin:6px 0 0;font-size:var(--text-sm)">You weigh in ${esc(weighDaysText(state))}. <a href="#/settings/profile">Change how often</a></p>
+    <p class="muted" style="margin:6px 0 0;font-size:var(--text-sm)">You weigh in ${esc(weighText(state))}. <a href="#/settings/profile">Change how often</a></p>
     <form data-form="sheetWeigh">
       ${withDate ? dateChips() : ''}
       <div class="stepper">
@@ -13198,7 +13206,7 @@ const { daysBetween } = __req(0);
 const { openSheet, closeSheet, updateSheet } = __req(32);
 const { toggleHabit, habitLevelsHtml } = __req(38);
 const { habitLevels, levelIndex } = __req(12);
-const { weighDaysText } = __req(3);
+const { weighText } = __req(3);
 
 let filter = 'all';
 const CONNECTOR = /^(after|when|before|as soon|once|while|every|at|on|during|whenever)\b/i;
@@ -13334,7 +13342,7 @@ __m.default = {
     const full = state.habits.active.length >= MAX_ACTIVE;
     // Habits that wait for a setting (About you → What you track): said out loud, since they still hold a slot.
     const paused = store.habitTracking(state) ? state.habits.active.filter((a) => store.habitHidden(state, a.id)) : [];
-    const pausedWhy = (id) => (id === 'weigh_daily' ? (store.weighing(state) ? `you weigh in ${weighDaysText(state)}` : 'the weight check is off') : 'calorie counting is off');
+    const pausedWhy = (id) => (id === 'weigh_daily' ? (store.weighing(state) ? `you weigh in ${weighText(state)}` : 'the weight check is off') : 'calorie counting is off');
     const suggested = suggestNext(activeIds.concat(state.habits.retired.map((r) => r.id)), state.profile).slice(0, 3);
     const retiredIds = state.habits.retired.map((r) => r.id);
     const own = ownHabits();
@@ -14322,7 +14330,7 @@ const LEARN = [
     'Tracking food, activity and weight is consistently linked with more weight loss.',
     ['People who log more often lose more, and the time it takes falls with practice (to about 15 minutes a day in one study).',
       'Daily weighers adopted more weight-control behaviours and lost more weight; regular self-weighing hasn’t been linked to psychological harm in research — but stop if it upsets you.',
-      'How often you weigh in is your choice (About you): every day, once a week with your check-in, or on set days. Fewer weigh-ins just take longer to show a trend.',
+      'How often you weigh in is your choice (About you): daily, weekly on your check-in day, or monthly. Fewer weigh-ins just take longer to show your pace.',
       'Rough logging beats perfect logging you give up on.'],
     ['burke', 'harvey', 'steinberg'],
     'One tap per meal. Weight is shown as a smoothed trend so daily water swings don’t mislead you.'),
@@ -14672,7 +14680,7 @@ const share = __req(42);
 const { journey, nextStops, recentTimeStop } = __req(28);
 const { whenLabel } = __req(29);
 const { wrapReadyCard, bodyRingsCard } = __req(52);
-const { weighsDaily, weighDaysText } = __req(3);
+const { weighFreq, weighText } = __req(3);
 
 // ---------- Journey: the next stop on the long road (or a time stop just reached) ----------
 function journeyCard(state, date) {
@@ -14908,7 +14916,8 @@ function yourDay(state, date) {
 function firstWeek(state, date) {
   if (state.flags?.firstWeekDone || store.weeksSinceStart(state, date) > 0 || state.profile.demo) return '';
   const steps = [
-    !store.weighing(state) ? null : weighsDaily(state) ? ['Weigh in each morning', state.weights.length >= 4] : [`Weigh in ${weighDaysText(state)}`, state.weights.length >= 2],
+    // (Weighing monthly, the next weigh-in may be weeks away: nothing to tick in a first week.)
+    !store.weighing(state) || weighFreq(state) === 'monthly' ? null : weighFreq(state) === 'daily' ? ['Weigh in each morning', state.weights.length >= 4] : [`Weigh in ${weighText(state)}`, state.weights.length >= 2],
     ['Tick off what you eat', Object.values(state.mealLog || {}).some((d) => Object.keys(d).length)],
     ['Do one easy strength session', Object.values(state.workouts.log || {}).some((l) => l.some((x) => x.kind === 'strength'))],
     store.habitTracking(state) ? ['Make one habit’s cue specific', state.habits.active.some((a) => a.cue !== habitById(a.id)?.cue)] : null,
@@ -15240,8 +15249,8 @@ Object.assign(__m, {  });
 const { html, esc, icon, fmtWeight, fmtDelta, weightNum, toKg, fmtDate } = __req(24);
 const { trendChart, barChart } = __req(47);
 const store = __req(23);
-const { trendSeries, recentRate } = __req(2);
-const { weighsDaily } = __req(3);
+const { trendSeries, recentRate, rateSpanText } = __req(2);
+const { weighFreq } = __req(3);
 const { milestones, bmi, bmiCategory } = __req(1);
 const { addDays, weekStart, round, cmToIn, inToCm } = __req(0);
 const { journey, nextStops } = __req(28);
@@ -15352,8 +15361,10 @@ function weightHero(state, date) {
   const target = maintain ? null : next ? { kg: next.weightKg, label: `−${next.pct}% · ${conv(next.weightKg).toFixed(1)}` } : null;
   const band = maintain ? { lo: state.maintainKg - 2, hi: state.maintainKg + 2 } : null;
   const narrow = typeof window !== 'undefined' && window.innerWidth < 600;
-  const weighed = state.weights.filter((w) => w.date > addDays(date, -28)).length;
-  const daily = weighsDaily(state);
+  // How often you've weighed in: days out of the last 28 weighing daily; a plain count over 4 weeks (weekly) or 3 months (monthly).
+  const freq = weighFreq(state);
+  const daily = freq === 'daily';
+  const weighed = state.weights.filter((w) => w.date > addDays(date, freq === 'monthly' ? -91 : -28)).length;
   const rateText = rate == null ? '–' : Math.abs(rate) < 0.05 ? 'Steady' : `${rate < 0 ? '−' : '+'}${conv(Math.abs(rate)).toFixed(1)}`;
   return `<section class="card w-hero" aria-label="Weight">
     <div class="w-top"><div>
@@ -15365,9 +15376,9 @@ function weightHero(state, date) {
     <div class="w-ranges" role="tablist" aria-label="Chart range">${RANGES.map(([k, l]) => `<button role="tab" class="${range === k ? 'on' : ''}" aria-selected="${range === k}" data-action="range" data-value="${k}">${l}</button>`).join('')}</div>
     ${trendChart(shown, { target, projection, band, conv, unitLabel: unit, width: narrow ? 360 : 640, height: narrow ? 210 : 240 })}
     <div class="w-tiles">
-      <div class="w-tile"><b>${rateText}</b><span>${rate == null ? 'a week (need more weigh-ins)' : `${unit} a week, last ${pace.weeks} weeks`}</span></div>
+      <div class="w-tile"><b>${rateText}</b><span>${rate == null ? 'a week (need more weigh-ins)' : `${unit} a week, ${rateSpanText(pace.weeks)}`}</span></div>
       <div class="w-tile"><b>${next ? `${conv(Math.max(0, trend - next.weightKg)).toFixed(1)} ${unit}` : '🎉'}</b><span>${next ? `to −${next.pct}%${eta ? ` · ~${eta}` : ''}` : 'every milestone reached'}</span></div>
-      <div class="w-tile"><b>${daily ? `${weighed}/28` : weighed}</b><span>${daily ? 'days weighed' : 'weigh-ins, last 4 weeks'}</span></div>
+      <div class="w-tile"><b>${daily ? `${weighed}/28` : weighed}</b><span>${daily ? 'days weighed' : `weigh-ins, last ${freq === 'monthly' ? '3 months' : '4 weeks'}`}</span></div>
     </div>
     ${maintain ? '' : `<div class="ms-strip">${ms.map((m) => `<div class="ms ${done.includes(m) ? 'done' : m === next ? 'next' : ''}"><b>${done.includes(m) ? '✓ ' : ''}${m.pct}%</b><span>${conv(m.weightKg).toFixed(1)}</span></div>`).join('')}</div>
     <p class="ms-info">${esc((next || ms[ms.length - 1]).info)}</p>`}
@@ -15494,7 +15505,7 @@ Object.assign(__m, { nextMilestone });
 const { rateFit, recentRate, latestTrend, observedTdee, blendTdee } = __req(2);
 const { dailyTargets, estimateTdee } = __req(1);
 const { addDays, daysBetween, clamp } = __req(0);
-const { weighDays } = __req(3);
+const { weighFreq } = __req(3);
 
 const BARRIER_OPTIONS = {
   time: { label: 'Not enough time', fix: 'Pick two batch-cook recipes; use no-cook lunches; split workouts into 10-minute blocks.' },
@@ -15516,17 +15527,18 @@ function fmt(kg) {
  * Rule 8 tests "for 3 weeks" with one least-squares fit over the last 21 days of raw weigh-ins
  * (needs ≥8 weigh-ins). Shorter sub-windows are too noisy: daily water swings of ±0.7 kg make
  * 14-day slopes jump by ±0.4 kg/week, whereas a 21-day fit has a standard error of ~0.13 kg/week.
- * Weighing less often (once or twice a week), 3 weeks hold too few weigh-ins to tell a plateau from
- * water. The fit then runs over the last 6 weeks: ≥5 weigh-ins across ≥4 weeks; six weekly ones give
- * a standard error of ~0.17 kg/week. So the same guardrails apply, they just take longer to speak.
+ * Weighing less often, 3 weeks hold too few weigh-ins to tell a plateau from water, so the fit runs
+ * over a longer stretch: the last 6 weeks for weekly weigh-ins (≥5 across ≥4 weeks; six weekly ones
+ * give a standard error of ~0.17 kg/week), the last 13 weeks for monthly ones (≥3 across ≥7 weeks;
+ * ~0.12 kg/week). So the same guardrails apply, they just take longer to speak.
  * @returns {loss (kg/week), pct (% of body weight a week), weeks (the stretch the fit covers)} or null
  */
 function sustainedLoss(weights, today, trendKg) {
-  const fit = rateFit(weights, today, 21, 8, 14) || rateFit(weights, today, 42, 5, 28);
+  const fit = rateFit(weights, today, 21, 8, 14) || rateFit(weights, today, 42, 5, 28) || rateFit(weights, today, 91, 3, 49);
   if (!fit) return null;
   return { loss: -fit.rate, pct: (-fit.rate / trendKg) * 100, weeks: Math.max(3, Math.round(fit.spanDays / 7)) };
 }
-const WEEKS_WORD = { 3: 'three', 4: 'four', 5: 'five', 6: 'six' };
+const WEEKS_WORD = { 3: 'three', 4: 'four', 5: 'five', 6: 'six', 7: 'seven', 8: 'eight', 9: 'nine', 10: 'ten', 11: 'eleven', 12: 'twelve', 13: 'thirteen' };
 
 /**
  * @param state app state (profile, weights, intake, checkins, prefs, kcalAdjust, tdeeOffset, …)
@@ -15566,8 +15578,8 @@ function weeklyReview(state, answers, today, opts = {}) {
   // ----- Rule 6: learned TDEE from intake logs and trend
   const formula = estimateTdee(p, trendKg).tdee;
   const currentTdee = formula + (state.tdeeOffset || 0);
-  // (Weighing about once a week: the same sum over 6 weeks, which holds enough weigh-ins.)
-  const obs = observedTdee(state.intake || {}, weights, today) || observedTdee(state.intake || {}, weights, today, 42, 7700, 5);
+  // (Weighing weekly or monthly: the same sum over 6 or 13 weeks, which hold enough weigh-ins.)
+  const obs = observedTdee(state.intake || {}, weights, today) || observedTdee(state.intake || {}, weights, today, 42, 7700, 5) || observedTdee(state.intake || {}, weights, today, 91, 7700, 3);
   if (obs && adherence >= 3) {
     const next = blendTdee(currentTdee, obs.value);
     if (Math.abs(next - currentTdee) >= 25) {
@@ -15597,10 +15609,12 @@ function weeklyReview(state, answers, today, opts = {}) {
   }
 
   if (loss == null && !maintaining) {
-    const weekly = weighDays(state).length === 1;
-    recs.push({ id: 'data', type: 'info', priority: 5, title: 'Keep weighing in', body: weekly
-      ? 'Weighing once a week, it takes four weigh-ins (three weeks from the first to the last) to judge your rate. No calorie changes this week.'
-      : 'There aren’t enough weigh-ins in the last 3 weeks to judge your rate yet (need 4+ across 10+ days). No calorie changes this week.' });
+    const freq = weighFreq(state);
+    recs.push({ id: 'data', type: 'info', priority: 5, title: 'Keep weighing in', body: freq === 'monthly'
+      ? 'Weighing once a month, it takes three weigh-ins (two months from the first to the last) to judge your rate. No calorie changes this week.'
+      : freq === 'weekly'
+        ? 'Weighing once a week, it takes four weigh-ins (three weeks from the first to the last) to judge your rate. No calorie changes this week.'
+        : 'There aren’t enough weigh-ins in the last 3 weeks to judge your rate yet (need 4+ across 10+ days). No calorie changes this week.' });
   }
 
   // ----- Low adherence → simplify, never cut
@@ -15650,7 +15664,7 @@ function weeklyReview(state, answers, today, opts = {}) {
       recs.push({
         id: 'on_track', type: 'info', priority: 4,
         title: loss > 0 ? `Trend: ${fmt(loss)} kg/week (${pctWeek.toFixed(2)}%)` : 'Trend is steady',
-        body: loss >= expected * 0.6 ? 'That’s right where the plan expects. Keep everything the same — consistency is what works.' : `A bit slower than the estimate, but within normal variation. Keep going; the plateau check kicks in only after ${recent.weeks > 3 ? 'about five' : 'three'} slow weeks.`,
+        body: loss >= expected * 0.6 ? 'That’s right where the plan expects. Keep everything the same — consistency is what works.' : `A bit slower than the estimate, but within normal variation. Keep going; the plateau check kicks in only after ${recent.weeks > 6 ? 'about two slow months' : recent.weeks > 3 ? 'about five slow weeks' : 'three slow weeks'}.`,
       });
     }
   }
@@ -16917,7 +16931,7 @@ const { dayFields, daySummary, readDay } = __req(27);
 const { daySchedule, toHHMM, mealTimes, eatingWindow } = __req(18);
 const { STYLES, FASTS, slotSplit } = __req(6);
 const { SLOT_LABEL } = __req(7);
-const { weighFreq, weighDays, weighsDaily, weighDaysText, checkinDay } = __req(3);
+const { WEIGH_FREQS, weighFreq, weighsDaily, weighText, checkinDay } = __req(3);
 
 let showBackup = false;
 let reminderStatus = '';
@@ -16950,7 +16964,7 @@ function remindersHtml(state) {
       ${timeKey ? `<input type="time" name="${timeKey}" value="${esc(r[timeKey])}" aria-label="${esc(title)} time" style="width:auto;min-width:108px">` : ''}</li>`;
   return `<div class="card" style="padding:14px 16px"><label class="row nowrap" style="gap:14px;cursor:pointer"><span class="grow"><strong style="display:block">Reminders & encouragement</strong><span class="muted" style="font-size:var(--text-sm)">${esc(where)}</span></span><span class="switch"><input type="checkbox" name="enabled" value="1" ${r.enabled ? 'checked' : ''} aria-label="Turn on reminders"><span></span></span></label></div>
     <div class="card tight reminder-list"><ul class="rows">
-      ${row('morningOn', 'morning', 'Morning', !store.weighing(state) ? 'Today’s plan' : weighsDaily(state) ? 'Weigh-in and today’s plan' : `Today’s plan, and your weigh-in ${weighDaysText(state)}`)}
+      ${row('morningOn', 'morning', 'Morning', !store.weighing(state) ? 'Today’s plan' : weighsDaily(state) ? 'Weigh-in and today’s plan' : `Today’s plan, and your weigh-in ${weighText(state)}`)}
       <li class="lrow" style="cursor:default;flex-wrap:wrap;row-gap:10px">
         <label class="switch"><input type="checkbox" name="meals" value="1" ${r.meals ? 'checked' : ''} aria-label="Meal logging"><span></span></label>
         <span class="body"><span class="title" style="display:block">Meal logging</span><span class="sub" style="display:block">45 min after each meal in <a href="#/settings/day">your day</a></span></span></li>
@@ -16961,7 +16975,7 @@ function remindersHtml(state) {
       ${row('friendsOn', null, 'Friends joining & cheers', 'When someone joins your activity or sends a cheer (shared calendar, Android app)')}
       ${row('checkin', 'checkinAt', 'Weekly check-in', DAY_NAMES[Number(r.checkinDay)] + 's')}
     </ul></div>
-    <label class="field"><span>Check-in day</span><select name="checkinDay">${DAY_NAMES.map((d, i) => `<option value="${i}" ${Number(r.checkinDay) === i ? 'selected' : ''}>${d}</option>`).join('')}</select>${store.weighing(state) && weighFreq(state) === 'checkin' ? '<span class="hint">Your weekly weigh-in is on this day too.</span>' : ''}</label>
+    <label class="field"><span>Check-in day</span><select name="checkinDay">${DAY_NAMES.map((d, i) => `<option value="${i}" ${Number(r.checkinDay) === i ? 'selected' : ''}>${d}</option>`).join('')}</select>${!store.weighing(state) || weighsDaily(state) ? '' : `<span class="hint">Your weigh-in follows this day: you weigh in ${weighText(state)}.</span>`}</label>
     <div class="action-bar"><button type="button" class="btn ghost" data-action="testNotify">Send a test</button><button class="btn primary">Save</button></div>
     ${reminderStatus ? `<p class="muted" style="font-size:var(--text-sm)" role="status">${esc(reminderStatus)}</p>` : ''}`;
 }
@@ -16971,23 +16985,21 @@ function trackOption(name, on, title, sub, attrs = '') {
   return `<label class="option"><input type="checkbox" name="${name}" value="1" ${on ? 'checked' : ''} ${attrs}><div><strong>${title}</strong><small class="muted">${sub}</small></div></label>`;
 }
 
-/** How often you weigh in, under "Weight check": every day, on your check-in day, or on days you choose. */
+/** How often you weigh in, under "Weight check": daily, weekly (your check-in day) or monthly. */
 function weighFreqHtml(state) {
   const freq = weighFreq(state);
   const day = DAY_NAMES[checkinDay(state)];
-  const picked = freq === 'days' ? weighDays(state) : [checkinDay(state)];
-  const choices = [['daily', 'Every day'], ['checkin', `Weekly, on ${day}`], ['days', 'Days I choose']];
+  const move = 'move it under <a href="#/settings/reminders">Reminders</a>';
   const hints = {
     daily: 'One day’s number swings 1–2 kg with water and salt. Weighing every day evens that out soonest, so the trend is at its steadiest.',
-    checkin: `Once a week, on the day of your weekly check-in (move it under <a href="#/settings/reminders">Reminders</a>). You’re asked for a weigh-in only then. With one number a week, your trend and pace take a few weeks longer to show.`,
-    days: 'You’re asked for a weigh-in only on the days you tick. Fewer weigh-ins mean your trend and pace take longer to show.',
+    weekly: `Every ${day}, the day of your weekly check-in (${move}). You’re asked for a weigh-in only then. With one number a week, your pace takes about three weeks to show.`,
+    monthly: `On the first ${day} of each month, a check-in day (${move}). You’re asked for a weigh-in only then. With one number a month, your pace takes about two months to show.`,
   };
   const habit = state.habits?.active?.some((a) => a.id === 'weigh_daily');
   const extra = `${habit ? ' Your habit “Weigh yourself each morning” is paused meanwhile.' : ''} You can still weigh in on any day from the + button.`;
   return `<div class="weigh-freq" data-weigh-freq ${store.weighing(state) ? '' : 'hidden'}>
       <span class="field-label" id="weigh-freq-label">How often do you weigh in?</span>
-      <div data-change="weighFreqPick" role="radiogroup" aria-labelledby="weigh-freq-label">${chips('weighFreq', choices, freq, { multi: false })}</div>
-      <div data-for="days" ${freq === 'days' ? '' : 'hidden'} style="margin-top:10px"><span class="field-label">Which days?</span>${chips('weighDays', dayChoices(), picked.map(String))}</div>
+      <div data-change="weighFreqPick" role="radiogroup" aria-labelledby="weigh-freq-label">${chips('weighFreq', [['daily', 'Daily'], ['weekly', 'Weekly'], ['monthly', 'Monthly']], freq, { multi: false })}</div>
       ${Object.entries(hints).map(([k, t]) => `<p class="muted" data-for="${k}" ${freq === k ? '' : 'hidden'} style="font-size:var(--text-xs);margin:10px 0 0">${t}${k === 'daily' ? '' : extra}</p>`).join('')}
     </div>`;
 }
@@ -17205,7 +17217,7 @@ __m.default = {
       const box = el.closest('form')?.querySelector('[data-weigh-freq]');
       if (box) box.hidden = !el.checked;
     },
-    /** Every day / check-in day / days I choose: show that choice's explanation (and the day chips). */
+    /** Daily / Weekly / Monthly: show that choice's explanation. */
     weighFreqPick(el, ev) {
       for (const part of el.closest('[data-weigh-freq]').querySelectorAll('[data-for]')) part.hidden = part.dataset.for !== ev.target.value;
     },
@@ -17294,11 +17306,8 @@ __m.default = {
         if (data.trackNumbers) {
           p.weighing = !!data.trackWeight;
           p.habitsOnly = !data.trackCalories;
-          // How often you weigh in. "Days I choose" with every day ticked, or none, is simply every day.
-          const days = (data.weighDays || []).map(Number).filter((d) => d >= 0 && d <= 6).sort();
-          if (data.weighFreq === 'checkin') p.weighFreq = 'checkin';
-          else if (data.weighFreq === 'days' && days.length > 0 && days.length < 7) Object.assign(p, { weighFreq: 'days', weighDays: days });
-          else if (data.weighFreq) p.weighFreq = 'daily';
+          // How often you weigh in: daily, weekly (on your check-in day) or monthly.
+          if (WEIGH_FREQS.includes(data.weighFreq)) p.weighFreq = data.weighFreq;
         }
         return st;
       });

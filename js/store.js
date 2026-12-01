@@ -201,13 +201,15 @@ export function sanitize(s) {
       habitsOnly: !!p.habitsOnly,
       // "Weight check". Saves from before it had a switch of its own showed weighing exactly when they showed calories.
       weighing: typeof p.weighing === 'boolean' ? p.weighing : !p.habitsOnly,
-      // How often you weigh in: every day, on your check-in day, or on weekdays you chose (engine/weigh.js).
-      weighFreq: oneOf(p.weighFreq, WEIGH_FREQS, 'daily'),
-      weighDays: subset((Array.isArray(p.weighDays) ? p.weighDays : []).map(Number), [0, 1, 2, 3, 4, 5, 6]).sort(),
+      // How often you weigh in: daily, weekly (on your check-in day) or monthly (engine/weigh.js).
+      // One build offered "check-in day" and "days I choose" instead: the first is weekly, the second
+      // becomes daily when most days were chosen and weekly otherwise.
+      weighFreq: p.weighFreq === 'checkin' ? 'weekly' : p.weighFreq === 'days' ? (Array.isArray(p.weighDays) && p.weighDays.length >= 4 ? 'daily' : 'weekly') : oneOf(p.weighFreq, WEIGH_FREQS, 'daily'),
       habitTracking: p.habitTracking !== false,
       demo: !!p.demo,
     };
   }
+  if (s.profile) delete s.profile.weighDays; // (from the build with "days I choose")
   const recipeIds = RECIPES.map((r) => r.id);
   const pr = s.prefs;
   s.prefs = {

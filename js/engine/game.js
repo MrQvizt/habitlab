@@ -12,7 +12,7 @@ import { addDays, daysBetween, weekStart, hashString, planDayFor } from './util.
 import { creditedMinutes } from './workouts.js';
 import { habitLevels, levelIndex } from './habits.js';
 import { bodyCollection } from './body.js';
-import { weighsOn, weighsDaily, weighDays } from './weigh.js';
+import { weighsOn, weighsDaily, weighKey } from './weigh.js';
 
 export const XP = {
   meal: 10, // per meal you ate and logged — planned or "something else" (honesty pays the same)
@@ -118,7 +118,7 @@ export function quests(state, date, { habitsOnly = false, weighing = !habitsOnly
   // Movement you go out of your way for — a walk, the gym, a class, squash. Everyday steps don't count.
   const moved = (state.workouts?.log?.[date] || []).length > 0;
   out.push({ id: 'move', label: 'Move today', hint: 'A session, a walk or an activity you set out to do', progress: moved ? 1 : 0, total: 1, done: moved, href: '#/move' });
-  // The weigh-in is asked for on your weigh-in days only (every day, your check-in day, or days you chose).
+  // The weigh-in is asked for on your weigh-in days only (daily, weekly on your check-in day, or monthly).
   if (weighing && weighsOn(state, date)) {
     const w = state.weights?.some((x) => x.date === date);
     out.push({ id: 'weigh', label: 'Weigh in', progress: w ? 1 : 0, total: 1, done: !!w, href: '#/today' });
@@ -242,7 +242,7 @@ export function summary(state, today, { habitsOnly = false, weighing = !habitsOn
   const habitTicks = {};
   // Settings that change any day's awards (quests use the active habit list and step goal).
   const idx = dayIndexes(state);
-  const ctxKey = JSON.stringify([habitsOnly, weighing, habits, p.age, (state.habits?.active || []).map((a) => a.id), weighDays(state).join('')]);
+  const ctxKey = JSON.stringify([habitsOnly, weighing, habits, p.age, (state.habits?.active || []).map((a) => a.id), weighKey(state)]);
   for (let i = span; i >= 0; i--) {
     const date = addDays(today, -i);
     const awards = cachedDayAwards(state, date, { habitsOnly, weighing, habits }, ctxKey, idx);

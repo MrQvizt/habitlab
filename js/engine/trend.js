@@ -3,7 +3,8 @@ import { addDays, daysBetween, slope } from './util.js';
 
 // Smoothing per day (classic "Hacker's Diet" style 10% moving average). A weigh-in after a gap takes
 // one such step for every day since the last one, so the trend keeps the same pace in calendar time
-// however often you weigh: 10% a day weighing daily, about half-way to each weigh-in weighing weekly.
+// however often you weigh: 10% a day weighing daily, about half-way to each weigh-in weighing weekly,
+// and nearly all the way weighing monthly (a month-old trend says little about today).
 export const ALPHA = 0.1;
 
 /**
@@ -78,14 +79,22 @@ export function weeklyRate(entries, endDate, windowDays = 21, minPoints = 4, min
 
 /**
  * Your current rate, for the screens and the weekly review: {rate (kg/week), weeks} or null.
- * The last 3 weeks when they hold enough weigh-ins (4+ across 10+ days). Weighing once a week leaves
- * 3 weeks too thin, so the fit then runs over the last 6 weeks (4+ weigh-ins across 3+ weeks).
+ * The shortest stretch that holds enough weigh-ins to judge:
+ * - the last 3 weeks (4+ weigh-ins across 10+ days): weighing daily, or a few times a week;
+ * - else the last 6 weeks (4+ across 3+ weeks): weighing weekly;
+ * - else the last 13 weeks (3+ across 7+ weeks): weighing monthly.
  */
 export function recentRate(entries, endDate) {
-  const short = weeklyRate(entries, endDate, 21);
-  if (short != null) return { rate: short, weeks: 3 };
-  const long = weeklyRate(entries, endDate, 42, 4, 21);
-  return long == null ? null : { rate: long, weeks: 6 };
+  for (const [weeks, minPoints, minSpanDays] of [[3, 4, 10], [6, 4, 21], [13, 3, 49]]) {
+    const rate = weeklyRate(entries, endDate, weeks * 7, minPoints, minSpanDays);
+    if (rate != null) return { rate, weeks };
+  }
+  return null;
+}
+
+/** "last 3 weeks", "last 6 weeks", "last 3 months": the stretch a recentRate covers, in words. */
+export function rateSpanText(weeks) {
+  return weeks > 8 ? `last ${Math.round(weeks / 4.345)} months` : `last ${weeks} weeks`;
 }
 
 /**

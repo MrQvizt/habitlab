@@ -1614,54 +1614,70 @@ test('meal alarms: a meal you have already logged doesn’t ring, and nothing el
   assert.deepEqual(loggedMealReminderIds(base, now), []);
 });
 
-test('weigh-in days: every day, your check-in day, or days you choose', async () => {
-  const { weighFreq, weighDays, weighsOn, weighsDaily, weighDaysText, nextWeighDate } = await import('../js/engine/weigh.js');
+test('weigh-in days: daily, weekly on your check-in day, or monthly on the first one of the month', async () => {
+  const { WEIGH_FREQS, weighFreq, weighsOn, weighsDaily, weighText, nextWeighDate, weighKey } = await import('../js/engine/weigh.js');
   const st = (profile = {}, reminders = {}) => ({ profile, reminders });
+  assert.deepEqual(WEIGH_FREQS, ['daily', 'weekly', 'monthly']);
   // Not chosen (every save from before the option): every day
   assert.equal(weighFreq(st()), 'daily');
-  assert.deepEqual(weighDays(st()), [0, 1, 2, 3, 4, 5, 6]);
   assert.ok(weighsDaily(st()) && weighsOn(st(), '2026-12-02'));
-  assert.equal(weighDaysText(st()), 'every day');
-  // With your check-in: Sunday unless you moved the check-in day, and it follows when you do
-  const weekly = st({ weighFreq: 'checkin' });
-  assert.deepEqual(weighDays(weekly), [6]);
+  assert.equal(weighText(st()), 'every day');
+  // Weekly: the day of your weekly check-in — Sunday unless you moved it, and it follows when you do
+  const weekly = st({ weighFreq: 'weekly' });
   assert.ok(!weighsDaily(weekly));
-  assert.ok(weighsOn(weekly, '2026-12-06') && !weighsOn(weekly, '2026-12-05') && !weighsOn(weekly, '2026-12-07'));
-  assert.equal(weighDaysText(weekly), 'on Sundays');
+  assert.ok(weighsOn(weekly, '2026-12-06') && weighsOn(weekly, '2026-12-13') && !weighsOn(weekly, '2026-12-05') && !weighsOn(weekly, '2026-12-07'));
+  assert.equal(weighText(weekly), 'on Sundays');
   assert.equal(nextWeighDate(weekly, '2026-12-01'), '2026-12-06');
   assert.equal(nextWeighDate(weekly, '2026-12-06'), '2026-12-06');
-  assert.deepEqual(weighDays(st({ weighFreq: 'checkin' }, { checkinDay: 4 })), [4]);
-  // Days you choose
-  const two = st({ weighFreq: 'days', weighDays: [3, 0, 3] });
-  assert.deepEqual(weighDays(two), [0, 3]);
-  assert.equal(weighDaysText(two), 'on Mondays and Thursdays');
-  assert.equal(weighDaysText(st({ weighFreq: 'days', weighDays: [0, 2, 4] })), 'on Mondays, Wednesdays and Fridays');
-  // Nothing sensible chosen: every day, never "no day at all"
-  assert.deepEqual(weighDays(st({ weighFreq: 'days', weighDays: [] })), [0, 1, 2, 3, 4, 5, 6]);
-  assert.deepEqual(weighDays(st({ weighFreq: 'days', weighDays: [9, 'x'] })), [0, 1, 2, 3, 4, 5, 6]);
-  assert.deepEqual(weighDays(st({ weighFreq: 'sometimes' })), [0, 1, 2, 3, 4, 5, 6]);
+  const fridays = st({ weighFreq: 'weekly' }, { checkinDay: 4 });
+  assert.ok(weighsOn(fridays, '2026-12-04') && !weighsOn(fridays, '2026-12-06'));
+  assert.equal(weighText(fridays), 'on Fridays');
+  // Monthly: the first check-in day of each month, and no other
+  const monthly = st({ weighFreq: 'monthly' });
+  assert.ok(weighsOn(monthly, '2026-12-06') && weighsOn(monthly, '2027-01-03') && weighsOn(monthly, '2027-02-07'));
+  assert.ok(!weighsOn(monthly, '2026-12-13') && !weighsOn(monthly, '2026-12-27') && !weighsOn(monthly, '2026-12-01') && !weighsOn(monthly, '2027-02-14'));
+  assert.equal(weighText(monthly), 'on the first Sunday of each month');
+  assert.equal(nextWeighDate(monthly, '2026-12-07'), '2027-01-03');
+  assert.equal(weighText(st({ weighFreq: 'monthly' }, { checkinDay: 0 })), 'on the first Monday of each month');
+  assert.ok(weighsOn(st({ weighFreq: 'monthly' }, { checkinDay: 0 }), '2026-12-07'));
+  // Exactly one weigh-in day in every month of a year
+  for (let m = 1; m <= 12; m++) {
+    let n = 0;
+    for (let d = 1; d <= 31; d++) {
+      const date = `2027-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      if (new Date(date + 'T12:00').getMonth() === m - 1 && weighsOn(monthly, date)) n++;
+    }
+    assert.equal(n, 1, `month ${m}`);
+  }
+  // Anything else falls back to every day; the days are part of what caches depend on
+  assert.equal(weighFreq(st({ weighFreq: 'sometimes' })), 'daily');
+  assert.notEqual(weighKey(weekly), weighKey(fridays));
+  assert.notEqual(weighKey(weekly), weighKey(monthly));
 });
 
-test('weighing weekly: the weigh-in is asked for on that day only — quests, perfect days, the morning reminder', async () => {
+test('weighing weekly or monthly: the weigh-in is asked for on that day only — quests, perfect days, the morning reminder', async () => {
   const { quests, dayAwards, summary, clearDayCache } = await import('../js/engine/game.js');
   const { buildReminders } = await import('../js/engine/reminders.js');
   const { planWeek } = await import('../js/engine/meals.js');
-  const wk = '2026-11-30'; // Monday; Sunday is 2026-12-06
+  const wk = '2026-11-30'; // Monday; Sunday is 2026-12-06, the first Sunday of December
   const t = dailyTargets(woman);
   const mk = (profile = {}) => ({ profile: { ...woman, startDate: wk, startWeightKg: 105, ...profile }, plans: { [wk]: { days: planWeek(t, { diet: 'omnivore' }, wk) } }, mealLog: {}, weights: [{ date: wk, kg: 105 }], habits: { active: [{ id: 'weigh_daily' }, { id: 'water_meals' }], log: {} }, workouts: { log: {} }, checkins: [], reminders: { enabled: true } });
   const ids = (s, d) => quests(s, d).map((q) => q.id);
   const daily = mk();
-  const weekly = mk({ weighFreq: 'checkin' });
+  const weekly = mk({ weighFreq: 'weekly' });
+  const monthly = mk({ weighFreq: 'monthly' });
   assert.deepEqual(ids(daily, '2026-12-02'), ['meals', 'habits', 'move', 'weigh']);
   // Weekly: Wednesday asks for no weigh-in, Sunday does
   assert.deepEqual(ids(weekly, '2026-12-02'), ['meals', 'habits', 'move']);
   assert.deepEqual(ids(weekly, '2026-12-06'), ['meals', 'habits', 'move', 'weigh']);
+  assert.deepEqual(ids(weekly, '2026-12-13'), ['meals', 'habits', 'move', 'weigh']);
+  // Monthly: the first Sunday asks, the second doesn't
+  assert.deepEqual(ids(monthly, '2026-12-06'), ['meals', 'habits', 'move', 'weigh']);
+  assert.deepEqual(ids(monthly, '2026-12-13'), ['meals', 'habits', 'move']);
   // The "weigh yourself each morning" habit is paused with it: one habit left to do, not two
   assert.equal(quests(daily, '2026-12-02').find((q) => q.id === 'habits').total, 2);
   assert.equal(quests(weekly, '2026-12-02').find((q) => q.id === 'habits').total, 1);
-  // Days you choose
-  assert.deepEqual(ids(mk({ weighFreq: 'days', weighDays: [2] }), '2026-12-02'), ['meals', 'habits', 'move', 'weigh']);
-  assert.deepEqual(ids(mk({ weighFreq: 'days', weighDays: [2] }), '2026-12-03'), ['meals', 'habits', 'move']);
+  assert.equal(quests(monthly, '2026-12-06').find((q) => q.id === 'habits').total, 1);
   // Weight check off wins over any day
   assert.ok(!quests(weekly, '2026-12-06', { weighing: false }).some((q) => q.id === 'weigh'));
 
@@ -1674,16 +1690,17 @@ test('weighing weekly: the weigh-in is asked for on that day only — quests, pe
   };
   const wed = '2026-12-02';
   assert.ok(!dayAwards(full(mk(), wed), wed).some((a) => a.kind === 'perfect'), 'daily: the weigh-in (and its habit) are still missing');
-  assert.ok(dayAwards(full(mk({ weighFreq: 'checkin' }), wed), wed).some((a) => a.kind === 'perfect'));
+  assert.ok(dayAwards(full(mk({ weighFreq: 'weekly' }), wed), wed).some((a) => a.kind === 'perfect'));
+  assert.ok(dayAwards(full(mk({ weighFreq: 'monthly' }), wed), wed).some((a) => a.kind === 'perfect'));
   // A weigh-in on another day still earns its XP: nothing stops you weighing more often
-  const extra = full(mk({ weighFreq: 'checkin' }), wed);
+  const extra = full(mk({ weighFreq: 'weekly' }), wed);
   extra.weights.push({ date: wed, kg: 104.6 });
   assert.ok(dayAwards(extra, wed).some((a) => a.kind === 'weigh'));
   // The summary notices the change of frequency (no stale cached day)
   clearDayCache();
   const s1 = full(mk(), wed);
   const before = summary(s1, wed).stats.perfectDays;
-  s1.profile = { ...s1.profile, weighFreq: 'checkin' };
+  s1.profile = { ...s1.profile, weighFreq: 'weekly' };
   assert.equal(summary(s1, wed).stats.perfectDays, before + 1);
 
   // The morning reminder: "weigh in" on your day, a plain good morning on the others
@@ -1694,49 +1711,68 @@ test('weighing weekly: the weigh-in is asked for on that day only — quests, pe
   assert.doesNotMatch(morning(weekly, '2026-12-02').body, /scale/);
   assert.equal(morning(weekly, '2026-12-06').title, 'Good morning — it’s weigh-in day');
   assert.match(morning(weekly, '2026-12-06').body, /Step on the scale/);
+  assert.equal(morning(monthly, '2026-12-06').title, 'Good morning — it’s weigh-in day');
+  const later = new Date('2026-12-08T22:00'); // the week after: no weigh-in morning for monthly, one for weekly
+  const titles = (s) => buildReminders(s, later, { days: 7 }).filter((n) => n.title.startsWith('Good morning')).map((n) => n.title);
+  assert.ok(titles(monthly).length >= 6 && titles(monthly).every((x) => x === 'Good morning'), titles(monthly).join());
+  assert.equal(titles(weekly).filter((x) => /weigh-in day/.test(x)).length, 1);
 });
 
-test('trend: follows the days between weigh-ins — the same for daily, no months of lag for weekly', async () => {
-  const { latestTrend, recentRate, rateFit } = await import('../js/engine/trend.js');
+test('trend: follows the days between weigh-ins — the same for daily, no months of lag for weekly or monthly', async () => {
+  const { latestTrend, recentRate, rateFit, rateSpanText } = await import('../js/engine/trend.js');
   const start = '2026-01-05';
   const line = (i) => 100 - (0.5 / 7) * i; // losing 0.5 kg a week, no noise
-  const dailyW = Array.from({ length: 70 }, (_, i) => ({ date: addDays(start, i), kg: line(i) }));
+  const dailyW = Array.from({ length: 141 }, (_, i) => ({ date: addDays(start, i), kg: line(i) }));
   const weeklyW = dailyW.filter((_, i) => i % 7 === 0);
+  const monthlyW = dailyW.filter((_, i) => i % 28 === 0);
   // Daily weigh-ins: exactly the classic 10% step
   let tr = dailyW[0].kg;
   for (const w of dailyW.slice(1)) tr += 0.1 * (w.kg - tr);
   assert.ok(Math.abs(latestTrend(dailyW) - tr) < 1e-9);
   // Weekly weigh-ins: the trend stays within half a kilo of the scale (a per-weigh-in 10% would trail by ~4 kg)
-  const last = weeklyW[weeklyW.length - 1];
-  assert.ok(Math.abs(latestTrend(weeklyW) - last.kg) < 0.55, `lag ${latestTrend(weeklyW) - last.kg}`);
+  assert.ok(Math.abs(latestTrend(weeklyW) - weeklyW[weeklyW.length - 1].kg) < 0.55, `lag ${latestTrend(weeklyW) - weeklyW[weeklyW.length - 1].kg}`);
+  // Monthly weigh-ins: the trend is, near enough, the latest weigh-in
+  assert.ok(Math.abs(latestTrend(monthlyW) - monthlyW[monthlyW.length - 1].kg) < 0.15, `lag ${latestTrend(monthlyW) - monthlyW[monthlyW.length - 1].kg}`);
   // A day missed here and there barely moves it
   const gappy = dailyW.filter((_, i) => i % 5 !== 3);
   assert.ok(Math.abs(latestTrend(gappy) - latestTrend(dailyW)) < 0.1);
   // One weigh-in after a long break is believed: the old trend doesn't hang on
   assert.ok(Math.abs(latestTrend([...dailyW.slice(0, 20), { date: addDays(start, 80), kg: 93 }]) - 93) < 0.05);
 
-  // Rate: 3 weeks hold enough daily weigh-ins; weekly ones need the 6-week window
-  const end = addDays(start, 63);
+  // Rate: 3 weeks hold enough daily weigh-ins; weekly ones need 6 weeks; monthly ones 13
+  const end = addDays(start, 140);
   assert.deepEqual(Object.keys(recentRate(dailyW, end)), ['rate', 'weeks']);
   assert.equal(recentRate(dailyW, end).weeks, 3);
-  const r = recentRate(weeklyW, end);
-  assert.equal(r.weeks, 6);
-  assert.ok(Math.abs(r.rate + 0.5) < 1e-6);
+  const rw = recentRate(weeklyW, end);
+  assert.equal(rw.weeks, 6);
+  assert.ok(Math.abs(rw.rate + 0.5) < 1e-6);
   assert.equal(rateFit(weeklyW, end, 21), null, 'three weekly weigh-ins are too few for a 3-week rate');
+  const rm = recentRate(monthlyW, end);
+  assert.equal(rm.weeks, 13);
+  assert.ok(Math.abs(rm.rate + 0.5) < 1e-6);
+  assert.equal(rateFit(monthlyW, end, 42, 4, 21), null, 'two monthly weigh-ins are too few for a 6-week rate');
   // Three weekly weigh-ins: not yet; the fourth (three weeks from the first) is enough
   assert.equal(recentRate(weeklyW.slice(0, 3), addDays(start, 14)), null);
   assert.ok(recentRate(weeklyW.slice(0, 4), addDays(start, 21)));
+  // Two monthly weigh-ins: not yet; the third (two months from the first) is enough — also when months are 5 weeks apart
+  assert.equal(recentRate(monthlyW.slice(0, 2), addDays(start, 28)), null);
+  assert.ok(recentRate(monthlyW.slice(0, 3), addDays(start, 56)));
+  const fiveWeeks = [0, 35, 70].map((i) => ({ date: addDays(start, i), kg: line(i) }));
+  assert.ok(Math.abs(recentRate(fiveWeeks, addDays(start, 70)).rate + 0.5) < 1e-6);
+  assert.deepEqual([3, 6, 13].map(rateSpanText), ['last 3 weeks', 'last 6 weeks', 'last 3 months']);
 });
 
-test('review, weighing weekly: the rate, the plateau check and the learned energy needs still work', () => {
-  const weeklyOf = (sim) => {
+test('review, weighing weekly or monthly: the rate, the plateau check and the learned energy needs still work', () => {
+  const every = (days, freq) => (sim) => {
     const { state, today } = sim;
     const last = state.weights.length - 1;
-    state.profile = { ...state.profile, weighFreq: 'checkin' };
-    state.weights = state.weights.filter((_, i) => (last - i) % 7 === 0); // once a week, the last one today
+    state.profile = { ...state.profile, weighFreq: freq };
+    state.weights = state.weights.filter((_, i) => (last - i) % days === 0); // the last one today
     return { state, today };
   };
-  // On track: the rate is there (from six weeks), no calorie change, and no "keep weighing in"
+  const weeklyOf = every(7, 'weekly');
+  const monthlyOf = every(28, 'monthly');
+  // Weekly, on track: the rate is there (from six weeks), no calorie change, and no "keep weighing in"
   let { state, today } = weeklyOf(simulate({ weeks: 8, ratePerWeek: -0.5, noise: 0.2 }));
   let res = weeklyReview(state, { adherence: 4 }, today);
   assert.ok(Math.abs(res.rate + 0.5) < 0.15, `rate ${res.rate}`);
@@ -1759,6 +1795,28 @@ test('review, weighing weekly: the rate, the plateau check and the learned energ
   ({ state, today } = weeklyOf(simulate({ weeks: 8, ratePerWeek: -0.5, intake: 1700, noise: 0 })));
   res = weeklyReview(state, { adherence: 4 }, today);
   assert.ok(res.observed && Math.abs(res.observed.value - 2250) < 120, JSON.stringify(res.observed));
+
+  // Monthly, on track: the rate comes from the last three months
+  ({ state, today } = monthlyOf(simulate({ weeks: 16, ratePerWeek: -0.5, noise: 0.2 })));
+  res = weeklyReview(state, { adherence: 4 }, today);
+  assert.ok(Math.abs(res.rate + 0.5) < 0.1, `rate ${res.rate}`);
+  assert.ok(res.recs.some((r) => r.id === 'on_track') && !res.recs.some((r) => r.id === 'data' || r.type === 'kcal'), res.recs.map((r) => r.id).join());
+  // A plateau over the months is caught, and so is losing too fast
+  ({ state, today } = monthlyOf(simulate({ weeks: 16, ratePerWeek: 0, noise: 0.2 })));
+  res = weeklyReview(state, { adherence: 5 }, today);
+  assert.match(res.recs.find((r) => r.id === 'plateau_info')?.title || res.recs.map((r) => r.id).join(), /for (8|9|10|11|12|13) weeks$/);
+  ({ state, today } = monthlyOf(simulate({ weeks: 16, ratePerWeek: -1.5, noise: 0.2 })));
+  res = weeklyReview(state, { adherence: 4 }, today);
+  assert.ok(res.recs.find((r) => r.id === 'too_fast')?.delta > 0, res.recs.map((r) => r.id).join());
+  // The first two months: not enough yet, and the note says what monthly weighing needs
+  ({ state, today } = monthlyOf(simulate({ weeks: 6, ratePerWeek: -0.5 })));
+  res = weeklyReview(state, { adherence: 4 }, today);
+  assert.match(res.recs.find((r) => r.id === 'data').body, /once a month.*three weigh-ins/);
+  // Energy needs from three months of logs and monthly weigh-ins
+  ({ state, today } = monthlyOf(simulate({ weeks: 16, ratePerWeek: -0.5, intake: 1700, noise: 0 })));
+  res = weeklyReview(state, { adherence: 4 }, today);
+  assert.ok(res.observed && Math.abs(res.observed.value - 2250) < 120, JSON.stringify(res.observed));
+
   // Daily weighers are judged exactly as before: three weeks
   ({ state, today } = simulate({ weeks: 6, ratePerWeek: 0, noise: 0.2 }));
   assert.match(weeklyReview(state, { adherence: 5 }, today).recs.find((r) => r.id === 'plateau_info').title, /for 3 weeks$/);

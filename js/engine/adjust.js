@@ -7,7 +7,7 @@
 import { rateFit, recentRate, latestTrend, observedTdee, blendTdee } from './trend.js';
 import { dailyTargets, estimateTdee } from './calc.js';
 import { addDays, daysBetween, clamp } from './util.js';
-import { weighDays } from './weigh.js';
+import { weighFreq } from './weigh.js';
 
 export const BARRIER_OPTIONS = {
   time: { label: 'Not enough time', fix: 'Pick two batch-cook recipes; use no-cook lunches; split workouts into 10-minute blocks.' },
@@ -29,17 +29,18 @@ function fmt(kg) {
  * Rule 8 tests "for 3 weeks" with one least-squares fit over the last 21 days of raw weigh-ins
  * (needs ≥8 weigh-ins). Shorter sub-windows are too noisy: daily water swings of ±0.7 kg make
  * 14-day slopes jump by ±0.4 kg/week, whereas a 21-day fit has a standard error of ~0.13 kg/week.
- * Weighing less often (once or twice a week), 3 weeks hold too few weigh-ins to tell a plateau from
- * water. The fit then runs over the last 6 weeks: ≥5 weigh-ins across ≥4 weeks; six weekly ones give
- * a standard error of ~0.17 kg/week. So the same guardrails apply, they just take longer to speak.
+ * Weighing less often, 3 weeks hold too few weigh-ins to tell a plateau from water, so the fit runs
+ * over a longer stretch: the last 6 weeks for weekly weigh-ins (≥5 across ≥4 weeks; six weekly ones
+ * give a standard error of ~0.17 kg/week), the last 13 weeks for monthly ones (≥3 across ≥7 weeks;
+ * ~0.12 kg/week). So the same guardrails apply, they just take longer to speak.
  * @returns {loss (kg/week), pct (% of body weight a week), weeks (the stretch the fit covers)} or null
  */
 function sustainedLoss(weights, today, trendKg) {
-  const fit = rateFit(weights, today, 21, 8, 14) || rateFit(weights, today, 42, 5, 28);
+  const fit = rateFit(weights, today, 21, 8, 14) || rateFit(weights, today, 42, 5, 28) || rateFit(weights, today, 91, 3, 49);
   if (!fit) return null;
   return { loss: -fit.rate, pct: (-fit.rate / trendKg) * 100, weeks: Math.max(3, Math.round(fit.spanDays / 7)) };
 }
-const WEEKS_WORD = { 3: 'three', 4: 'four', 5: 'five', 6: 'six' };
+const WEEKS_WORD = { 3: 'three', 4: 'four', 5: 'five', 6: 'six', 7: 'seven', 8: 'eight', 9: 'nine', 10: 'ten', 11: 'eleven', 12: 'twelve', 13: 'thirteen' };
 
 /**
  * @param state app state (profile, weights, intake, checkins, prefs, kcalAdjust, tdeeOffset, …)
@@ -79,8 +80,8 @@ export function weeklyReview(state, answers, today, opts = {}) {
   // ----- Rule 6: learned TDEE from intake logs and trend
   const formula = estimateTdee(p, trendKg).tdee;
   const currentTdee = formula + (state.tdeeOffset || 0);
-  // (Weighing about once a week: the same sum over 6 weeks, which holds enough weigh-ins.)
-  const obs = observedTdee(state.intake || {}, weights, today) || observedTdee(state.intake || {}, weights, today, 42, 7700, 5);
+  // (Weighing weekly or monthly: the same sum over 6 or 13 weeks, which hold enough weigh-ins.)
+  const obs = observedTdee(state.intake || {}, weights, today) || observedTdee(state.intake || {}, weights, today, 42, 7700, 5) || observedTdee(state.intake || {}, weights, today, 91, 7700, 3);
   if (obs && adherence >= 3) {
     const next = blendTdee(currentTdee, obs.value);
     if (Math.abs(next - currentTdee) >= 25) {
@@ -110,10 +111,12 @@ export function weeklyReview(state, answers, today, opts = {}) {
   }
 
   if (loss == null && !maintaining) {
-    const weekly = weighDays(state).length === 1;
-    recs.push({ id: 'data', type: 'info', priority: 5, title: 'Keep weighing in', body: weekly
-      ? 'Weighing once a week, it takes four weigh-ins (three weeks from the first to the last) to judge your rate. No calorie changes this week.'
-      : 'There aren’t enough weigh-ins in the last 3 weeks to judge your rate yet (need 4+ across 10+ days). No calorie changes this week.' });
+    const freq = weighFreq(state);
+    recs.push({ id: 'data', type: 'info', priority: 5, title: 'Keep weighing in', body: freq === 'monthly'
+      ? 'Weighing once a month, it takes three weigh-ins (two months from the first to the last) to judge your rate. No calorie changes this week.'
+      : freq === 'weekly'
+        ? 'Weighing once a week, it takes four weigh-ins (three weeks from the first to the last) to judge your rate. No calorie changes this week.'
+        : 'There aren’t enough weigh-ins in the last 3 weeks to judge your rate yet (need 4+ across 10+ days). No calorie changes this week.' });
   }
 
   // ----- Low adherence → simplify, never cut
@@ -163,7 +166,7 @@ export function weeklyReview(state, answers, today, opts = {}) {
       recs.push({
         id: 'on_track', type: 'info', priority: 4,
         title: loss > 0 ? `Trend: ${fmt(loss)} kg/week (${pctWeek.toFixed(2)}%)` : 'Trend is steady',
-        body: loss >= expected * 0.6 ? 'That’s right where the plan expects. Keep everything the same — consistency is what works.' : `A bit slower than the estimate, but within normal variation. Keep going; the plateau check kicks in only after ${recent.weeks > 3 ? 'about five' : 'three'} slow weeks.`,
+        body: loss >= expected * 0.6 ? 'That’s right where the plan expects. Keep everything the same — consistency is what works.' : `A bit slower than the estimate, but within normal variation. Keep going; the plateau check kicks in only after ${recent.weeks > 6 ? 'about two slow months' : recent.weeks > 3 ? 'about five slow weeks' : 'three slow weeks'}.`,
       });
     }
   }

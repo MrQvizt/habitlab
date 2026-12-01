@@ -165,7 +165,7 @@ export const LEARN = [
     'Tracking food, activity and weight is consistently linked with more weight loss.',
     ['People who log more often lose more, and the time it takes falls with practice (to about 15 minutes a day in one study).',
       'Daily weighers adopted more weight-control behaviours and lost more weight; regular self-weighing hasn’t been linked to psychological harm in research — but stop if it upsets you.',
-      'How often you weigh in is your choice (About you): every day, once a week with your check-in, or on set days. Fewer weigh-ins just take longer to show a trend.',
+      'How often you weigh in is your choice (About you): daily, weekly on your check-in day, or monthly. Fewer weigh-ins just take longer to show your pace.',
       'Rough logging beats perfect logging you give up on.'],
     ['burke', 'harvey', 'steinberg'],
     'One tap per meal. Weight is shown as a smoothed trend so daily water swings don’t mislead you.'),
