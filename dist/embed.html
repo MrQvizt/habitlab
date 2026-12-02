@@ -20971,7 +20971,7 @@ __m.default = {
     const home = account.current() || state.supporter ? '#/support' : '#/start';
     const top = state.profile ? '' : `<div class="topbar no-print sup-top"><a class="brand" href="${home}" aria-label="Habit Lab"><span class="logo">HL</span><span>Habit Lab</span></a></div>`;
     return `${top}<article class="sup-page guide">
-      <button type="button" class="btn ghost small" data-action="guideBack" style="margin:0 0 6px -10px">${icon('back')}Back</button>
+      <button type="button" class="btn ghost small" data-action="guideBack" style="margin:0 0 6px;padding-left:2px">${icon('back')}Back</button>
       <header class="page-head"><div><div class="eyebrow">For supporters</div><h1>${esc(GUIDE_TITLE)}</h1></div></header>
       <p class="guide-lead">${esc(GUIDE_LEAD[0])}</p>
       <p class="muted">${esc(GUIDE_LEAD[1])}</p>
