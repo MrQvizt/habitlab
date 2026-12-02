@@ -51,6 +51,9 @@ script; a stale hash would make browsers block the app. **After any code change,
 1. Merge into `main` → CI builds and publishes `habit-lab.apk` to the `latest` GitHub release, together with the
    screens on their own (`habit-lab-web.html`) and `update.txt` (the build number, the level of the Android part,
    and the SHA-256 and size of both files).
+   - No build started after the merge (no checks on the commit on `main`)? GitHub can lose the push event in an
+     outage (2 Dec 2026). Start it by hand: Actions → *Test & build Android APK* → *Run workflow* on `main`. A manual
+     build of `main` publishes like a merge does; one on any other branch does not.
 2. **Installed apps update themselves from that release** (see README, "Updates arrive by themselves"): the screens
    with nothing to tap, the Android part through a card and Android's installer. So a merge to `main` reaches phones
    within hours — there is no separate step, and no way to hold a merged change back from them.
