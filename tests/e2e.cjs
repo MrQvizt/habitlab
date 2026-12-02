@@ -274,15 +274,19 @@ const shots = process.argv[3] || null;
     };
     const look = async () => {
       const prof = await page.evaluate(() => { const p = JSON.parse(localStorage.getItem('habitlab.v1')).profile; return { habitTracking: p.habitTracking, weighing: p.weighing, habitsOnly: p.habitsOnly }; });
-      await page.goto(base + '#/progress');
-      await page.waitForTimeout(300);
+      // Look at a page once it is the one on screen: on a slow machine the next screen can take longer
+      // than a fixed pause, and the previous page would be read instead (seen once in CI: "kcal is 0").
+      const open = async (hash, title, pause) => {
+        await page.goto(base + hash);
+        await page.waitForSelector(`main .page-head h1:text-is("${title}")`, { timeout: 15000 }).catch(() => {});
+        await page.waitForTimeout(pause);
+      };
+      await open('#/progress', 'Progress', 300);
       const hero = await page.locator('main .w-hero').count();
       const weighIns = await page.locator('main summary:has-text("All weigh-ins")').count();
-      await page.goto(base + '#/meals');
-      await page.waitForTimeout(300);
+      await open('#/meals', 'Meal plan', 300);
       const kcal = /\bkcal\b/.test(await page.innerText('main')) ? 1 : 0;
-      await page.goto(base + '#/you');
-      await page.waitForTimeout(200);
+      await open('#/you', 'You', 200);
       const youHabits = await page.locator('main a.you-row[href="#/habits"]').count();
       await page.goto(base + '#/plan');
       await page.waitForSelector('.pm-step');

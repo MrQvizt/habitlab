@@ -166,6 +166,9 @@ const routes = ['today', 'meals', 'move', 'habits', 'diary', 'progress', 'journe
     await page.reload();
     await page.waitForSelector('.sup-sent .sup-react');
     await audit('supporter: the person they support');
+    await page.click('.guide-cta');
+    await page.waitForSelector('.guide .guide-send button');
+    await audit('supporter: how to support (the guide)');
     await page.goto(base + '#/account');
     await page.waitForSelector('form[data-form=accountName]');
     await audit('supporter: account');

@@ -15,6 +15,18 @@ let error = ''; // the list couldn't be refreshed
 let busy = false;
 let tried = ''; // a waiting link is followed once per visit
 const cheered = new Set(); // people you sent a cheer this visit
+let draft = null; // { id, text, focus }: a message picked in "How to support", waiting in that person's cheer box
+
+/** Put a message in the cheer box of someone you support (from the guide's "Send to …"); it is sent when you tap Send. */
+export function setCheerDraft(id, text) {
+  draft = { id, text: String(text || '').slice(0, 200), focus: true };
+  cheered.delete(id);
+}
+
+/** The way in to the guide: the first thing on a supporter's page. `p`: the person it is opened for, if one. */
+function guideButton(p) {
+  return `<a class="guide-cta" href="#/how-to-support${p ? `/${p.id}` : ''}"><span class="guide-cta-ico" aria-hidden="true">💬</span><span class="grow"><strong>How to support</strong><small>What to say, what to leave unsaid, and how to help ${p ? esc(p.name) : 'someone'} keep going</small></span>${icon('chevron')}</a>`;
+}
 
 const ago = (iso) => {
   const ms = Date.parse(iso);
@@ -45,6 +57,7 @@ function intro(state) {
         <li>${icon('check')} Send a cheer when it counts</li>
       </ul>
       <div class="row" style="gap:8px;flex-wrap:wrap"><a class="btn primary" href="#/account/supporter">Create a supporter account</a><a class="btn ghost" href="#/account/supporter/login">Log in</a></div></div>
+    ${guideButton()}
     ${state.profile ? '' : '<p class="muted" style="font-size:var(--text-sm)">Here for a plan of your own instead? <a href="#/start">Start one</a></p>'}</div>`;
 }
 
@@ -133,10 +146,11 @@ function cheerCard(p) {
   return `<div class="card join-cheer"><h2>💌 Send ${name} a cheer</h2>
     <p class="muted" style="font-size:var(--text-sm);margin-top:-4px">Cheer the effort — showing up, the walk, the habit — rather than a number on the scale. That’s what keeps people going.</p>
     <form data-form="supportCheer" data-id="${p.id}">
-      <textarea name="message" maxlength="200" rows="2" required placeholder="e.g. Saw you kept your streak — so proud of you!" aria-label="Your message to ${name}"></textarea>
+      <textarea name="message" maxlength="200" rows="2" required placeholder="e.g. Saw you kept your streak — so proud of you!" aria-label="Your message to ${name}">${draft?.id === p.id ? esc(draft.text) : ''}</textarea>
       <div class="quick-chips" style="margin-top:6px">${['So proud of you!', 'You’ve got this 💪', 'One step at a time — I’m with you.'].map((t) => `<button type="button" data-action="supportCheerQuick" data-v="${esc(t)}">${esc(t)}</button>`).join('')}</div>
       <button class="btn block" style="margin-top:10px">Send cheer</button>
-    </form></div>`;
+    </form>
+    <p class="muted sup-note">Not sure what to write? <a href="#/how-to-support/${p.id}">How to support</a> has messages for a good day, a rough day and a milestone.</p></div>`;
 }
 
 /** The cheers you sent them, newest first — each with their reaction, once they've given one. */
@@ -170,6 +184,7 @@ function personHtml(state, p, { back = false } = {}) {
   const name = esc(p.name);
   return `${back ? `<a class="btn ghost small" href="#/support" style="margin:0 0 6px -10px">${icon('back')}People you support</a>` : ''}
     <header class="sup-person"><span class="sup-avatar" aria-hidden="true">${initial(p.name)}</span><div><div class="eyebrow">You’re supporting</div><h1>${name}</h1></div></header>
+    ${guideButton(p)}
     ${progressCard(p)}
     <h2 class="join-h">Join ${name}</h2>
     ${p.events.length ? `<ul class="join-list">${p.events.map((e) => eventCard(p, e)).join('')}</ul>` : `<p class="muted">Nothing to join right now. When ${name} opens a walk or an activity to friends, it shows up here.</p>`}
@@ -187,6 +202,7 @@ function listHtml(people) {
 export function resetSupport() {
   error = '';
   tried = '';
+  draft = null;
   cheered.clear();
 }
 
@@ -202,12 +218,12 @@ export default {
     let body;
     if (people == null) body = error ? head : `${head}<p class="muted">Loading…</p>`;
     else if (!people.length) {
-      body = `${head}<div class="card empty-state">${icon('user')}<strong>Nobody yet</strong>Add the person you’re supporting with their link, and you’ll see how they’re doing here.</div>${addCard(state, { first: true })}`;
+      body = `${head}${guideButton()}<div class="card empty-state">${icon('user')}<strong>Nobody yet</strong>Add the person you’re supporting with their link, and you’ll see how they’re doing here.</div>${addCard(state, { first: true })}`;
     } else {
       const one = params[0] ? people.find((p) => p.id === params[0]) : people.length === 1 ? people[0] : null;
       if (params[0] && !one) body = `${head}<div class="notice info">${icon('info')}<div>You’re not supporting this person any more.</div></div>${listHtml(people)}`;
       else if (one) body = `${own && !params[0] ? `<a class="btn ghost small" href="#/you" style="margin:0 0 6px -10px">${icon('back')}You</a>` : ''}${personHtml(state, one, { back: !!params[0] && people.length > 1 })}${params[0] ? '' : addCard(state)}`;
-      else body = `${head}${listHtml(people)}${addCard(state)}`;
+      else body = `${head}${guideButton()}${listHtml(people)}${addCard(state)}`;
     }
     return `${topBar(state)}<div class="sup-page">${warn}${body}
       ${own ? '' : '<p class="muted sup-foot">Want a plan of your own too? <a href="#/start">Start one</a> — you keep supporting the same people.</p>'}</div>`;
@@ -215,6 +231,15 @@ export default {
   async after(root, ctx) {
     const me = account.current();
     if (!me) return;
+    // A message picked in the guide: bring its cheer box into view, ready to send or change.
+    if (draft?.focus) {
+      const box = root.querySelector(`form[data-form=supportCheer][data-id="${draft.id}"] textarea`);
+      if (box) {
+        draft.focus = false;
+        box.scrollIntoView({ block: 'center' });
+        box.focus({ preventScroll: true });
+      }
+    }
     // A link opened before the account existed (or kept with the account at sign-up): follow it now.
     const waiting = support.pending();
     const name = myName(ctx.state);
@@ -318,6 +343,7 @@ export default {
       if (!p || !message) return;
       try {
         await support.cheer(p.id, message);
+        if (draft?.id === p.id) draft = null;
         cheered.add(p.id);
         ctx.rerender();
       } catch (e) {

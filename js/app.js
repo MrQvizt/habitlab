@@ -51,13 +51,14 @@ import { logPlannedActivity } from './views/move.js';
 import diaryView from './views/diary.js';
 import { diaryActions, resetDiary } from './views/diary.js';
 import supportView from './views/support.js';
+import supportGuideView from './views/supportguide.js';
 import { resetSupport } from './views/support.js';
 import supportersView from './views/supporters.js';
 import { resetSupporters } from './views/supporters.js';
 import { enterSupporter } from './views/account.js';
 import * as support from './support.js';
 
-const VIEWS = { support: supportView, supporters: supportersView, diary: diaryView, you: youView, inbox: inboxView, account: accountView, sos: sosView, plan: planView, calendar: calendarView, join: joinView, rewards, journey: journeyView, wrap: wrapView, wake: wakeView, body: bodyView, start: onboarding, today: todayView, meals, move, habits, progress, checkin, learn, settings, shopping };
+const VIEWS = { support: supportView, 'how-to-support': supportGuideView, supporters: supportersView, diary: diaryView, you: youView, inbox: inboxView, account: accountView, sos: sosView, plan: planView, calendar: calendarView, join: joinView, rewards, journey: journeyView, wrap: wrapView, wake: wakeView, body: bodyView, start: onboarding, today: todayView, meals, move, habits, progress, checkin, learn, settings, shopping };
 // Screens without their own tab light up the tab they belong to.
 // Five tabs: Today · Plan · (+) · Progress · You. Screens without their own tab light up the one they belong to.
 const TAB_OF = {
@@ -285,7 +286,7 @@ const supporterOnly = () => !state.profile && (!!state.supporter || account.curr
 function resolveRoute() {
   const { name, params } = parseRoute();
   if (state.profile) return name === 'start' ? { name: 'today', params: [] } : { name, params };
-  const open = ['start', 'learn', 'join', 'account'];
+  const open = ['start', 'learn', 'join', 'account', 'how-to-support']; // also for someone without an account or a plan
   if (supporterOnly()) return open.includes(name) || name === 'support' ? { name, params } : { name: 'support', params: [] };
   return open.includes(name) ? { name, params } : { name: 'start', params: [] };
 }

@@ -143,6 +143,8 @@ async function run(scale, width) {
   await p.goto(base + '#/support'); await p.reload();
   await p.waitForSelector('.sup-sent .sup-react');
   await check('supporter: the person they support');
+  await p.click('.guide-cta'); await p.waitForSelector('.guide .guide-send button');
+  await check('supporter: how to support (the guide)');
   await p.goto(base + '#/account'); await p.waitForSelector('form[data-form=accountName]');
   await check('supporter: account');
   await b.close();

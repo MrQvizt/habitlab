@@ -151,6 +151,15 @@ supporter who sent the cheer (and nobody else) sees it next to their message, an
 reaction's name is stored, checked against a fixed list. Cheers from before supporter accounts, or from
 someone who no longer supports you, have no row: a reaction there would reach nobody.
 
+**How to support.** The first thing on a supporter's page is a big button, *How to support*: a guide to the
+mental side as much as the practical one — start by asking, what to say and what to leave unsaid (nine
+"don't say … try instead" pairs with why each one hurts), messages to send, helping the mindset shift, what
+to do and not to do, when it stalls, and when to get more help — with its sources at the end. A message in
+the guide goes into the person's cheer box with one tap (*Send to Alex*), to send as it is or change first.
+Anyone can read it at `#/how-to-support`, account or not; the invitation page links to it, and the person
+with the plan finds it under You → Supporters. The text is in `js/data/supportguide.js`; what each source
+was checked to say is in `RESEARCH.md`.
+
 **How two people connect.** The person with the plan has a link (You → Supporters, the same link as their shared
 calendar). A supporter pastes it into their app, or opens it and taps *Create a supporter account* — the link
 is then followed as soon as the account exists, even if the confirmation email opens in another browser.
@@ -236,7 +245,7 @@ tools/       build.mjs (bundler + security headers), serve.mjs, browser-tests.mj
 ## Tests
 
 ```bash
-npm test                      # 120 unit tests: engines, store, fuzzing, performance budgets, build/CSP check
+npm test                      # 121 unit tests: engines, store, fuzzing, performance budgets, build/CSP check
 npm run build && npm run test:browser   # 18 browser suites against the production build + headers
 cd android && ./gradlew testDebugUnitTest   # native alarm scheduling (incl. daylight saving)
 tools/sql-tests.sh --browser  # supporters: the SQL in a scratch Postgres, then the app against it (PGHOST/PGUSER…)
@@ -257,7 +266,7 @@ Browser suites need Playwright and axe-core: `npm install --no-save playwright@1
 | `food` | Amounts in halves and in grams (a count and a weight that follow each other), psyllium husk and its fibre, eating out built from its parts (plate, bowls, sushi … as well as counter meals), your own foods, saved meals, swap chooser, moved meal times |
 | `textfit` | Every screen and sheet with Android's font size at 130% (360 px) and at 320 px: no cut-off, spilling or overlapping text |
 | `plan` | Plan tomorrow step by step: how today went, habits, meals (lunchbox, eating out, times), movement, if-then plans, the alarm, tonight's checklist; where "Log it" and "Plan tomorrow" lead |
-| `support` | The two kinds of account: sign up as a supporter, follow a link, see only what was switched on, join, leave, cheer; a reaction to a cheer (given, changed, taken back, not saved when the service is down) and the supporter seeing it; a default for everyone and an adjustment for one person; health rings; a habit kept private; a supporter removed, a new phone, the link page as an invitation that needs an account, and the confirmation email. `tests/supporters.sql` proves the same rules in the database, and `tools/sql-tests.sh --browser` runs this walkthrough against that real SQL |
+| `support` | The two kinds of account: sign up as a supporter, follow a link, see only what was switched on, join, leave, cheer; a reaction to a cheer (given, changed, taken back, not saved when the service is down) and the supporter seeing it; the "How to support" button and guide, and a message from it sent as a cheer; a default for everyone and an adjustment for one person; health rings; a habit kept private; a supporter removed, a new phone, the link page as an invitation that needs an account, and the confirmation email. `tests/supporters.sql` proves the same rules in the database, and `tools/sql-tests.sh --browser` runs this walkthrough against that real SQL |
 
 CI (`.github/workflows/android.yml`) runs all of it on every push and pull request.
 Release, deployment and rollback: see [`RELEASE.md`](RELEASE.md).

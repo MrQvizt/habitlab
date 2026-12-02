@@ -183,6 +183,38 @@ test('the cheers you sent come back cleaned, each with its reaction', () => {
   assert.deepEqual(cleanPeople([{ id, name: 'Alex' }])[0].cheers, [], 'a service from before reactions sends none');
 });
 
+test('the guide for supporters is complete: every part has words, messages fit in a cheer, sources are linked', async () => {
+  const { GUIDE, GUIDE_TITLE, GUIDE_LEAD, SOURCES, SOURCES_NOTE, SENDABLE } = await import('../js/data/supportguide.js');
+  assert.equal(GUIDE_TITLE, 'How to support');
+  assert.ok(GUIDE_LEAD.length === 2 && GUIDE_LEAD.every((p) => p.length > 60));
+  assert.deepEqual(GUIDE.map((s) => s.id), ['ask', 'attitude', 'say', 'dont-say', 'messages', 'mindset', 'do', 'dont', 'stalls', 'you', 'help']);
+  for (const s of GUIDE) {
+    assert.ok(s.title && s.short && s.short.length <= 16 && s.blocks.length, `${s.id} has a title, a short name and something to read`);
+    for (const b of s.blocks) {
+      const kinds = ['p', 'quote', 'list', 'say', 'swaps', 'send'].filter((k) => b[k] != null);
+      assert.equal(kinds.length, 1, `${s.id}: a block is one thing (${Object.keys(b)})`);
+      if (b.p) assert.ok(b.p.length > 20);
+      if (b.list) assert.ok(b.list.length && b.list.every(([, t]) => t && t.length > 15), `${s.id}: every point has words`);
+      if (b.say != null || b.send) assert.ok(b.lines.length && b.lines.every((l) => l.length > 5 && !/^[“"]/.test(l)), `${s.id}: things to say, without their own quotation marks (the page adds them)`);
+      if (b.swaps) assert.ok(b.swaps.length === 9 && b.swaps.every((r) => r.length === 3 && r.every((x) => x.length > 10) && /^“/.test(r[0])), 'nine things not to say: what, why, and what instead');
+    }
+  }
+  // What to say and what not to say are both there, with the two the owner asked for by name
+  const said = GUIDE.find((s) => s.id === 'say').blocks.flatMap((b) => b.lines);
+  assert.ok(said.some((l) => /You are stronger than you think/.test(l)) && said.some((l) => /You did something for yourself today/.test(l)));
+  assert.equal(SENDABLE.length, 7);
+  assert.ok(SENDABLE.every((m) => m.length <= 200), 'every message fits in a cheer');
+  assert.ok(!SENDABLE.some((m) => /kg|kilo|lost|weigh/i.test(m)), 'no message to send is about the number');
+  // Sources: a claim, what was found, and links that open
+  assert.ok(SOURCES_NOTE.length > 40 && SOURCES.length >= 8);
+  for (const [claim, found, links] of SOURCES) {
+    assert.ok(claim.endsWith('.') && typeof found === 'string' && links.length, claim);
+    for (const [label, url] of links) assert.ok(label && /^https:\/\/[a-z0-9.-]+\//.test(url), `${claim} → ${url}`);
+  }
+  const urls = SOURCES.flatMap((s) => s[2].map((l) => l[1]));
+  assert.equal(new Set(urls).size, urls.length, 'no source is listed twice');
+});
+
 test('a pasted link gives the calendar id', () => {
   const id = '0a1b2c3d-1111-4111-8111-abcdefabcdef';
   assert.equal(linkId(`https://habitlab-eight.vercel.app/#/join/${id}`), id);
