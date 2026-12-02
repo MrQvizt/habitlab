@@ -1,7 +1,11 @@
-// Food picker: search ~3,800 foods (yours first), set how much (portions, cups, slices or grams),
-// add sides, build a counter meal (burrito, sub, burger, pizza, salad), create your own food and
+// Food picker: search ~4,000 foods (yours first), set how much, add sides, build a meal you had out
+// (a salad or poke bowl, a plate with sides, sushi, a burrito, a burger…), create your own food and
 // save a combination as one of your meals. Used by "Something else" on a planned meal and by
 // "Add something you ate".
+//
+// How much: every picked food has a count in halves (½, 1, 1½, 2 …) of a household unit — 1 fruit,
+// 1 slice, a plate — and, next to it, its weight in grams, which can be typed over. The two move
+// together: 1½ kiwis shows 105 g; typing 90 g shows "≈ 1.3".
 import { esc, icon, fmtNum } from '../ui/dom.js';
 import { FOOD_CATS, FOOD_COUNT, searchFoods, totalOf, describe, foodById, foodOf, nutritionOf, gramsOf, ownFoods, newFoodId } from '../data/fooddb.js';
 import { TEMPLATES, templateById, matchTemplates, stepsOf, buildFood } from '../data/builder.js';
@@ -28,15 +32,34 @@ export function startPick(redraw) {
 export const picked = () => items.slice();
 const show1 = (x) => Math.round(x);
 
+// ---------- How much ----------
+/** The household unit an item is counted in; for an amount typed in grams, the one it was counted in before. */
+const unitOf = (it, x) => (x?.units ? x.units[it.u === 'g' ? Number(it.b) || 0 : Number(it.u) || 0] || x.units[0] : null);
+/** How many of that unit: 1.5 (fruit). From a typed weight it is worked out: 90 g of a 70 g kiwi is 1.3. */
+function countOf(it, x = foodOf(it)) {
+  const n = Number(it.n) || 0;
+  if (it.u !== 'g') return n;
+  const g = unitOf(it, x)?.[1];
+  return g ? n / g : 0;
+}
+/** "1.5", or "≈ 1.3" when the weight isn't a round number of halves. */
+function countText(c) {
+  const half = Math.round(c * 2) / 2;
+  return half > 0 && Math.abs(c - half) < 0.02 ? String(half) : `≈ ${Math.round(c * 10) / 10}`;
+}
+/** "about 70 g" / "250 ml" for a search hit — unless its portion already says the weight. */
+const weightText = (x) => (!x.g || /\d\s?(g|ml)\b/.test(x.portion) ? '' : `${x.approx ? 'about ' : ''}${show1(x.g)} ${x.ml ? 'ml' : 'g'}`);
+
 // ---------- Search ----------
-const hitRow = (x, show) => `<li><button type="button" class="food-hit" data-action="foodAdd" data-id="${esc(x.id)}"><span class="grow"><strong>${esc(x.name)}</strong><small>${esc(x.portion)}${x.g && x.portion !== '100 g' ? ` · ${show1(x.g)} g` : ''}${show ? ` · ${fmtNum(x.kcal)} kcal · ${show1(x.p)} g protein` : ''}${x.src === 'own' ? ' · yours' : ''}</small></span><span class="food-plus" aria-hidden="true">${icon('plus')}</span></button></li>`;
+const hitRow = (x, show) => `<li><button type="button" class="food-hit" data-action="foodAdd" data-id="${esc(x.id)}"><span class="grow"><strong>${esc(x.name)}</strong><small>${esc(x.portion)}${weightText(x) ? ` · ${weightText(x)}` : ''}${show ? ` · ${fmtNum(x.kcal)} kcal · ${show1(x.p)} g protein` : ''}${x.src === 'own' ? ' · yours' : ''}</small></span><span class="food-plus" aria-hidden="true">${icon('plus')}</span></button></li>`;
 const tplRow = (t) => `<li><button type="button" class="food-hit food-build" data-action="foodMode" data-m="build" data-t="${t.id}"><span class="ql-emoji" aria-hidden="true">${t.emoji}</span><span class="grow"><strong>Build it: ${esc(t.name)}</strong><small>Pick the parts you had — we add it up</small></span>${icon('chevron')}</button></li>`;
 
 function resultsHtml(q, show) {
   if (!q.trim()) return '';
   const tpls = matchTemplates(q).map(tplRow).join('');
   const hits = searchFoods(q);
-  if (!hits.length && !tpls) return `<li class="food-none"><span class="muted">Nothing called “${esc(q)}”.</span> <button type="button" class="btn small" data-action="foodMode" data-m="create">${icon('plus')}Create it</button></li>`;
+  // No food by that name: offer to create it (a kind of meal to build may still match one of the words).
+  if (!hits.length) return `${tpls}<li class="food-none"><span class="muted">Nothing called “${esc(q)}”.</span> <button type="button" class="btn small" data-action="foodMode" data-m="create">${icon('plus')}Create it</button></li>`;
   return tpls + hits.map((x) => hitRow(x, show)).join('');
 }
 
@@ -52,10 +75,20 @@ document.addEventListener('input', (ev) => {
     if (quick) quick.hidden = !!t.value.trim();
   }
   if (t.matches?.('[data-food-grams]')) {
+    // A weight typed over the count: the item is that many grams now, and the count follows ("≈ 1.3").
     const it = items[Number(t.dataset.i)];
     if (!it) return;
+    if (it.u !== 'g') {
+      it.b = Number(it.u) || 0;
+      it.u = 'g';
+    }
     it.n = Math.max(0, Math.min(5000, Math.round(Number(t.value) || 0)));
-    paintTotals(t.closest('.food-picker'), t.dataset.show === '1');
+    const box = t.closest('.food-picker');
+    const n = box?.querySelector(`[data-fi-n="${t.dataset.i}"]`);
+    if (n) n.textContent = countText(countOf(it));
+    const eq = box?.querySelector(`[data-fi-eq="${t.dataset.i}"]`);
+    if (eq) eq.textContent = '=';
+    paintTotals(box, t.dataset.show === '1');
   }
 });
 
@@ -74,24 +107,37 @@ function paintTotals(box, show) {
 
 const totalHtml = (t) => `<strong>${fmtNum(t.kcal)} kcal</strong> · ${t.p} g protein · ${t.fib} g fibre · ${t.c} g carbs · ${t.f} g fat`;
 function itemMeta(it, show) {
+  if (!show) return '';
   const v = nutritionOf(it);
-  const g = gramsOf(it);
-  return `${g ? `${show1(g)} g` : ''}${show ? `${g ? ' · ' : ''}${fmtNum(Math.round(v.kcal))} kcal · ${show1(v.p)} g protein` : ''}`;
+  const fib = Math.round(v.fib * 10) / 10;
+  return `${fmtNum(Math.round(v.kcal))} kcal · ${show1(v.p)} g protein${fib >= 0.5 ? ` · ${fib >= 10 ? Math.round(fib) : fib} g fibre` : ''}`;
 }
 
 // ---------- What you picked ----------
 function itemHtml(it, i, show) {
   const x = foodOf(it);
   if (!x) return '';
-  const unitChips = x.units
-    ? `<div class="fi-units" role="group" aria-label="Amount of ${esc(x.name)}">${x.units.map(([label], u) => (label === '100 g' ? '' : `<button type="button" class="fi-unit ${it.u !== 'g' && (Number(it.u) || 0) === u ? 'on' : ''}" data-action="foodUnit" data-i="${i}" data-u="${u}">${esc(label)}</button>`)).join('')}<button type="button" class="fi-unit ${it.u === 'g' ? 'on' : ''}" data-action="foodUnit" data-i="${i}" data-u="g">grams</button></div>`
+  const unit = unitOf(it, x);
+  const cur = x.units ? x.units.indexOf(unit) : 0;
+  // Which unit to count in — only when there is a choice (1 fruit / 1 cup, sliced …).
+  const choices = x.units ? x.units.map(([label], u) => [label, u]).filter(([label]) => label !== '100 g') : [];
+  const unitChips = choices.length > 1
+    ? `<div class="fi-units" role="group" aria-label="Count ${esc(x.name)} in">${choices.map(([label, u]) => `<button type="button" class="fi-unit ${u === cur ? 'on' : ''}" data-action="foodUnit" data-i="${i}" data-u="${u}" aria-pressed="${u === cur}">${esc(label)}</button>`).join('')}</div>`
     : '';
-  const amount = it.u === 'g'
-    ? `<span class="fi-grams"><input type="number" inputmode="numeric" min="0" max="5000" value="${it.n}" data-food-grams data-i="${i}" data-show="${show ? 1 : 0}" aria-label="Grams of ${esc(x.name)}"><span class="unit">g</span></span>`
-    : `<span class="stepper mini"><button type="button" data-action="foodStep" data-i="${i}" data-d="-1" aria-label="Less ${esc(x.name)}">−</button><span>${it.n}</span><button type="button" data-action="foodStep" data-i="${i}" data-d="1" aria-label="More ${esc(x.name)}">+</button></span>`;
+  // "× 1 fruit" after the count; a bare "1" or "side" says nothing, so it is left out.
+  const of = unit ? unit[0] : x.portion;
+  const ofText = !of || /^(1|side)$/.test(of) ? '' : `<span class="fi-of">× ${esc(of)}</span>`;
+  const stepper = `<span class="stepper mini"><button type="button" data-action="foodStep" data-i="${i}" data-d="-1" aria-label="Less ${esc(x.name)}">−</button><span data-fi-n="${i}">${countText(countOf(it, x))}</span><button type="button" data-action="foodStep" data-i="${i}" data-d="1" aria-label="More ${esc(x.name)}">+</button></span>`;
+  // The same amount as a weight, to type over. "≈" while it is a typical weight; "=" once it's yours.
+  const g = gramsOf(it, x);
+  const wu = x.ml ? 'ml' : 'g';
+  const grams = x.units
+    ? `<label class="fi-grams"><span class="fi-eq" data-fi-eq="${i}" aria-hidden="true">${it.u === 'g' || !x.approx ? '=' : '≈'}</span><input type="number" inputmode="numeric" min="0" max="5000" step="1" value="${show1(g)}" data-food-grams data-i="${i}" data-show="${show ? 1 : 0}" aria-label="${wu === 'ml' ? 'Millilitres' : 'Grams'} of ${esc(x.name)}"><span class="unit">${wu}</span></label>`
+    : '';
   return `<li class="food-item"><div class="fi-top"><strong class="grow">${esc(x.name)}</strong><button type="button" class="icon-btn small" data-action="foodRemove" data-i="${i}" aria-label="Remove ${esc(x.name)}">${icon('x')}</button></div>
     ${unitChips}
-    <div class="fi-amt">${amount}<small class="muted" data-fi-kcal="${i}">${itemMeta(it, show)}</small></div></li>`;
+    <div class="fi-amt">${stepper}${ofText}${grams}</div>
+    <small class="muted fi-meta" data-fi-kcal="${i}">${itemMeta(it, show)}</small></li>`;
 }
 
 // ---------- Quick picks: your meals, your foods, build it ----------
@@ -103,7 +149,7 @@ function quickHtml(state) {
     ${meals.length ? `<div class="over">Your meals</div><div class="side-chips">${meals.map((m) => `<span class="chip-wrap"><button type="button" class="side-chip" data-action="mealUse" data-id="${esc(m.id)}">${esc(m.name)}</button>${x('mealDelete', m.id, m.name)}</span>`).join('')}</div>` : ''}
     ${own.length ? `<div class="over">Your foods</div><div class="side-chips">${own.slice(0, 24).map((f) => `<span class="chip-wrap"><button type="button" class="side-chip" data-action="foodAdd" data-id="${esc(f.id)}">${esc(f.name)}</button>${x('ownDelete', f.id, f.name)}</span>`).join('')}</div>` : ''}
     ${meals.length || own.length ? `<button type="button" class="link-btn" data-action="foodManage">${manage ? 'Done' : 'Edit'}</button>` : ''}
-    <button type="button" class="food-hit food-build" data-action="foodMode" data-m="build" data-t=""><span class="ql-emoji" aria-hidden="true">🍽️</span><span class="grow"><strong>Eating out?</strong><small>Build what you had at the counter — we add it up</small></span>${icon('chevron')}</button>
+    <button type="button" class="food-hit food-build" data-action="foodMode" data-m="build" data-t=""><span class="ql-emoji" aria-hidden="true">🍽️</span><span class="grow"><strong>Eating out?</strong><small>A bowl, a plate with sides, a counter meal — pick the parts you had and we add it up</small></span>${icon('chevron')}</button>
   </div>`;
 }
 
@@ -194,24 +240,25 @@ export const foodActions = {
     const it = items[Number(el.dataset.i)];
     if (!it) return;
     const d = Number(el.dataset.d);
-    // Portions go in halves below one ("half a sandwich"), whole steps above.
-    it.n = it.n + d < 1 && it.n + d > 0 ? 0.5 : it.n === 0.5 && d > 0 ? 1 : Math.round((it.n + d) * 2) / 2;
+    // In halves: ½, 1, 1½, 2 … From a typed weight (≈ 1.3) it goes to the next half up or down.
+    const c = countOf(it);
+    const next = d > 0 ? Math.floor(c * 2 + 1e-6) / 2 + 0.5 : Math.ceil(c * 2 - 1e-6) / 2 - 0.5;
+    if (it.u === 'g') {
+      it.u = Number(it.b) || 0;
+      delete it.b;
+    }
+    it.n = Math.min(50, next);
     if (it.n <= 0) items.splice(Number(el.dataset.i), 1);
     rerender?.();
   },
   foodUnit(el) {
     const it = items[Number(el.dataset.i)];
     if (!it) return;
-    const u = el.dataset.u;
-    if (u === 'g') {
-      if (it.u !== 'g') it.n = Math.round(gramsOf(it)) || 100;
-      it.u = 'g';
-    } else {
-      it.u = Number(u);
-      it.n = 1;
-    }
+    // Counting in another unit starts again at one of it (1 fruit → 1 cup, sliced).
+    it.u = Number(el.dataset.u) || 0;
+    it.n = 1;
+    delete it.b;
     rerender?.();
-    if (u === 'g') setTimeout(() => document.querySelector(`.sheet [data-food-grams][data-i="${el.dataset.i}"]`)?.select(), 30);
   },
   foodMode(el) {
     if (mode === 'create') readCreate(document.querySelector('.sheet .food-create') || document);

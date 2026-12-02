@@ -4,7 +4,7 @@
 import { esc, icon, fmtDate, fmtDelta, progressBar } from '../ui/dom.js';
 import * as account from '../account.js';
 import * as support from '../support.js';
-import { headline, linkId } from '../engine/support.js';
+import { headline, linkId, reactionById } from '../engine/support.js';
 import { addDays, weekdayOf, DAY_SHORT } from '../engine/util.js';
 import { organById } from '../engine/body.js';
 import { EVENT_KINDS } from './calendar.js';
@@ -139,6 +139,18 @@ function cheerCard(p) {
     </form></div>`;
 }
 
+/** The cheers you sent them, newest first — each with their reaction, once they've given one. */
+function sentCard(p) {
+  if (!p.cheers.length) return '';
+  const name = esc(p.name);
+  return `<div class="card sup-sent"><h2>Your cheers to ${name}</h2>
+    <ul class="sup-sent-list">${p.cheers.slice(0, 5).map((c) => {
+      const r = reactionById(c.reaction);
+      return `<li class="${r ? 'reacted' : ''}"><div class="grow"><div class="sup-sent-text">“${esc(c.message)}”</div><small class="muted">${esc(ago(c.at))}${r ? ` · ${name} reacted` : ''}</small></div>${r ? `<span class="sup-react" role="img" aria-label="${esc(r.label)}">${r.emoji}</span>` : ''}</li>`;
+    }).join('')}</ul>
+    <p class="muted sup-note">${name} can answer a cheer with a reaction — it shows up here.</p></div>`;
+}
+
 function eventCard(p, e) {
   const k = EVENT_KINDS[e.kind] || EVENT_KINDS.other;
   const others = e.going - (e.mine ? 1 : 0);
@@ -162,6 +174,7 @@ function personHtml(state, p, { back = false } = {}) {
     <h2 class="join-h">Join ${name}</h2>
     ${p.events.length ? `<ul class="join-list">${p.events.map((e) => eventCard(p, e)).join('')}</ul>` : `<p class="muted">Nothing to join right now. When ${name} opens a walk or an activity to friends, it shows up here.</p>`}
     ${cheerCard(p)}
+    ${sentCard(p)}
     <details class="sup-more"><summary>About supporting ${name}</summary>
       <p class="muted" style="font-size:var(--text-sm)">${name} sees you as <strong>${esc(myName(state, p) || 'a supporter')}</strong>${p.since ? `, supporting since ${esc(new Date(p.since).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }))}` : ''}.</p>
       <button class="btn ghost danger small" data-action="supportStop" data-id="${p.id}">Stop supporting ${name}</button></details>`;
@@ -222,6 +235,9 @@ export default {
       const changed = await support.load();
       const had = error;
       error = '';
+      // A reaction to one of your cheers since you last looked: say so once.
+      const news = support.takeNewReactions();
+      if (news.length) ctx.toast(news.length === 1 ? `${reactionById(news[0].cheer.reaction)?.emoji || ''} ${news[0].person.name} reacted to your cheer`.trim() : `${news.length} new reactions to your cheers`);
       if ((changed || had) && location.hash.startsWith('#/support')) ctx.rerender();
     } catch (e) {
       if (error !== e.message) {

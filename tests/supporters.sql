@@ -146,6 +146,47 @@ do $$ declare ch jsonb; begin
   ch := public.hl_cheers('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
   assert jsonb_array_length(ch) = 1 and ch->0->>'name' = 'Sam' and ch->0->>'message' = 'So proud of you!', 'the cheer arrives under the supporter''s name: ' || ch::text;
 end $$;
+
+-- Reactions: the person answers a cheer with one sign; only the supporter who sent it is shown that.
+do $$ declare ch jsonb; id bigint; begin
+  ch := public.hl_cheers('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+  id := (ch->0->>'id')::bigint;
+  assert ch->0->>'reaction' is null and (ch->0->>'reach')::boolean, 'a cheer starts without a reaction, and one would reach its sender: ' || ch::text;
+  assert pg_temp.fails(format($q$select public.hl_react('11111111-1111-4111-8111-111111111111', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', %s, 'heart')$q$, id)) ~ 'not allowed', 'reacting needs the person''s key';
+  assert pg_temp.fails(format($q$select public.hl_react('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', %s, 'heart')$q$, id + 1000)) ~ 'not allowed', 'and a cheer of theirs';
+  assert pg_temp.fails(format($q$select public.hl_react('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', %s, 'Nice one, thanks!')$q$, id)) ~ 'bad reaction', 'a reaction is one of the list, never words';
+  assert (public.hl_cheers('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')->0->>'reaction') is null, 'nothing was stored by the refused tries';
+  perform public.hl_react('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', id, 'heart');
+  ch := public.hl_cheers('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+  assert ch->0->>'reaction' = 'heart', 'the person sees their own reaction: ' || ch::text;
+end $$;
+select pg_temp.as_user('a');
+do $$ declare mine jsonb; id bigint; begin
+  mine := public.hl_following()->0->'cheers';
+  assert jsonb_array_length(mine) = 1 and mine->0->>'message' = 'So proud of you!' and mine->0->>'reaction' = 'heart' and mine->0->>'reacted_at' is not null, 'Sam sees the cheer they sent, with the reaction: ' || mine::text;
+  id := (mine->0->>'id')::bigint;
+  assert pg_temp.fails(format($q$select public.hl_react('11111111-1111-4111-8111-111111111111', '', %s, 'star')$q$, id)) ~ 'not allowed', 'a supporter cannot react (to their own cheer or any other)';
+end $$;
+select pg_temp.as_user('b');
+do $$ begin
+  assert public.hl_following()->0->'cheers' = '[]'::jsonb, 'Bea sees nobody else''s cheers: ' || (public.hl_following()->0->'cheers')::text;
+end $$;
+select pg_temp.as_anon();
+do $$ declare id bigint; begin
+  id := (public.hl_cheers('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')->0->>'id')::bigint;
+  perform public.hl_react('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', id, 'rocket');
+  assert public.hl_cheers('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')->0->>'reaction' = 'rocket', 'a reaction can be changed (one per cheer)';
+  perform public.hl_react('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', id, '');
+end $$;
+select pg_temp.as_user('a');
+do $$ declare mine jsonb; begin
+  mine := public.hl_following()->0->'cheers';
+  assert mine->0->>'reaction' is null and mine->0->>'reacted_at' is null, 'and taken back: ' || mine::text;
+end $$;
+select pg_temp.as_anon();
+do $$ begin
+  perform public.hl_react('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', (public.hl_cheers('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')->0->>'id')::bigint, 'star');
+end $$;
 select pg_temp.as_user('c');
 do $$ begin
   assert pg_temp.fails($q$select public.hl_join_me('11111111-1111-4111-8111-111111111111', 'ev1')$q$) ~ 'not supporting', 'only a supporter joins as one';
@@ -337,6 +378,46 @@ do $$ begin
   assert not exists (select 1 from hl.supporters), 'deleting an account removes it as a supporter';
   assert (select count(*) = 1 and bool_and(user_id is null) from hl.signups), 'its join stays as a name only';
 end $$;
+select pg_temp.as_user('c');
+select public.hl_follow(:cal, 'Cy');
+
+-- Cheers from before reactions: they get an account only where it is certain whose they are.
+select pg_temp.as_admin();
+update hl.supporters set created_at = timestamptz '2026-11-29 10:00+00' where name = 'Cy';
+insert into hl.cheers (calendar_id, name, message, created_at) values
+  (:cal, 'cy', 'sent after joining', timestamptz '2026-11-30 10:00+00'),
+  (:cal, 'Cy', 'sent before Cy had an account', timestamptz '2026-11-28 10:00+00'),
+  (:cal, 'Dana', 'from when a first name was enough', timestamptz '2026-11-30 10:00+00');
+\i supabase/supporters.sql
+do $$ begin
+  assert (select user_id = '00000000-0000-4000-8000-00000000000c' from hl.cheers where message = 'sent after joining'), 'a cheer from the one supporter of that name, sent after they joined, becomes theirs';
+  assert (select bool_and(user_id is null) from hl.cheers where message in ('sent before Cy had an account', 'from when a first name was enough')), 'anything less certain stays without an account';
+end $$;
+select pg_temp.as_anon();
+do $$ declare ch jsonb; begin
+  ch := public.hl_cheers('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+  assert (select bool_and((x->>'reach')::boolean = (x->>'message' = 'sent after joining')) from jsonb_array_elements(ch) x where x->>'name' in ('cy', 'Cy', 'Dana')), 'a reaction reaches only a cheer with a supporter behind it: ' || ch::text;
+  assert (select not (x->>'reach')::boolean from jsonb_array_elements(ch) x where x->>'message' = 'So proud of you!'), 'Sam was removed: a reaction to their cheer would reach nobody';
+end $$;
+select pg_temp.as_user('c');
+select public.hl_cheer_me(:cal, 'Go on!');
+do $$ begin
+  assert jsonb_array_length(public.hl_following()->0->'cheers') = 2, 'Cy sees the two cheers that are theirs: ' || (public.hl_following()->0->'cheers')::text;
+end $$;
+select public.hl_unfollow(:cal);
+select pg_temp.as_anon();
+do $$ declare ch jsonb; begin
+  ch := public.hl_cheers('11111111-1111-4111-8111-111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+  assert (select not (x->>'reach')::boolean from jsonb_array_elements(ch) x where x->>'message' = 'Go on!'), 'after they stop supporting, the cheer stays but a reaction reaches nobody: ' || ch::text;
+end $$;
+select pg_temp.as_user('c');
+select public.hl_follow(:cal, 'Cy');
+select pg_temp.as_admin();
+delete from auth.users where id = '00000000-0000-4000-8000-00000000000c';
+do $$ begin
+  assert (select count(*) = 1 and bool_and(user_id is null) from hl.cheers where message = 'Go on!'), 'a deleted account leaves its cheers as a name and a message';
+end $$;
+insert into auth.users (id) values ('00000000-0000-4000-8000-00000000000c');
 select pg_temp.as_user('c');
 select public.hl_follow(:cal, 'Cy');
 select pg_temp.as_anon();

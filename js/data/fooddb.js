@@ -305,6 +305,12 @@ const R = [
   ['sugar', 'Sugar (1 tsp)', '1 tsp', 16, 0, 4, 0, 'extras'],
   ['dressing', 'Salad dressing (1 tbsp)', '1 tbsp', 70, 0, 2, 7, 'extras'],
   ['pesto', 'Pesto (1 tbsp)', '1 tbsp', 70, 1, 1, 7, 'extras'],
+  // Fibre add-ins (a level teaspoon of husk, a tablespoon of seeds; typical label values — carbs include the fibre)
+  ['psyllium_husk', 'Psyllium husk (fibre supplement)', '5 g', 10, 0.1, 4.4, 0, 'extras'],
+  ['chia_seeds', 'Chia seeds (1 tbsp)', '12 g', 58, 2, 5, 3.7, 'extras'],
+  ['flaxseed_ground', 'Flaxseed / linseed, ground (1 tbsp)', '7 g', 37, 1.3, 2, 3, 'extras'],
+  ['oat_bran', 'Oat bran (2 tbsp)', '15 g', 37, 2.6, 10, 1, 'extras'],
+  ['wheat_bran', 'Wheat bran (2 tbsp)', '8 g', 17, 1.2, 5.2, 0.3, 'extras'],
   // More snacks
   ['dark_chocolate', 'Dark chocolate 70%', '25 g', 150, 2, 11, 11, 'snack'],
   ['popcorn_home', 'Popcorn, homemade (bowl)', '30 g', 120, 3, 20, 4, 'snack'],
@@ -457,8 +463,69 @@ const FIB = {
   pasta_side:3, noodles:2, bread_roll:2, garlic_bread:1, naan_side:2, onion_rings:2, mozzarella_sticks:1,
   gravy:0, ketchup:0, mayo:0, bearnaise:0, cheese_sauce:0, dip:0, hummus:3, guacamole:4, egg_side:0,
   cheese_side:0, bacon_side:0, avocado_side:7, soup_side:2, fruit_side:3, soda_side:0, diet_soda_side:0,
-  water_side:0, beer_side:0, wine_side:0, dessert_side:1, ice_cream_side:0
+  water_side:0, beer_side:0, wine_side:0, dessert_side:1, ice_cream_side:0,
+  psyllium_husk:4.3, chia_seeds:4.1, flaxseed_ground:1.9, oat_bran:2.3, wheat_bran:3.4
 };
+
+// Typical weight in grams (millilitres for drinks) of the portion above, so that every food can be
+// set by weight: "1 kiwi — about 70 g; I had one and a half, 105 g". Rounded from the same food
+// tables and from published serving sizes; a plate or a bowl varies a lot, so these are a place to
+// start from, and the app says "about". Foods whose portion is already a weight ("150 g") aren't here.
+const W = {
+  // Meals & dishes
+  spaghetti_bolognese:450, lasagne:400, mac_cheese:350, carbonara:400, pesto_pasta:330, tomato_pasta:400, chicken_curry:300,
+  tikka_masala:300, butter_chicken:300, dal:300, chili_con_carne:350, beef_stew:350, meatballs:200, meatballs_mash:450,
+  shepherds_pie:400, fish_pie:400, roast_dinner:550, roast_chicken:150, pork_chop:150, fish_fingers:110, fish_and_chips:450,
+  sausages:60, sausages_2:120, bratwurst:100, hot_dog:110, sausage_and_mash:450, pyttipanna:400, stir_fry:450, fried_rice:300,
+  pad_thai:400, ramen:600, sushi_8:240, poke_bowl:450, burrito:400, burrito_bowl:450, tacos_3:300, quesadilla:250, nachos:350,
+  omelette:180, quiche:150, soup_veg:350, soup_cream:350, pea_soup:350, salad_chicken:350, caesar_salad:300, greek_salad:300,
+  tuna_salad:350, jacket_potato:450, risotto:400, paella:400, kebab_plate:550, gyros_pita:350, falafel_wrap:300,
+  pancakes_swedish:240, pizza_slice:110, pizza_whole:650, kebab_pizza:800,
+  salmon_potatoes:450, chicken_rice_veg:450, friday_tacos:400, tofu_stir_fry:350, veggie_chilli:350, pho:700, fajitas:300,
+  moussaka:350, pierogi:240, gyoza:150, lentil_soup:350, tomato_soup:350, chicken_soup:350, buddha_bowl:400,
+  // Fast food
+  burger:220, cheeseburger:115, double_burger:165, big_burger:350, chicken_burger:220, veggie_burger:220, nuggets_6:100,
+  nuggets_9:150, fried_chicken:200, wings_6:190, sub_6:230, wrap_chicken:250, club_sandwich:280, toastie:160, sandwich:180,
+  baguette:250, sausage_roll:100, pasty:250, bagel_cream_cheese:130,
+  // Breakfast
+  porridge:300, overnight_oats:280, cereal_milk:240, granola_yogurt:250, muesli:250, eggs_boiled_2:100, eggs_scrambled:200,
+  eggs_fried:50, full_breakfast:500, bacon_2:40, pancakes_stack:230, waffle:100, avocado_toast:130, smoothie_bowl:350,
+  croissant:60, pain_au_chocolat:70, toast_pb:60, toast_jam:60, yogurt_muesli_berries:280, chia_pudding:200, smoothie_home:300,
+  // Bread & grains
+  bread_slice:35, toast_butter:40, crispbread:12, open_sandwich:80, bagel:95, pita:60, tortilla:60, naan:110, rice_cooked:180,
+  pasta_cooked:180, couscous:160, quinoa:185, rye_bread:35, wholegrain_bread:40, sourdough:45, potato_baked:230, crackers:30,
+  corn_cakes:16,
+  // Dairy & eggs
+  yogurt_fruit:150, cheese_slice:20, milk_glass:250, oat_milk:250, egg:50, kefir:250, filmjolk:250, filmjolk_light:250,
+  buttermilk:250, milk_skim:250, milk_whole:250, soy_milk:250, almond_milk:250, cream:30, egg_whites:100, rice_pudding:150,
+  // Fruit & veg
+  apple:150, banana:120, orange:140, pear:170, melon:150, mango:330, avocado:100, raw_veg:200, kiwi:70, clementine:75, plum:65,
+  peach:150, apricots:105, grapefruit:125, figs:100, dates:72, prunes:40, passion_fruit:20, lychees:100, fruit_salad:200,
+  salad_leaves:80, tomato:120, bell_pepper:150, carrot:60, onion:110, asparagus:100, sweet_potato:130, gherkins:90, olives:40,
+  mixed_salad:250,
+  // Meat
+  lamb_chop:100,
+  // Nuts, oils & spreads
+  olive_oil:14, honey:7, jam:20, choc_spread:19, sugar:4, dressing:15, pesto:15,
+  // Snacks & sweets
+  popcorn:120, biscuit:15, digestive_3:45, cake_slice:100, cinnamon_bun:90, muffin:115, donut:65, brownie:60, ice_cream:130,
+  ice_lolly:75, protein_bar:55, cereal_bar:30, rice_cakes:18, hummus_pitta:130, dip_chips:120, energy_balls:45, fruit_bar:25,
+  // Drinks (ml)
+  latte:350, cappuccino:300, coffee_milk:250, black_coffee:250, frappe:470, hot_chocolate:250, soda:330, soda_zero:330,
+  juice:250, smoothie:250, energy_drink:250, protein_shake:330, beer:500, beer_light:330, wine_glass:150, cider:500,
+  spirit_mixer:200, cocktail:200, flat_white:180, mocha:350, chai_latte:350, iced_coffee_can:250, tea_milk:250,
+  apple_juice:250, coconut_water:250, kombucha:330, sports_drink:500, flavoured_water:500, water:250, milkshake:400,
+  protein_shake_milk:330, beer_alcohol_free:330, sparkling_wine:125,
+  // Sides
+  side_salad:100, side_salad_dressing:115, coleslaw:100, veg_steamed:150, veg_roasted:150, peas:85, corn:100, beans_baked:200,
+  fries_small:75, fries_medium:110, fries_large:155, sweet_potato_fries:115, wedges:150, mash:200, boiled_potatoes:200,
+  roast_potatoes:200, rice:180, fried_rice_side:180, pasta_side:180, noodles:200, bread_roll:55, garlic_bread:60, naan_side:110,
+  onion_rings:90, mozzarella_sticks:110, gravy:60, ketchup:30, mayo:14, bearnaise:40, cheese_sauce:60, dip:40, hummus:50,
+  guacamole:75, egg_side:50, cheese_side:30, bacon_side:40, avocado_side:100, soup_side:200, fruit_side:150, soda_side:330,
+  diet_soda_side:330, water_side:250, beer_side:500, wine_side:150, dessert_side:110, ice_cream_side:65,
+};
+// Measured in millilitres rather than grams (1 ml of a drink weighs about 1 g).
+const POURED = new Set(['soda_side', 'diet_soda_side', 'water_side', 'beer_side', 'wine_side', 'smoothie_home']);
 
 export const FOOD_DB = R.map(([id, name, portion, kcal, p, c, f, cat]) => ({ id, name, portion, kcal, p, c, f, fib: FIB[id] ?? 0, cat }));
 export const SIDES = S.map(([id, name, kcal, p, c, f]) => ({ id, name, portion: 'side', kcal, p, c, f, fib: FIB[id] ?? 0, cat: 'side', side: true }));
@@ -471,15 +538,19 @@ export const SHOWN_SIDES = SIDES.filter((x) => SHOWN.has(x.id));
 const plain = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
 const r1 = (x) => Math.round(x * 10) / 10;
 
-// A portion like "150 g" also gets gram units, so it can be changed to any amount.
+// Every food gets a weight, so any amount can be set: the weight its portion states ("150 g"), or a
+// typical one (W, marked `approx`). Drinks are measured in millilitres (`ml`).
 for (const x of [...FOOD_DB, ...SIDES]) {
   const m = /^(\d+) g$/.exec(x.portion);
-  if (!m) continue;
-  const g = Number(m[1]);
+  const g = m ? Number(m[1]) : W[x.id];
+  if (!g) continue;
   x.g = g;
+  if (!m) x.approx = true;
+  if (x.cat === 'drink' || /\bml$/.test(x.portion) || POURED.has(x.id)) x.ml = true;
   x.units = [[x.portion, g], ['100 g', 100]];
   x.per100 = { kcal: (x.kcal * 100) / g, p: (x.p * 100) / g, c: (x.c * 100) / g, f: (x.f * 100) / g, fib: (x.fib * 100) / g };
 }
+export const WEIGHT_IDS = Object.keys(W);
 
 // USDA foods: everything per 100 g, with the household portions USDA weighed (1 fruit, 1 cup, 1 slice…).
 const USDA_CAT = { '0100': 'dairy', '0400': 'extras', '0500': 'protein', '0600': 'meal', '0700': 'protein', '0800': 'breakfast', '0900': 'fruit', '1000': 'protein', '1100': 'fruit', '1200': 'extras', '1300': 'protein', '1400': 'drink', '1500': 'protein', '1600': 'protein', '1700': 'protein', '1800': 'bread', '1900': 'snack', '2000': 'bread', '2100': 'fast', '2200': 'meal', '2500': 'snack', '3600': 'fast' };
@@ -516,7 +587,7 @@ export const FOOD_COUNT = FOOD_DB.length + SIDES.length + USDA_FOODS.length;
 /** "kiwis" finds "Kiwi", "berries" finds "Berry…" (a simple plural trim, kept loose). */
 const stem = (w) => (w.length > 4 && w.endsWith('ies') ? w.slice(0, -3) : w.length > 3 && w.endsWith('es') && !w.endsWith('ses') ? w.slice(0, -2) : w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w);
 // British and Swedish-English words for what the US tables call something else.
-const ALIAS = { yoghurt: 'yogurt', aubergine: 'eggplant', courgette: 'zucchini', prawn: 'shrimp', coriander: 'cilantro', porridge: 'oat', mince: 'ground', minced: 'ground', rocket: 'arugula', beetroot: 'beet', crisp: 'chip', sweetcorn: 'corn', chip: 'fries', biscuit: 'cookie', jam: 'jelly', scone: 'biscuit', swede: 'rutabaga', mangetout: 'snow pea', 'spring onion': 'scallion', candy: 'sweet', soda: 'soft drink', fizzy: 'carbonated', kiwifruit: 'kiwi' };
+const ALIAS = { yoghurt: 'yogurt', aubergine: 'eggplant', courgette: 'zucchini', prawn: 'shrimp', coriander: 'cilantro', porridge: 'oat', mince: 'ground', minced: 'ground', rocket: 'arugula', beetroot: 'beet', crisp: 'chip', sweetcorn: 'corn', chip: 'fries', biscuit: 'cookie', jam: 'jelly', scone: 'biscuit', swede: 'rutabaga', mangetout: 'snow pea', 'spring onion': 'scallion', candy: 'sweet', soda: 'soft drink', fizzy: 'carbonated', kiwifruit: 'kiwi', fiberhusk: 'psyllium', fibrehusk: 'psyllium', husk: 'psyllium', metamucil: 'psyllium', ispaghula: 'psyllium', fiber: 'fibre', linseed: 'flaxseed', flax: 'flaxseed' };
 const INDEX = [...FOOD_DB, ...SIDES, ...USDA_FOODS].map((x) => ({ x, name: plain(x.name), tier: x.src === 'usda' ? 2 : 1 }));
 const has = (name, w) => name.includes(w) || (ALIAS[w] && name.includes(ALIAS[w]));
 const rank = (name, w) => (name.startsWith(w) ? 0 : name.split(/\W+/).some((t) => t.startsWith(w)) ? 1 : 2);

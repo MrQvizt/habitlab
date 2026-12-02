@@ -1417,6 +1417,73 @@ test('build it: a burrito adds up its parts; extra counts 1.5×; searching "chip
   assert.equal(pizza.kcal, 600);
 });
 
+test('eating out: bowls, plates, sushi, soup, wok, kebab and breakfast as well as the counter meals', async () => {
+  const { TEMPLATES, templateById, buildFood, matchTemplates, stepsOf } = await import('../js/data/builder.js');
+  assert.deepEqual(TEMPLATES.map((t) => t.id), ['salad', 'poke', 'sushi', 'plate', 'soup', 'wok', 'kebab', 'breakfast', 'burrito', 'sub', 'burger', 'pizza'], 'bowls and plates come first, the counter meals after');
+  for (const t of TEMPLATES) {
+    assert.ok(t.name && t.emoji && t.tags && t.groups.length >= 2, `${t.id} is complete`);
+    for (const g of t.groups) {
+      assert.equal(new Set(g.parts.map((p) => p.id)).size, g.parts.length, `${t.id}.${g.id}: part ids are unique`);
+      for (const p of g.parts) assert.ok(p.name && [p.kcal, p.p, p.c, p.f, p.fib].every((v) => Number.isFinite(v) && v >= 0) && p.kcal <= 700, `${t.id}.${g.id}.${p.id} has sane numbers`);
+    }
+    assert.ok(t.groups.flatMap((g) => g.parts).filter((p) => p.fib >= 2).length >= 2, `${t.id} has parts with fibre to choose`);
+  }
+  const poke = buildFood(templateById('poke'), { 'base.half': 1, 'protein.salmon': 1, 'toppings.edamame': 1, 'toppings.avocado': 1, 'sauce.soy': 1 });
+  assert.equal(poke.name, 'Poke bowl with half rice, half salad, salmon, edamame, half avocado, soy sauce');
+  assert.deepEqual([poke.kcal, poke.p, poke.fib], [540, 30, 10]);
+  const sushi = buildFood(templateById('sushi'), { 'pieces.nigiri_salmon': 4, 'pieces.maki_veg': 6, 'side.miso': 1 });
+  assert.equal(sushi.name, 'Sushi with 4× salmon nigiri, 6× small vegetable maki, miso soup');
+  assert.equal(sushi.kcal, 4 * 50 + 6 * 25 + 40);
+  assert.ok(stepsOf(templateById('sushi').groups[0]).includes(12), 'up to a dozen pieces of one kind');
+  const plate = buildFood(templateById('plate'), { 'main.salmon': 1, 'carbs.boiled_potatoes': 1, 'veg.half_plate': 1, 'drink.water': 1 });
+  assert.ok(plate.name.startsWith('Plate with salmon fillet, boiled potatoes, salad or raw veg'), plate.name);
+  assert.equal(plate.kcal, 290 + 170 + 40);
+  assert.equal(buildFood(templateById('soup'), { 'soup.lentil_soup': 1, 'bread.wholegrain': 1 }).name, 'Lentil soup, wholegrain bread (slice)', 'a soup lunch is just its parts');
+  assert.equal(buildFood(templateById('kebab'), { 'base.salad_plate': 1, 'protein.chicken': 1, 'meze.hummus': 1 }).name, 'Salad plate with chicken kebab, hummus');
+  assert.equal(buildFood(templateById('wok'), { 'base.brown_rice': 1, 'protein.tofu': 1, 'veg.veg': 1.5 }).name, 'Wok with brown rice, tofu, extra stir-fried vegetables');
+  assert.equal(buildFood(templateById('breakfast'), {}).name, 'Breakfast or brunch', 'nothing picked yet: the kind of meal');
+  for (const [q, id] of [['sushi', 'sushi'], ['poke', 'poke'], ['thai', 'wok'], ['falafel', 'kebab'], ['restaurant', 'plate'], ['brunch', 'breakfast'], ['minestrone', 'soup']]) assert.ok(matchTemplates(q).some((t) => t.id === id), `"${q}" offers ${id}`);
+});
+
+test('amounts: every common food has a weight, so one and a half — or any number of grams — can be logged', async () => {
+  const { FOOD_DB, SIDES, WEIGHT_IDS, foodById, nutritionOf, gramsOf, totalOf, describe, amountLabel } = await import('../js/data/fooddb.js');
+  const all = [...FOOD_DB, ...SIDES];
+  assert.deepEqual(all.filter((x) => !(x.g > 0 && x.units?.length === 2 && x.per100)).map((x) => x.id), [], 'every food can be set in grams');
+  assert.deepEqual(WEIGHT_IDS.filter((id) => !foodById(id)), [], 'no weight for a food that is gone');
+  for (const x of all) {
+    assert.ok(Math.abs((x.per100.kcal * x.g) / 100 - x.kcal) < 0.01, `${x.id}: a portion's weight gives the portion's calories`);
+    if (x.approx && !x.ml && x.kcal > 0) assert.ok(x.per100.kcal >= 12 && x.per100.kcal <= 900, `${x.id}: ${Math.round(x.per100.kcal)} kcal per 100 g is not a believable weight`);
+  }
+  const kiwi = foodById('kiwi');
+  assert.deepEqual([kiwi.portion, kiwi.g, kiwi.approx], ['1 fruit', 70, true]);
+  // One and a half kiwis, and the same as a weight
+  const oneAndHalf = { id: 'kiwi', n: 1.5, u: 0 };
+  assert.equal(gramsOf(oneAndHalf), 105);
+  assert.equal(Math.round(nutritionOf(oneAndHalf).kcal), 63);
+  assert.equal(describe([oneAndHalf]), '1.5× Kiwi');
+  assert.equal(amountLabel(oneAndHalf), '1.5 × 1 fruit');
+  const typed = { id: 'kiwi', n: 90, u: 'g', b: 0 };
+  assert.equal(Math.round(nutritionOf(typed).kcal), 54);
+  assert.equal(describe([typed]), 'Kiwi (90 g)');
+  // A plate of food can be weighed too; what a portion states stays exact
+  assert.equal(Math.round(nutritionOf({ id: 'spaghetti_bolognese', n: 300, u: 'g' }).kcal), Math.round((650 * 300) / 450));
+  assert.ok(!foodById('salmon_fillet').approx && foodById('salmon_fillet').g === 140);
+  // Drinks are in millilitres
+  assert.ok(foodById('latte').ml && foodById('milk_glass').ml && foodById('soda_side').ml && !foodById('kiwi').ml);
+  assert.equal(totalOf([{ id: 'sausages_2', n: 1 }, { id: 'side_salad', n: 1 }]).kcal, 385, 'whole portions add up as before');
+});
+
+test('psyllium husk and other fibre add-ins can be logged, and their fibre counts', async () => {
+  const { searchFoods, foodById, nutritionOf, totalOf, FIBRE_IDS } = await import('../js/data/fooddb.js');
+  for (const q of ['psyllium', 'psyllium husk', 'fiberhusk', 'husk', 'metamucil', 'fibre supplement', 'fiber supplement']) assert.equal(searchFoods(q)[0]?.id, 'psyllium_husk', `"${q}" finds psyllium husk first`);
+  const husk = foodById('psyllium_husk');
+  assert.deepEqual([husk.portion, husk.g, husk.fib, husk.kcal], ['5 g', 5, 4.3, 10]);
+  assert.ok(Math.abs(nutritionOf({ id: 'psyllium_husk', n: 10, u: 'g' }).fib - 8.6) < 0.01, '10 g of husk is 8.6 g of fibre');
+  assert.equal(totalOf([{ id: 'psyllium_husk', n: 2, u: 0 }]).fib, 9);
+  for (const id of ['chia_seeds', 'flaxseed_ground', 'oat_bran', 'wheat_bran']) assert.ok(foodById(id)?.fib > 1.5 && FIBRE_IDS.includes(id), `${id} has its fibre`);
+  assert.ok(searchFoods('linseed').some((x) => x.id === 'flaxseed_ground') && searchFoods('chia').some((x) => x.id === 'chia_seeds'));
+});
+
 test('own foods, saved meals and moved meal times survive saving and loading (and junk is dropped)', async () => {
   const { sanitize, emptyState } = await import('../js/store.js');
   const s = sanitize({

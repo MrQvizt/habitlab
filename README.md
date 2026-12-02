@@ -143,6 +143,13 @@ Changing habits is easier with someone in your corner. So there are two kinds of
   - *Join them:* the walks and activities they opened to friends, one tap to join under your name, add it to
     your own calendar, or say you can't make it after all. Your joins follow your account to any phone.
   - *Send a cheer:* it lands in their inbox. The screen suggests cheering the effort, not the scale.
+    Your cheers are listed underneath, each with the person's reaction once they've given one.
+
+**Reactions.** In the person's inbox every cheer has a row of six under it — 👍 ❤️ 🚀 ⭐ 💪 🙏. One tap
+answers the cheer: a sign, not a reply. Another one replaces it, the same one again takes it back. The
+supporter who sent the cheer (and nobody else) sees it next to their message, and is told once. Only the
+reaction's name is stored, checked against a fixed list. Cheers from before supporter accounts, or from
+someone who no longer supports you, have no row: a reaction there would reach nobody.
 
 **How two people connect.** The person with the plan has a link (You → Supporters, the same link as their shared
 calendar). A supporter pastes it into their app, or opens it and taps *Create a supporter account* — the link
@@ -201,6 +208,7 @@ their calendar's secret key; a supporter's need a login.
 | **Weigh-ins** | You choose how often (About you → Weight check): daily, weekly (on your check-in day) or monthly (the first check-in day of the month). Today, the quests and the morning reminder ask for a weigh-in only on those days. The trend's smoothing follows the days between weigh-ins (10% a day), so it reads the same daily and doesn't lag for months otherwise. With too few weigh-ins in 3 weeks, the pace and the plateau check use the last 6 weeks (weekly) or 13 weeks (monthly) instead. |
 | **Protein / fibre** | 1.4 g/kg (minimum 1.2) of body weight capped at BMI 30; at least 25 g fibre. |
 | **Meal plan** | 78 recipes. Nutrition is computed from per-ingredient data, and portions are scaled so each day lands within 5% of target. The plan respects diet (omnivore, pescatarian, vegetarian, vegan), 8 allergens, disliked foods, cooking time, budget and variety. It also offers leftovers, swaps, favourites, a recipe browser and an aisle-grouped shopping list. |
+| **Logging other food** | Search about 4,000 foods (yours first), then set how much: a count in halves (½, 1, 1½ …) of a household unit — 1 fruit, 1 slice, a plate — and next to it the weight in grams (millilitres for drinks), which can be typed over. The two move together: 1½ kiwis shows 105 g; typing 90 g shows "≈ 1.3". Every food has a weight: the tables' own, or a typical one for everyday dishes (marked "≈"). Fibre add-ins — psyllium husk (also found as "fiberhusk" or "Metamucil"), chia, ground flaxseed, oat and wheat bran — are in the list, and their fibre counts toward the day. **Eating out** builds a meal from its parts: salad bowl, poke bowl, sushi, a plate of fish or meat with sides, soup and bread, wok, kebab / falafel / meze, breakfast, and the counter meals (burrito, sub, burger, pizza). Nothing is marked good or bad; each kind has lighter and heavier parts. |
 | **Workouts** | Seven progression chains, from a chair sit-to-stand up to goblet squats. They are filtered by equipment (none, bands, dumbbells, gym) and by painful joints (knees, back, shoulders, wrists). Double progression is driven by per-exercise feedback ("too easy", "just right", "too hard", "it hurt"). Strength sessions fall on non-consecutive days. Cardio rises by about 10% a week (10–20 min) toward 150 and then 200–250 min a week. The step goal rises by 500 once it is met on 5 of 7 days, capped at 10,000 (8,000 at 60+). |
 | **Habits** | 25 habits, each an "After I [cue], I will [habit]" plan with a tiny fallback version. Up to 3 are active at a time, shown against a 66-day horizon. Each habit has a time of day you can set (Habits → the habit → Time of day), or "Any time": Today and the Day view of your schedule show it at that time, and it gets a reminder then. Until you set one, the time is read from the cue. Streaks are forgiving ("never miss twice"). Each habit has a 4-item automaticity check, and the app suggests the next habit based on your stated struggles. |
 | **Weekly check-in** | Asks about adherence, hunger, energy, stress, sleep, alcohol and barriers. Responses: <br>• Too fast (>1%/week over 21 days): +150 kcal. <br>• Plateau (<0.25%/week with good adherence): choose −150 kcal, +30 activity minutes, more structure, or a 4-week maintenance phase. <br>• Low adherence: make the plan easier, never cut calories. <br>• Week 8 with under 2% lost: offer extra support. <br>• Goal reached: switch to maintenance with a ±2 kg band and a reset plan. <br>• Barriers: a problem-solving plan for each one picked. |
@@ -228,7 +236,7 @@ tools/       build.mjs (bundler + security headers), serve.mjs, browser-tests.mj
 ## Tests
 
 ```bash
-npm test                      # 115 unit tests: engines, store, fuzzing, performance budgets, build/CSP check
+npm test                      # 120 unit tests: engines, store, fuzzing, performance budgets, build/CSP check
 npm run build && npm run test:browser   # 18 browser suites against the production build + headers
 cd android && ./gradlew testDebugUnitTest   # native alarm scheduling (incl. daylight saving)
 tools/sql-tests.sh --browser  # supporters: the SQL in a scratch Postgres, then the app against it (PGHOST/PGUSER…)
@@ -246,10 +254,10 @@ Browser suites need Playwright and axe-core: `npm install --no-save playwright@1
 | `robust` | 22 screens × new and long-term user × 320–1440 px: no errors, NaN or sideways scrolling |
 | `native`, `alarms` | The Android notification and alarm bridges, with mocked native plugins |
 | `calendar`, `account`, `session` | Calendar views and plan sheet; account sync; workout timers and drafts |
-| `food` | Grams and household units, build-it meals, your own foods, saved meals, swap chooser, moved meal times |
+| `food` | Amounts in halves and in grams (a count and a weight that follow each other), psyllium husk and its fibre, eating out built from its parts (plate, bowls, sushi … as well as counter meals), your own foods, saved meals, swap chooser, moved meal times |
 | `textfit` | Every screen and sheet with Android's font size at 130% (360 px) and at 320 px: no cut-off, spilling or overlapping text |
 | `plan` | Plan tomorrow step by step: how today went, habits, meals (lunchbox, eating out, times), movement, if-then plans, the alarm, tonight's checklist; where "Log it" and "Plan tomorrow" lead |
-| `support` | The two kinds of account: sign up as a supporter, follow a link, see only what was switched on, join, leave, cheer; a default for everyone and an adjustment for one person; health rings; a habit kept private; a supporter removed, a new phone, the link page as an invitation that needs an account, and the confirmation email. `tests/supporters.sql` proves the same rules in the database, and `tools/sql-tests.sh --browser` runs this walkthrough against that real SQL |
+| `support` | The two kinds of account: sign up as a supporter, follow a link, see only what was switched on, join, leave, cheer; a reaction to a cheer (given, changed, taken back, not saved when the service is down) and the supporter seeing it; a default for everyone and an adjustment for one person; health rings; a habit kept private; a supporter removed, a new phone, the link page as an invitation that needs an account, and the confirmation email. `tests/supporters.sql` proves the same rules in the database, and `tools/sql-tests.sh --browser` runs this walkthrough against that real SQL |
 
 CI (`.github/workflows/android.yml`) runs all of it on every push and pull request.
 Release, deployment and rollback: see [`RELEASE.md`](RELEASE.md).
@@ -259,7 +267,8 @@ Release, deployment and rollback: see [`RELEASE.md`](RELEASE.md).
 - Food values: most foods come from the USDA National Nutrient Database for Standard Reference, Release 28
   (US Department of Agriculture, Agricultural Research Service; public domain), imported by
   `tools/usda-import.py` into `js/data/usda.js`. Everyday dishes, sides and build-it parts are typical
-  portions from food composition tables and published restaurant nutrition.
+  portions from food composition tables and published restaurant nutrition; their weights (what a plate,
+  a bowl or one fruit weighs) are typical too, which is why the app shows them with "≈".
 - Font: Inter, SIL Open Font License 1.1 (`fonts/Inter-OFL.txt`).
 
 ## Disclaimer

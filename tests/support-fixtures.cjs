@@ -17,6 +17,10 @@ const person = () => ({
     rings: { week: ymd(new Date()), list: [{ id: 'heart', pct: 63 }, { id: 'muscle', pct: 50 }, { id: 'brain', pct: 100 }, { id: 'knees', pct: 80 }, { id: 'gut', pct: 72 }, { id: 'sugar', pct: 100 }, { id: 'kidneys', pct: 43 }] },
     weight: { change: -3.4, units: 'metric' },
   },
+  cheers: [
+    { id: 12, message: 'Saw you kept your streak through the whole rainy week — so proud of you, keep going!', at: new Date(Date.now() - 3 * 3600e3).toISOString(), reaction: 'heart', reacted_at: new Date(Date.now() - 3600e3).toISOString() },
+    { id: 9, message: 'You’ve got this 💪', at: new Date(Date.now() - 2 * 864e5).toISOString(), reaction: null, reacted_at: null },
+  ],
   events: [
     { id: 'ev1', title: 'Walk with friends around the lake', date: ymd(new Date(Date.now() + 864e5)), time: '18:00', place: 'Lake loop, by the boat house', kind: 'walk', notes: 'Bring a rain jacket — we go whatever the weather', dur: 60, going: 3, mine: true },
     { id: 'ev2', title: 'Saturday market and cooking', date: ymd(new Date(Date.now() + 3 * 864e5)), time: '10:30', place: '', kind: 'cooking', notes: '', dur: 120, going: 0, mine: false },
@@ -32,7 +36,13 @@ async function mockService(context) {
       hl_following: [person()],
       hl_calendar: { name: 'Alexandra', events: person().events.map(({ mine, ...e }) => e) }, // the invitation behind the link
       hl_supporter_settings: { default: ['streak', 'habits', 'move', 'rings'], supporters: [{ id: 3, name: 'Sam', access: ['streak', 'habits', 'move', 'rings'], own: false, at: now() }, { id: 4, name: 'Maria-Christina', access: ['streak', 'habits'], own: true, at: now() }] },
-      hl_signups: [], hl_cheers: [],
+      hl_signups: [],
+      // Cheers in the person's inbox: one reacted to, one not yet, one from before accounts (no reactions offered)
+      hl_cheers: [
+        { id: 12, name: 'Maria-Christina', message: 'Saw you kept your streak through the whole rainy week — so proud of you, keep going!', at: now(), reaction: 'heart', reach: true },
+        { id: 9, name: 'Sam', message: 'You’ve got this 💪', at: new Date(Date.now() - 2 * 864e5).toISOString(), reaction: null, reach: true },
+        { id: 3, name: 'Jo', message: 'One step at a time.', at: new Date(Date.now() - 9 * 864e5).toISOString(), reaction: null, reach: false },
+      ],
     };
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answers[fn] ?? null) });
   });

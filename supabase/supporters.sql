@@ -1,16 +1,19 @@
 -- Supporters (applied to project "habitlab" as migrations "supporters", "supporter_defaults",
--- "supporter_rings", "accounts_only" and "supporter_default_start"): a second kind of account.
+-- "supporter_rings", "accounts_only", "supporter_default_start" and "cheer_reactions"): a second
+-- kind of account.
 -- A supporter logs in, follows the people they support through those people's shared-calendar
 -- links, sees the progress each person chose to show them, joins their open activities and sends
 -- cheers.
 --
 -- Who can do what:
 --   the person (calendar id + secret key, as before): list their supporters, choose what each one
---     sees, remove one, and publish a short progress summary for them;
+--     sees, remove one, publish a short progress summary for them, and react to a cheer;
 --   a supporter (logged in, auth.uid()): follow / stop following, read the people they follow —
---     only the parts of the summary that person switched on for them — and join or leave activities.
--- The person's own functions from before (hl_publish, hl_signups, hl_cheers, hl_unpublish) and
--- hl_calendar, which the link page reads, are unchanged, so app versions from before this keep working.
+--     only the parts of the summary that person switched on for them — join or leave activities,
+--     send a cheer, and see their own cheers with the person's reaction.
+-- The person's own functions from before (hl_publish, hl_signups, hl_unpublish) and hl_calendar,
+-- which the link page reads, are unchanged, and hl_cheers only says more (each cheer's reaction),
+-- so app versions from before this keep working.
 -- Joining and cheering with just a first name (hl_join, hl_cheer) is closed at the end of this file:
 -- the link page now asks for a supporter's account, and hl_join_me / hl_cheer_me take their place.
 --
@@ -65,6 +68,31 @@ revoke all on hl.supporters from anon, authenticated;
 alter table hl.signups add column if not exists user_id uuid references auth.users(id) on delete set null;
 create index if not exists signups_user_id_idx on hl.signups (user_id) where user_id is not null;
 
+-- Reactions (migration "cheer_reactions"): the person answers a cheer with one small sign — a thumbs
+-- up, a heart, a rocket … — and the supporter who sent it sees that next to their message. Not a
+-- reply: one of this list, or nothing.
+--   up 👍   heart ❤️   rocket 🚀   star ⭐   strong 💪   thanks 🙏
+create or replace function hl.reactions()
+returns text[] language sql immutable set search_path = '' as $$
+  select array['up', 'heart', 'rocket', 'star', 'strong', 'thanks']::text[];
+$$;
+revoke all on function hl.reactions() from public, anon, authenticated;
+
+-- A cheer belongs to the account that sent it, so that account (and nobody else) can be shown the reaction.
+alter table hl.cheers add column if not exists user_id uuid references auth.users(id) on delete set null;
+alter table hl.cheers add column if not exists reaction text;
+alter table hl.cheers add column if not exists reacted_at timestamptz;
+alter table hl.cheers drop constraint if exists cheers_reaction_check;
+alter table hl.cheers add constraint cheers_reaction_check check (reaction is null or reaction = any (hl.reactions()));
+create index if not exists cheers_user_id_idx on hl.cheers (user_id) where user_id is not null;
+-- Cheers from before this have no account on them. They get one only where it is certain whose they
+-- are: exactly one supporter of that person had that name, and had joined before the cheer was sent.
+-- Cheers from the time a first name was enough stay as they are (a reaction would reach nobody).
+update hl.cheers ch
+set user_id = (select s.user_id from hl.supporters s where s.calendar_id = ch.calendar_id and lower(s.name) = lower(ch.name) and s.created_at <= ch.created_at)
+where ch.user_id is null and ch.created_at < timestamptz '2026-12-03'
+  and (select count(*) from hl.supporters s where s.calendar_id = ch.calendar_id and lower(s.name) = lower(ch.name) and s.created_at <= ch.created_at) = 1;
+
 -- Keep only the parts of the summary that someone may see: a supporter, or — through the default —
 -- whoever joins next, so a new supporter sees it at once. Nothing else is stored.
 create or replace function hl.prune_progress(p_id uuid)
@@ -95,6 +123,30 @@ begin
                  where s.calendar_id = p_id and x.k = any(coalesce(s.access, c.default_access))));
   update hl.calendars set progress = clean, progress_at = now()
   where id = p_id and key_hash = encode(extensions.digest(coalesce(p_key, ''), 'sha256'), 'hex');
+  if not found then raise exception 'not allowed'; end if;
+end $$;
+
+-- Your cheers, newest first (as before), now each with your reaction and "reach": whether the
+-- sender will see a reaction — they sent it from a supporter's account and still support you.
+create or replace function public.hl_cheers(p_id uuid, p_key text)
+returns jsonb language sql security definer set search_path = '' stable as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'name', x.name, 'message', x.message, 'at', x.created_at, 'reaction', x.reaction,
+      'reach', exists (select 1 from hl.supporters s where s.calendar_id = x.calendar_id and s.user_id = x.user_id)) order by x.created_at desc), '[]'::jsonb)
+  from (select ch.* from hl.cheers ch join hl.calendars c on c.id = ch.calendar_id
+        where c.id = p_id and c.key_hash = encode(extensions.digest(coalesce(p_key, ''), 'sha256'), 'hex')
+        order by ch.created_at desc limit 50) x;
+$$;
+
+-- React to a cheer you received: one of hl.reactions(), or nothing (null or '') to take it back.
+create or replace function public.hl_react(p_id uuid, p_key text, p_cheer bigint, p_reaction text)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  r text := nullif(btrim(coalesce(p_reaction, '')), '');
+begin
+  if r is not null and not (r = any (hl.reactions())) then raise exception 'bad reaction'; end if;
+  update hl.cheers ch set reaction = r, reacted_at = case when r is null then null else now() end
+  where ch.id = p_cheer and ch.calendar_id = p_id
+    and exists (select 1 from hl.calendars c where c.id = p_id and c.key_hash = encode(extensions.digest(coalesce(p_key, ''), 'sha256'), 'hex'));
   if not found then raise exception 'not allowed'; end if;
 end $$;
 
@@ -194,7 +246,8 @@ begin
   perform hl.prune_progress(p_id);
 end $$;
 
--- The people you support: what each has chosen to show you, and their open activities.
+-- The people you support: what each has chosen to show you, their open activities, and the last
+-- cheers you sent them (yours only), each with their reaction.
 create or replace function public.hl_following()
 returns jsonb language plpgsql security definer set search_path = '' stable as $$
 declare
@@ -206,6 +259,9 @@ begin
       'id', c.id, 'name', c.name, 'me', s.name, 'since', s.created_at, 'access', to_jsonb(coalesce(s.access, c.default_access)),
       'progress', (select coalesce(jsonb_object_agg(x.k, x.v), '{}'::jsonb) from jsonb_each(c.progress) as x(k, v) where x.k = any(coalesce(s.access, c.default_access))),
       'progress_at', case when cardinality(coalesce(s.access, c.default_access)) > 0 then c.progress_at end,
+      'cheers', coalesce((
+        select jsonb_agg(jsonb_build_object('id', x.id, 'message', x.message, 'at', x.created_at, 'reaction', x.reaction, 'reacted_at', x.reacted_at) order by x.created_at desc)
+        from (select ch.* from hl.cheers ch where ch.calendar_id = c.id and ch.user_id = uid order by ch.created_at desc limit 10) x), '[]'::jsonb),
       'events', coalesce((
         select jsonb_agg(jsonb_build_object('id', e.id, 'title', e.title, 'date', e.date, 'time', e.time, 'place', e.place, 'kind', e.kind, 'notes', e.notes, 'dur', e.dur,
           'going', (select count(*) from hl.signups g where g.calendar_id = e.calendar_id and g.event_id = e.id),
@@ -239,7 +295,8 @@ begin
   return jsonb_build_object('going', (select count(*) from hl.signups where calendar_id = p_id and event_id = p_event));
 end $$;
 
--- A cheer, as yourself: it lands in their inbox under the name they know you by.
+-- A cheer, as yourself: it lands in their inbox under the name they know you by, and stays yours,
+-- so their reaction can be shown to you.
 create or replace function public.hl_cheer_me(p_id uuid, p_message text)
 returns void language plpgsql security definer set search_path = '' as $$
 declare
@@ -252,7 +309,7 @@ begin
   if not found then raise exception 'You''re not supporting this person any more'; end if;
   if char_length(m) < 1 or char_length(m) > 200 then raise exception 'Please write a short message (up to 200 characters)'; end if;
   if (select count(*) from hl.cheers where calendar_id = p_id and created_at > now() - interval '1 day') >= 50 then raise exception 'Lots of cheers today already — try again tomorrow'; end if;
-  insert into hl.cheers (calendar_id, name, message) values (p_id, n, m);
+  insert into hl.cheers (calendar_id, name, message, user_id) values (p_id, n, m, uid);
 end $$;
 
 -- "Can't make it after all."
@@ -267,8 +324,8 @@ begin
 end $$;
 
 -- The person's functions are reached with their calendar key, logged in or not; a supporter's need a login.
-revoke all on function public.hl_publish_progress(uuid, text, jsonb), public.hl_supporters(uuid, text), public.hl_supporter_settings(uuid, text), public.hl_set_default_access(uuid, text, text[]), public.hl_set_supporter(uuid, text, bigint, text[]), public.hl_remove_supporter(uuid, text, bigint) from public;
-grant execute on function public.hl_publish_progress(uuid, text, jsonb), public.hl_supporters(uuid, text), public.hl_supporter_settings(uuid, text), public.hl_set_default_access(uuid, text, text[]), public.hl_set_supporter(uuid, text, bigint, text[]), public.hl_remove_supporter(uuid, text, bigint) to anon, authenticated;
+revoke all on function public.hl_publish_progress(uuid, text, jsonb), public.hl_supporters(uuid, text), public.hl_supporter_settings(uuid, text), public.hl_set_default_access(uuid, text, text[]), public.hl_set_supporter(uuid, text, bigint, text[]), public.hl_remove_supporter(uuid, text, bigint), public.hl_react(uuid, text, bigint, text) from public;
+grant execute on function public.hl_publish_progress(uuid, text, jsonb), public.hl_supporters(uuid, text), public.hl_supporter_settings(uuid, text), public.hl_set_default_access(uuid, text, text[]), public.hl_set_supporter(uuid, text, bigint, text[]), public.hl_remove_supporter(uuid, text, bigint), public.hl_react(uuid, text, bigint, text) to anon, authenticated;
 revoke all on function public.hl_follow(uuid, text), public.hl_unfollow(uuid), public.hl_following(), public.hl_join_me(uuid, text), public.hl_leave(uuid, text), public.hl_cheer_me(uuid, text) from public, anon;
 grant execute on function public.hl_follow(uuid, text), public.hl_unfollow(uuid), public.hl_following(), public.hl_join_me(uuid, text), public.hl_leave(uuid, text), public.hl_cheer_me(uuid, text) to authenticated;
 

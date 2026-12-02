@@ -8,6 +8,7 @@ import { cleanPeople, linkId } from './engine/support.js';
 const KEY = 'habitlab.following'; // the last list, for a quick start
 const PENDING = 'habitlab.follow'; // a link you opened before you had an account
 const PENDING_NAME = 'habitlab.followName'; // whose link it is, to say so while the account is being made
+const REACT_SEEN = 'habitlab.reactSeen'; // when the newest reaction you've been told about was given
 const EVERY = 30000;
 
 const readJson = (k) => {
@@ -94,9 +95,31 @@ export async function leave(id, eventId) {
   patchEvent(id, eventId, (e) => ({ mine: false, going: Number.isFinite(Number(r?.going)) ? Number(r.going) : Math.max(0, e.going - 1) }));
 }
 
-/** A cheer lands in their inbox, under the name they know you by. */
-export function cheer(id, message) {
-  return account.rpc('hl_cheer_me', { p_id: id, p_message: String(message || '').trim().slice(0, 200) });
+/** A cheer lands in their inbox, under the name they know you by; it then shows among your cheers to them. */
+export async function cheer(id, message) {
+  await account.rpc('hl_cheer_me', { p_id: id, p_message: String(message || '').trim().slice(0, 200) });
+  await load(true).catch(() => {});
+}
+
+/**
+ * Reactions to your cheers that you haven't been told about yet: [{ person, cheer }], newest first.
+ * Asking marks them as told. The first time on a phone nothing is new — what is already there is
+ * simply shown next to your cheers.
+ */
+export function takeNewReactions() {
+  if (!fresh) return [];
+  const all = (people || []).flatMap((p) => p.cheers.filter((c) => c.reaction && c.reactedAt).map((c) => ({ person: p, cheer: c, t: Date.parse(c.reactedAt) })));
+  const newest = all.reduce((m, x) => Math.max(m, x.t), 0);
+  let told = null;
+  try {
+    told = localStorage.getItem(REACT_SEEN);
+  } catch (e) {
+    return [];
+  }
+  const since = told == null ? null : Number(told) || 0;
+  if (since == null || newest > since) keepLocal(REACT_SEEN, String(Math.max(newest, since || 0)));
+  if (since == null) return [];
+  return all.filter((x) => x.t > since).sort((a, b) => b.t - a.t).map(({ person, cheer }) => ({ person, cheer }));
 }
 
 /** A link opened before there was an account: remembered here, and with the account when it is created. */
@@ -135,6 +158,7 @@ export function forget() {
   keepLocal(KEY, null);
   keepLocal(PENDING, null);
   keepLocal(PENDING_NAME, null);
+  keepLocal(REACT_SEEN, null);
 }
 // The login ran out on its own (not a tap on "Log out"): the list goes too. A link waiting for an account stays.
 account.onChange(() => {

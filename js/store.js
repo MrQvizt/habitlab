@@ -355,6 +355,7 @@ export function sanitize(s) {
   const pickedItem = (it) => {
     if (!it || typeof it !== 'object' || typeof it.id !== 'string' || it.id.length > 90) return null;
     const out = { id: it.id, n: num(it.n, 0, 5000, 1), u: it.u === 'g' ? 'g' : num(it.u, 0, 5, 0) };
+    if (it.u === 'g' && num(it.b, 0, 5, 0)) out.b = num(it.b, 0, 5, 0); // the unit a typed weight is shown against (≈ 1.3 × 1 cup)
     if (it.food && typeof it.food === 'object') {
       const f = nutr(it.food, 110);
       if (!f.name) return null;

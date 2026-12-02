@@ -153,7 +153,8 @@ const ctx = {
     toastEl.classList.add('show');
     toastAt = Date.now();
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toastEl.classList.remove('show'), opts.action ? 5000 : 3000);
+    // A long message (an explanation, not a confirmation) stays long enough to be read.
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), opts.action ? 5000 : String(msg).length > 90 ? 9000 : 3000);
   },
   /** Apply a change and offer Undo (restores the previous state exactly, without celebrations). */
   undoable(msg, fn) {
