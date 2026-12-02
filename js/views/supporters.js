@@ -100,6 +100,7 @@ export default {
         : `<div class="card empty-state">${icon('user')}<strong>No supporters yet</strong>When someone joins through your link, they show up here, starting with your default.</div>`;
     return `${head}${linkCard(state)}${sees}${people}
       ${state.profile?.demo && state.share?.id ? '<div class="notice info">' + icon('info') + '<div>You’re exploring with demo data, which isn’t shown to supporters. Start your own plan and your real progress is.</div></div>' : ''}
+      <a class="you-row sup-row guide-row card tight" href="#/how-to-support"><span class="you-ico" aria-hidden="true">💬</span><span class="grow"><strong>How to support</strong><small>The guide your supporters get: what to say, what to leave unsaid</small></span>${icon('chevron')}</a>
       <div class="card flat" style="font-size:var(--text-sm)"><strong>How it works</strong>
         <ul class="sup-how"><li>A supporter makes a free account with their email, then follows your link.</li><li>They start with your default, plus the activities you open to friends.</li><li>Switch things off (or on) for one person whenever you like. Changing the default later only matters for people who join after that.</li><li>Your phone only sends the parts someone may see. Take it back and it’s gone for them.</li></ul></div>`;
   },

@@ -1992,6 +1992,41 @@ body.no-nav .sup-page { padding-top: 8px; }
 .sup-add { margin-top: 18px; }
 .sup-add input[type=text] { width: 100%; }
 .sup-foot { font-size: var(--text-xs); margin-top: 24px; }
+/* "How to support": the big button on a supporter's page, and the guide it opens. */
+.guide-cta { display: flex; align-items: center; gap: 14px; min-height: 76px; margin: 0 0 16px; padding: 14px 16px; border-radius: 20px; background: var(--accent); color: var(--accent-ink); text-decoration: none; box-shadow: var(--shadow-2); }
+.guide-cta:active { transform: scale(0.99); }
+.guide-cta strong { display: block; font-size: var(--text-xl); line-height: 1.2; letter-spacing: -0.01em; }
+.guide-cta small { display: block; margin-top: 3px; font-size: var(--text-sm); line-height: 1.35; color: var(--accent-ink); }
+.guide-cta .grow { min-width: 0; }
+.guide-cta .icon { flex: none; }
+.guide-cta-ico { flex: none; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 14px; background: color-mix(in srgb, var(--accent-ink) 16%, transparent); font-size: 24px; line-height: 1; }
+.guide-row { display: flex; margin: 0 0 12px; text-decoration: none; color: var(--ink); }
+.guide .guide-lead { font-size: var(--text-lg); line-height: 1.5; margin: 0 0 8px; }
+.guide-toc { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 16px; }
+.guide-toc .qchip { padding-left: 12px; }
+.guide-sec { scroll-margin-top: calc(76px + env(safe-area-inset-top, 0px)); } /* lands below the top bar, which stays in view */
+.guide-sec:focus { outline: none; }
+.guide-sec:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.guide-sec h2 { font-size: var(--text-xl); margin: 0 0 10px; }
+.guide-sec h3 { font-size: var(--text-base); margin: 16px 0 6px; }
+.guide-sec h2 + h3 { margin-top: 0; }
+.guide-sec p { margin: 0 0 10px; line-height: 1.55; }
+.guide-sec > :last-child { margin-bottom: 0; }
+.guide-quote { margin: 4px 0 12px; padding: 14px 16px; border-radius: 16px; background: var(--accent-soft); font-size: var(--text-lg); font-weight: 700; line-height: 1.35; }
+.guide-list { margin: 0 0 10px; padding-left: 20px; display: grid; gap: 8px; line-height: 1.5; }
+.guide-say, .guide-send, .guide-swaps { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 8px; }
+.guide-say li { padding: 10px 14px; border-radius: 16px 16px 16px 4px; background: var(--surface-2); line-height: 1.45; }
+.guide-send li { display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 14px; border-radius: 16px; background: var(--surface-2); line-height: 1.45; }
+.guide-send .grow { min-width: 0; overflow-wrap: anywhere; }
+.guide-send .btn { flex: none; max-width: 46%; white-space: normal; }
+.guide-swaps li { border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.guide-swaps .gs-dont, .guide-swaps .gs-try { padding: 10px 14px; line-height: 1.45; font-weight: 600; }
+.guide-swaps .gs-dont { background: color-mix(in srgb, var(--danger, #c0392b) 9%, transparent); }
+.guide-swaps .gs-try { background: var(--accent-soft); }
+.guide-swaps .gs-why { margin: 0; padding: 8px 14px; font-size: var(--text-sm); color: var(--ink-2); }
+.gs-tag { display: block; font-size: var(--text-xs); font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink-2); margin-bottom: 2px; }
+.guide-links { font-size: var(--text-sm); }
+.guide-src .guide-list { font-size: var(--text-sm); }
 .sup-row { width: 100%; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
 .sup-people .you-row small { white-space: normal; }
 .sup-access { margin: 0 -4px 10px; }
@@ -19612,6 +19647,7 @@ __m.default = {
           <li>${icon('check')} You see what ${h} chooses to show you</li>
           <li>${icon('check')} ${h} knows who is in their corner</li>
         </ul>
+        <p class="muted" style="font-size:var(--text-sm);margin:14px 0 0">Not sure what to say or do? Read <a href="#/how-to-support">How to support</a> — what helps, and what to leave unsaid.</p>
       </div>
       <h2 class="join-h">What you can join</h2>
       ${events.length ? `<ul class="join-list">${events.map((e) => eventCard(e)).join('')}</ul>
@@ -20341,6 +20377,18 @@ let error = ''; // the list couldn't be refreshed
 let busy = false;
 let tried = ''; // a waiting link is followed once per visit
 const cheered = new Set(); // people you sent a cheer this visit
+let draft = null; // { id, text, focus }: a message picked in "How to support", waiting in that person's cheer box
+
+/** Put a message in the cheer box of someone you support (from the guide's "Send to …"); it is sent when you tap Send. */
+function setCheerDraft(id, text) {
+  draft = { id, text: String(text || '').slice(0, 200), focus: true };
+  cheered.delete(id);
+}
+
+/** The way in to the guide: the first thing on a supporter's page. `p`: the person it is opened for, if one. */
+function guideButton(p) {
+  return `<a class="guide-cta" href="#/how-to-support${p ? `/${p.id}` : ''}"><span class="guide-cta-ico" aria-hidden="true">💬</span><span class="grow"><strong>How to support</strong><small>What to say, what to leave unsaid, and how to help ${p ? esc(p.name) : 'someone'} keep going</small></span>${icon('chevron')}</a>`;
+}
 
 const ago = (iso) => {
   const ms = Date.parse(iso);
@@ -20371,6 +20419,7 @@ function intro(state) {
         <li>${icon('check')} Send a cheer when it counts</li>
       </ul>
       <div class="row" style="gap:8px;flex-wrap:wrap"><a class="btn primary" href="#/account/supporter">Create a supporter account</a><a class="btn ghost" href="#/account/supporter/login">Log in</a></div></div>
+    ${guideButton()}
     ${state.profile ? '' : '<p class="muted" style="font-size:var(--text-sm)">Here for a plan of your own instead? <a href="#/start">Start one</a></p>'}</div>`;
 }
 
@@ -20459,10 +20508,11 @@ function cheerCard(p) {
   return `<div class="card join-cheer"><h2>💌 Send ${name} a cheer</h2>
     <p class="muted" style="font-size:var(--text-sm);margin-top:-4px">Cheer the effort — showing up, the walk, the habit — rather than a number on the scale. That’s what keeps people going.</p>
     <form data-form="supportCheer" data-id="${p.id}">
-      <textarea name="message" maxlength="200" rows="2" required placeholder="e.g. Saw you kept your streak — so proud of you!" aria-label="Your message to ${name}"></textarea>
+      <textarea name="message" maxlength="200" rows="2" required placeholder="e.g. Saw you kept your streak — so proud of you!" aria-label="Your message to ${name}">${draft?.id === p.id ? esc(draft.text) : ''}</textarea>
       <div class="quick-chips" style="margin-top:6px">${['So proud of you!', 'You’ve got this 💪', 'One step at a time — I’m with you.'].map((t) => `<button type="button" data-action="supportCheerQuick" data-v="${esc(t)}">${esc(t)}</button>`).join('')}</div>
       <button class="btn block" style="margin-top:10px">Send cheer</button>
-    </form></div>`;
+    </form>
+    <p class="muted sup-note">Not sure what to write? <a href="#/how-to-support/${p.id}">How to support</a> has messages for a good day, a rough day and a milestone.</p></div>`;
 }
 
 /** The cheers you sent them, newest first — each with their reaction, once they've given one. */
@@ -20496,6 +20546,7 @@ function personHtml(state, p, { back = false } = {}) {
   const name = esc(p.name);
   return `${back ? `<a class="btn ghost small" href="#/support" style="margin:0 0 6px -10px">${icon('back')}People you support</a>` : ''}
     <header class="sup-person"><span class="sup-avatar" aria-hidden="true">${initial(p.name)}</span><div><div class="eyebrow">You’re supporting</div><h1>${name}</h1></div></header>
+    ${guideButton(p)}
     ${progressCard(p)}
     <h2 class="join-h">Join ${name}</h2>
     ${p.events.length ? `<ul class="join-list">${p.events.map((e) => eventCard(p, e)).join('')}</ul>` : `<p class="muted">Nothing to join right now. When ${name} opens a walk or an activity to friends, it shows up here.</p>`}
@@ -20513,6 +20564,7 @@ function listHtml(people) {
 function resetSupport() {
   error = '';
   tried = '';
+  draft = null;
   cheered.clear();
 }
 
@@ -20528,12 +20580,12 @@ __m.default = {
     let body;
     if (people == null) body = error ? head : `${head}<p class="muted">Loading…</p>`;
     else if (!people.length) {
-      body = `${head}<div class="card empty-state">${icon('user')}<strong>Nobody yet</strong>Add the person you’re supporting with their link, and you’ll see how they’re doing here.</div>${addCard(state, { first: true })}`;
+      body = `${head}${guideButton()}<div class="card empty-state">${icon('user')}<strong>Nobody yet</strong>Add the person you’re supporting with their link, and you’ll see how they’re doing here.</div>${addCard(state, { first: true })}`;
     } else {
       const one = params[0] ? people.find((p) => p.id === params[0]) : people.length === 1 ? people[0] : null;
       if (params[0] && !one) body = `${head}<div class="notice info">${icon('info')}<div>You’re not supporting this person any more.</div></div>${listHtml(people)}`;
       else if (one) body = `${own && !params[0] ? `<a class="btn ghost small" href="#/you" style="margin:0 0 6px -10px">${icon('back')}You</a>` : ''}${personHtml(state, one, { back: !!params[0] && people.length > 1 })}${params[0] ? '' : addCard(state)}`;
-      else body = `${head}${listHtml(people)}${addCard(state)}`;
+      else body = `${head}${guideButton()}${listHtml(people)}${addCard(state)}`;
     }
     return `${topBar(state)}<div class="sup-page">${warn}${body}
       ${own ? '' : '<p class="muted sup-foot">Want a plan of your own too? <a href="#/start">Start one</a> — you keep supporting the same people.</p>'}</div>`;
@@ -20541,6 +20593,15 @@ __m.default = {
   async after(root, ctx) {
     const me = account.current();
     if (!me) return;
+    // A message picked in the guide: bring its cheer box into view, ready to send or change.
+    if (draft?.focus) {
+      const box = root.querySelector(`form[data-form=supportCheer][data-id="${draft.id}"] textarea`);
+      if (box) {
+        draft.focus = false;
+        box.scrollIntoView({ block: 'center' });
+        box.focus({ preventScroll: true });
+      }
+    }
     // A link opened before the account existed (or kept with the account at sign-up): follow it now.
     const waiting = support.pending();
     const name = myName(ctx.state);
@@ -20644,6 +20705,7 @@ __m.default = {
       if (!p || !message) return;
       try {
         await support.cheer(p.id, message);
+        if (draft?.id === p.id) draft = null;
         cheered.add(p.id);
         ctx.rerender();
       } catch (e) {
@@ -20677,9 +20739,288 @@ __m.default = {
   },
 };
 
-Object.assign(__m, { resetSupport });
+Object.assign(__m, { setCheerDraft, resetSupport });
 },
-/* js/views/supporters.js */ 80: function (__m, __req) {
+/* js/data/supportguide.js */ 80: function (__m, __req) {
+// "How to support": a guide for the family and friends of someone who is working on their weight —
+// what to say, what to leave unsaid, and how to help them keep going. Written by the app's owner
+// from the research listed at the end (SOURCES); shown to supporters from their page
+// (js/views/supportguide.js), and readable by anyone with the address.
+//
+// Blocks: { p } a paragraph · { quote } words to say, set large · { list: [[lead, text]] } points
+// with a bold lead (lead may be '') · { say: title, lines } things to say out loud ·
+// { swaps: [[don't say, why it hurts, try instead]] } (written with their own quotation marks:
+// some of the "try instead" are things to do, not to say) · { send: title, lines, note } messages
+// to send, each with a button that puts it in a cheer.
+
+const GUIDE_TITLE = 'How to support';
+
+const GUIDE_LEAD = [
+  'Someone you love is working on their weight and has asked you to be on their side. You cannot do it for them. What you say and do can still make it a good deal easier, or a good deal harder.',
+  'This guide is about the mental side as much as the practical one: what to say, what to leave unsaid, and how to help someone keep going.',
+];
+
+const GUIDE = [
+  {
+    id: 'ask', title: 'Start by asking', short: 'Ask first',
+    blocks: [
+      { p: 'The most useful thing you can do is ask one question and then listen:' },
+      { quote: 'What would actually help you right now?' },
+      { p: 'People want different things. Some want a cheerleader, some want company on a walk, some want you to say nothing unless they bring it up. Offer the choice out loud:' },
+      { say: '', lines: ['Do you want me to check in, or wait until you tell me?', 'Do you want ideas, or do you just want me to listen?', 'Is there anything I do that makes it harder?'] },
+      { p: 'Ask again every few weeks. What helps in week one is often different from what helps in month four.' },
+    ],
+  },
+  {
+    id: 'attitude', title: 'The attitude that helps', short: 'Attitude',
+    blocks: [
+      { list: [
+        ['It is their project.', 'You are support crew. They choose the plan, the pace and what counts as progress.'],
+        ['Weight is not a willpower test.', 'Appetite, sleep, stress, medication, genetics and money all play a part. If it were only about trying harder, it would already be done.'],
+        ['Progress is not a straight line.', 'Plateaus and bad weeks are part of it. They are not signs it has failed.'],
+        ['Your love is not on the scale.', 'Say so in words. They should never have to wonder whether you would think less of them if the number went up.'],
+      ] },
+    ],
+  },
+  {
+    id: 'say', title: 'What to say', short: 'What to say',
+    blocks: [
+      { say: 'Notice effort and actions, not the number.', lines: ['You went for your walk even though it was raining. That takes something.', 'You’ve logged your meals every day this week. That’s consistency.', 'I saw you cooked instead of ordering in. How was it?'] },
+      { say: 'Name their strength.', lines: ['You are stronger than you think. You have kept this up for three weeks.', 'You did something for yourself today. That’s great.'] },
+      { say: 'When they share a win, let them own it.', lines: ['That’s brilliant. How does it feel?', 'What made the difference this time?'] },
+      { say: 'After a hard day.', lines: ['One day doesn’t undo the work you’ve done.', 'That sounds like a rough one. Do you want to talk about it, or do you want a distraction?', 'What would make tomorrow a bit easier?'] },
+      { say: 'Before giving advice, ask.', lines: ['Can I share something I read, or would you rather I didn’t?'] },
+      { say: 'Remind them it is unconditional.', lines: ['I’m proud of you, and I’d love you exactly the same either way.'] },
+    ],
+  },
+  {
+    id: 'dont-say', title: 'What not to say', short: 'What not to say',
+    blocks: [
+      { swaps: [
+        ['“Should you be eating that?”', 'It turns you into the food police. People respond by hiding what they eat.', 'Say nothing. It is their plate.'],
+        ['“You’ve been so good today” or “That’s a bad food”', 'It makes food a moral test, so a slip feels like a character flaw.', '“How are you feeling about today?”'],
+        ['“Just eat less and move more”', 'It makes a hard thing sound easy, which makes them feel stupid for struggling.', '“What’s the hardest part right now?”'],
+        ['“One won’t hurt” or “You deserve a treat”', 'It asks them to choose between their goal and your feelings.', '“What would you like?” and accept the answer.'],
+        ['“How much have you lost?”', 'It makes the number the point, and makes a slow week feel like failing you.', '“How’s it going for you?”'],
+        ['“Remember what happened last time?”', 'Past attempts are not evidence against this one.', '“What’s different this time?”'],
+        ['“You look so much better now”', 'It tells them they did not look acceptable before, and adds fear of going back.', '“You seem to have more energy lately.”'],
+        ['“My colleague lost 20 kilos doing…”', 'Comparison and unasked-for methods feel like criticism.', 'Wait until they ask.'],
+        ['“I’m only saying this because I care about your health”', 'They already know. A lecture adds shame, and shame tends to go with more comfort eating.', '“I’m on your side, whatever you decide.”'],
+      ] },
+    ],
+  },
+  {
+    id: 'messages', title: 'Messages you can send', short: 'Messages',
+    blocks: [
+      { p: 'A short text can carry someone through a hard afternoon. Keep it specific, keep it free of conditions, and do not expect a reply.' },
+      { send: 'In the morning', lines: ['Thinking of you today. You’ve got this.', 'Whatever today looks like, I’m in your corner.'] },
+      { send: 'After they did something', lines: ['Saw you got your walk in. Proud of you.', 'Three days in a row. You’re building something.'] },
+      { send: 'On a rough day', lines: ['Bad days happen. It doesn’t erase anything. Tomorrow is a new one.', 'You don’t have to be perfect. You just have to keep going.'] },
+      { send: 'At a milestone', lines: ['A month of showing up. I hope you’re proud of yourself. I am.'] },
+      { send: 'Nothing to do with weight at all', lines: ['Saw this and thought of you.'], note: 'Send a photo, a joke or a song.' },
+      { p: 'That last kind matters most. If every message is about weight, the relationship starts to feel like a progress review.' },
+    ],
+  },
+  {
+    id: 'mindset', title: 'Helping the mindset shift', short: 'Mindset',
+    blocks: [
+      { p: 'You are not their coach, and trying to be one usually backfires. These are things a supporter can do that help someone change how they think.' },
+      { list: [
+        ['Reflect their own reasons back to them.', 'If they once said “I want to play football with the kids without getting out of breath,” remind them of that in their words. Their reasons work better than yours.'],
+        ['Talk about who they are becoming.', '“You’re someone who shows up for yourself now” lasts longer than praise for a result.'],
+        ['Help break all-or-nothing thinking.', 'After a slip, “It’s one meal, not the whole week” stops a bad hour becoming a bad month.'],
+        ['Treat a slip as information.', '“What was going on just before?” is more useful than “What went wrong?”'],
+        ['Be kind and keep the goal in view.', 'Research suggests people who are kind to themselves after a slip feel less guilt and more in control afterwards. Kindness is not the same as pretending the goal does not matter, so pair “that’s okay” with “what’s the next small step?”'],
+        ['Keep steps small.', 'A ten-minute walk they actually do beats an hour they dread.'],
+      ] },
+    ],
+  },
+  {
+    id: 'do', title: 'What to do', short: 'What to do',
+    blocks: [
+      { list: [
+        ['Join in.', '“Shall we go for a walk?” works better than “Have you been for your walk?”'],
+        ['Change the house together.', 'Eat the same meals. Keep the foods they find hardest out of sight, or out of the house.'],
+        ['Find new ways to celebrate.', 'If every treat and every family event is built around food, suggest a film, a trip or a game instead.'],
+        ['Give them time.', 'Take over a chore so they can cook, exercise or sleep. Tired, rushed people find everything harder.'],
+        ['Be their buffer.', 'If a relative comments on their plate or their body, change the subject or say “Let’s leave that.”'],
+        ['Go with them if they ask.', 'A doctor’s appointment, a first gym visit or a weigh-in can be easier with company.'],
+        ['Keep doing ordinary things together.', 'They are a whole person, not a project.'],
+      ] },
+    ],
+  },
+  {
+    id: 'dont', title: 'What not to do', short: 'What not to do',
+    blocks: [
+      { list: [
+        ['Don’t monitor.', 'No checking their phone, their plate, the bin or the scale. What you see in this app is what they chose to show you — leave the rest alone.'],
+        ['Don’t use rewards, bets or punishments.', 'They make it about pleasing you.'],
+        ['Don’t discuss their weight with other people', 'unless they have said you can.'],
+        ['Don’t test them', 'by eating their hardest foods in front of them or leaving them around.'],
+        ['Don’t take over.', 'Booking a gym membership or a diet plan for them, uninvited, tells them you do not trust them to run it.'],
+        ['Don’t take a setback personally.', 'Your disappointment becomes one more thing they have to manage.'],
+      ] },
+    ],
+  },
+  {
+    id: 'stalls', title: 'When it stalls', short: 'When it stalls',
+    blocks: [
+      { p: 'A plateau or a regain is the moment support matters most, and the moment people most often go silent or start pushing.' },
+      { list: [
+        ['', 'Say less about the result and more about the effort: “You’re still showing up. That’s the hard part.”'],
+        ['', 'Ask, “Do you want to change anything, or just keep steady for now?”'],
+        ['', 'Stay close. Withdrawing reads as disappointment.'],
+      ] },
+    ],
+  },
+  {
+    id: 'you', title: 'Look after yourself too', short: 'You',
+    blocks: [
+      { p: 'Your worry is real, and it is yours to handle. Talk to a friend or a professional about your own fears instead of handing them to the person you are supporting. You are allowed to have a bad day as well.' },
+    ],
+  },
+  {
+    id: 'help', title: 'When to get more help', short: 'More help',
+    blocks: [
+      { p: 'Encourage them to see a doctor, a dietitian or a therapist, and offer to go with them, if you notice any of these:' },
+      { list: [
+        ['', 'eating very little, skipping meals, or cutting out whole food groups'],
+        ['', 'eating in secret, or eating large amounts and feeling out of control'],
+        ['', 'making themselves sick, using laxatives, or exercising to “make up” for eating'],
+        ['', 'their mood dropping, or talk of feeling hopeless or worthless'],
+        ['', 'weight loss that is very fast'],
+      ] },
+      { p: 'Eating problems happen at every body size. If you think they are in immediate danger, call emergency services.' },
+    ],
+  },
+];
+
+const SOURCES_NOTE = 'The evidence here is mostly small studies and clinical guidance, so treat it as the best current understanding and not as settled fact.';
+
+// [what it supports, what the sources found, [[label, address] …]]. Each address was opened and read
+// (2 Dec 2026) and the wording follows what the source itself reports — see RESEARCH.md.
+const SOURCES = [
+  ['Support that respects their choices works better than pressure.', 'In a study of college women, those who felt their family and friends backed their own choices reported losing more weight; more directive support did not show the same effect. In a trial of 64 couples, feeling that kind of support from a partner predicted more weight lost over a year, and directive support did not.',
+    [['Powers, Koestner and Gorin, 2008', 'https://selfdeterminationtheory.org/SDT/documents/2008_PowersKoestnerGorin_FSH.pdf'], ['Gorin et al., 2020 (Project TEAMS)', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC6957719']]],
+  ['Pressure and criticism backfire.', 'Research described in a diary study of couples linked pressure and criticism from a partner to ignoring them, doing the opposite, and hiding the behaviour. In the diary study itself, practical help and encouragement went with better days; keeping watch gave mixed results.',
+    [['Novak and Webster, 2011', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC3109668']]],
+  ['Undermining at home predicts weight gain.', 'In a two-year study of 633 working adults, family members undermining healthy eating was associated with gaining weight. A 2023 review describes how family and friends can sabotage a weight-loss attempt.',
+    [['Wang, Pbert and Lemon, 2014', 'https://pubmed.ncbi.nlm.nih.gov/24942930/'], ['University of Surrey, 2023', 'https://surrey.ac.uk/news/sabotage-and-collusion-could-be-derailing-your-weight-loss-journey-finds-study']]],
+  ['Stigma and shame make eating harder.', 'As many as 72% of adults with higher weight report weight stigma from family members. In a review, experiences of weight stigma were consistently associated with binge eating, skipping meals and less motivation to diet; stigma is also associated with avoiding exercise. These studies show a link, not proof of cause.',
+    [['Vartanian and Porter, 2016', 'https://pubmed.ncbi.nlm.nih.gov/26829371/'], ['Lawrence et al., 2023', 'https://shine.lab.uconn.edu/wp-content/uploads/sites/3321/2023/07/Lawrence-et-al.-2023.pdf'], ['Duke Psychiatry, 2023', 'https://psychiatry.duke.edu/blog/weight-stigma']]],
+  ['Kindness after a slip helps in the short term.', 'People who were kinder to themselves after a lapse felt less bad and more in control in the hours after, and more determined to carry on. In the one study that looked, it did not predict weight loss.',
+    [['Hagerman et al., 2023', 'https://pubmed.ncbi.nlm.nih.gov/37619622/'], ['Thøgersen-Ntoumani et al., 2020', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC8451927/']]],
+  ['Asking, affirming and listening.', 'These come from motivational interviewing, a counselling approach built on the idea that motivation has to come from the person.',
+    [['American Academy of Family Physicians, 2011', 'https://www.aafp.org/pubs/fpm/issues/2011/0500/p21.html']]],
+  ['Words about weight.', 'Labels such as “obese” can feel stigmatising: put the person first, not the label. Follow the words the person uses about themselves.',
+    [['Obesity Action Coalition', 'https://www.obesityaction.org/wp-content/uploads/1033162_FirstPersonOne-Pager01_041921.pdf']]],
+  ['Compliments on weight loss.', 'The advice to praise something other than appearance comes from a psychotherapist’s article: a clinical view, not a research finding.',
+    [['Psychology Today, 2025', 'https://www.psychologytoday.com/us/blog/body-image-and-stigma-bias/202502/the-problem-with-weight-loss-compliments']]],
+  ['Conversation starters and warning signs.', '',
+    [['MyHealthfinder, US Department of Health', 'https://odphp.health.gov/myhealthfinder/topics/health-conditions/diabetes/losing-weight-conversation-starters'], ['NHS: eating disorders', 'https://www.nhs.uk/mental-health/feelings-symptoms-behaviours/behaviours/eating-disorders/overview/']]],
+];
+
+/** Every message in "Messages you can send" that works as a cheer on its own (for the tests). */
+const SENDABLE = GUIDE.flatMap((s) => s.blocks).filter((b) => b.send && !b.note).flatMap((b) => b.lines);
+
+Object.assign(__m, { GUIDE_TITLE, GUIDE_LEAD, GUIDE, SOURCES_NOTE, SOURCES, SENDABLE });
+},
+/* js/views/supportguide.js */ 81: function (__m, __req) {
+// "How to support": the guide a supporter reads — what to say, what to leave unsaid, how to help
+// someone keep going (js/data/supportguide.js). Opened with the big button on a supporter's page;
+// anyone with the address can read it, account or not. Opened from a person's page it knows who
+// the messages are for, and "Send to Alex" puts one in the cheer box on that page.
+const { esc, icon } = __req(26);
+const account = __req(37);
+const support = __req(38);
+const { GUIDE, GUIDE_TITLE, GUIDE_LEAD, SOURCES, SOURCES_NOTE } = __req(80);
+const { setCheerDraft } = __req(79);
+
+const GUIDE_ROUTE = 'how-to-support';
+
+/** Who the messages are for: the person whose page this was opened from, or the only person you support. */
+function receiver(params) {
+  const people = account.current() ? support.list() || [] : [];
+  return people.find((p) => p.id === params[0]) || (!params[0] && people.length === 1 ? people[0] : null);
+}
+
+const lead = (b, t) => `${b ? `<strong>${esc(b)}</strong> ` : ''}${esc(t)}`;
+
+function blockHtml(b, to) {
+  if (b.p) return `<p>${esc(b.p)}</p>`;
+  if (b.quote) return `<blockquote class="guide-quote">“${esc(b.quote)}”</blockquote>`;
+  if (b.list) return `<ul class="guide-list">${b.list.map(([h, t]) => `<li>${lead(h, t)}</li>`).join('')}</ul>`;
+  if (b.say != null) return `${b.say ? `<h3>${esc(b.say)}</h3>` : ''}<ul class="guide-say">${b.lines.map((l) => `<li>“${esc(l)}”</li>`).join('')}</ul>`;
+  if (b.swaps) {
+    return `<ul class="guide-swaps">${b.swaps.map(([dont, why, tryThis]) => `<li>
+      <div class="gs-dont"><span class="gs-tag">Don’t say</span>${esc(dont)}</div>
+      <p class="gs-why">${esc(why)}</p>
+      <div class="gs-try"><span class="gs-tag">Try instead</span>${esc(tryThis)}</div></li>`).join('')}</ul>`;
+  }
+  if (b.send) {
+    // One tap puts a message in the cheer box of the person it is for; with nobody to send it to, it is copied.
+    const btn = (l) => (b.note ? '' : `<button type="button" class="btn small" data-action="guideCheer" data-m="${esc(l)}">${to ? `Send to ${esc(to.name)}` : 'Copy'}</button>`);
+    return `<h3>${esc(b.send)}</h3><ul class="guide-send">${b.lines.map((l) => `<li><span class="grow">“${esc(l)}”${b.note ? ` <span class="muted">${esc(b.note)}</span>` : ''}</span>${btn(l)}</li>`).join('')}</ul>`;
+  }
+  return '';
+}
+
+__m.default = {
+  render(state, params = []) {
+    const to = receiver(params);
+    const home = account.current() || state.supporter ? '#/support' : '#/start';
+    const top = state.profile ? '' : `<div class="topbar no-print sup-top"><a class="brand" href="${home}" aria-label="Habit Lab"><span class="logo">HL</span><span>Habit Lab</span></a></div>`;
+    return `${top}<article class="sup-page guide">
+      <button type="button" class="btn ghost small" data-action="guideBack" style="margin:0 0 6px -10px">${icon('back')}Back</button>
+      <header class="page-head"><div><div class="eyebrow">For supporters</div><h1>${esc(GUIDE_TITLE)}</h1></div></header>
+      <p class="guide-lead">${esc(GUIDE_LEAD[0])}</p>
+      <p class="muted">${esc(GUIDE_LEAD[1])}</p>
+      <nav class="guide-toc" aria-label="In this guide">${GUIDE.map((s) => `<button type="button" class="qchip" data-action="guideJump" data-id="${s.id}">${esc(s.short)}</button>`).join('')}<button type="button" class="qchip" data-action="guideJump" data-id="sources">Sources</button></nav>
+      ${GUIDE.map((s) => `<section class="card guide-sec" id="guide-${s.id}" tabindex="-1" aria-labelledby="guide-h-${s.id}"><h2 id="guide-h-${s.id}">${esc(s.title)}</h2>${s.blocks.map((b) => blockHtml(b, to)).join('')}</section>`).join('')}
+      <section class="card flat guide-sec guide-src" id="guide-sources" tabindex="-1" aria-labelledby="guide-h-sources"><h2 id="guide-h-sources">What this is based on</h2>
+        <p class="muted">${esc(SOURCES_NOTE)}</p>
+        <ul class="guide-list">${SOURCES.map(([h, t, links]) => `<li>${lead(h, t)} <span class="guide-links">${links.map(([label, url]) => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`).join(' · ')}</span></li>`).join('')}</ul></section>
+      <p class="footer-note">This guide is general information. It is not medical advice.</p>
+    </article>`;
+  },
+  after(root, ctx) {
+    // Who you support may not be loaded yet (the guide opened first): once it is, the buttons can say "Send to …".
+    if (account.current() && !support.isFresh()) {
+      support.load().then((changed) => changed && location.hash.startsWith(`#/${GUIDE_ROUTE}`) && ctx.rerender()).catch(() => {});
+    }
+  },
+  actions: {
+    guideJump(el) {
+      const sec = document.getElementById(`guide-${el.dataset.id}`);
+      if (!sec) return;
+      sec.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+      sec.focus({ preventScroll: true });
+    },
+    guideBack(el, ev, ctx) {
+      // Back to where you came from; opened straight from a link, there is nowhere to go back to.
+      if (history.length > 1) history.back();
+      else ctx.go(account.current() || ctx.state.supporter ? '#/support' : ctx.state.profile ? '#/supporters' : '#/start');
+    },
+    async guideCheer(el, ev, ctx, params = []) {
+      const text = el.dataset.m || '';
+      const to = receiver(location.hash.replace(/^#\/?/, '').split('/').slice(1));
+      if (to) {
+        setCheerDraft(to.id, text);
+        return ctx.go(`#/support/${to.id}`);
+      }
+      try {
+        await navigator.clipboard.writeText(text);
+        ctx.toast('Copied — paste it into a message.');
+      } catch (e) {
+        ctx.toast('Couldn’t copy — press and hold the text to copy it.');
+      }
+    },
+  },
+};
+
+Object.assign(__m, { GUIDE_ROUTE });
+},
+/* js/views/supporters.js */ 82: function (__m, __req) {
 // Supporters (You → Supporters): the people who follow you with a supporter account, and what they
 // may see. You set a default — every new supporter starts with exactly that — and then change the
 // switches for one person where you like. Changing the default later doesn't change anyone who is
@@ -20782,6 +21123,7 @@ __m.default = {
         : `<div class="card empty-state">${icon('user')}<strong>No supporters yet</strong>When someone joins through your link, they show up here, starting with your default.</div>`;
     return `${head}${linkCard(state)}${sees}${people}
       ${state.profile?.demo && state.share?.id ? '<div class="notice info">' + icon('info') + '<div>You’re exploring with demo data, which isn’t shown to supporters. Start your own plan and your real progress is.</div></div>' : ''}
+      <a class="you-row sup-row guide-row card tight" href="#/how-to-support"><span class="you-ico" aria-hidden="true">💬</span><span class="grow"><strong>How to support</strong><small>The guide your supporters get: what to say, what to leave unsaid</small></span>${icon('chevron')}</a>
       <div class="card flat" style="font-size:var(--text-sm)"><strong>How it works</strong>
         <ul class="sup-how"><li>A supporter makes a free account with their email, then follows your link.</li><li>They start with your default, plus the activities you open to friends.</li><li>Switch things off (or on) for one person whenever you like. Changing the default later only matters for people who join after that.</li><li>Your phone only sends the parts someone may see. Take it back and it’s gone for them.</li></ul></div>`;
   },
@@ -20861,7 +21203,7 @@ __m.default = {
 
 Object.assign(__m, { resetSupporters });
 },
-/* js/app.js */ 81: function (__m, __req) {
+/* js/app.js */ 83: function (__m, __req) {
 // Habit Lab — app shell: routing, persistence and event delegation.
 const store = __req(25);
 const { icon, formData } = __req(26);
@@ -20915,13 +21257,14 @@ const { logPlannedActivity } = __req(45);
 const diaryView = __req(78).default;
 const { diaryActions, resetDiary } = __req(78);
 const supportView = __req(79).default;
+const supportGuideView = __req(81).default;
 const { resetSupport } = __req(79);
-const supportersView = __req(80).default;
-const { resetSupporters } = __req(80);
+const supportersView = __req(82).default;
+const { resetSupporters } = __req(82);
 const { enterSupporter } = __req(39);
 const support = __req(38);
 
-const VIEWS = { support: supportView, supporters: supportersView, diary: diaryView, you: youView, inbox: inboxView, account: accountView, sos: sosView, plan: planView, calendar: calendarView, join: joinView, rewards, journey: journeyView, wrap: wrapView, wake: wakeView, body: bodyView, start: onboarding, today: todayView, meals, move, habits, progress, checkin, learn, settings, shopping };
+const VIEWS = { support: supportView, 'how-to-support': supportGuideView, supporters: supportersView, diary: diaryView, you: youView, inbox: inboxView, account: accountView, sos: sosView, plan: planView, calendar: calendarView, join: joinView, rewards, journey: journeyView, wrap: wrapView, wake: wakeView, body: bodyView, start: onboarding, today: todayView, meals, move, habits, progress, checkin, learn, settings, shopping };
 // Screens without their own tab light up the tab they belong to.
 // Five tabs: Today · Plan · (+) · Progress · You. Screens without their own tab light up the one they belong to.
 const TAB_OF = {
@@ -21149,7 +21492,7 @@ const supporterOnly = () => !state.profile && (!!state.supporter || account.curr
 function resolveRoute() {
   const { name, params } = parseRoute();
   if (state.profile) return name === 'start' ? { name: 'today', params: [] } : { name, params };
-  const open = ['start', 'learn', 'join', 'account'];
+  const open = ['start', 'learn', 'join', 'account', 'how-to-support']; // also for someone without an account or a plan
   if (supporterOnly()) return open.includes(name) || name === 'support' ? { name, params } : { name: 'support', params: [] };
   return open.includes(name) ? { name, params } : { name: 'start', params: [] };
 }
@@ -21479,5 +21822,5 @@ function __req(id) {
   __defs[id](m, __req);
   return m;
 }
-__req(81);
+__req(83);
 })();</script>

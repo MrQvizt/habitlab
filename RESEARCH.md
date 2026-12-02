@@ -239,3 +239,35 @@ Behavioural weight management generally *reduces* binge eating in adults. Howeve
 
    Also recommend seeing a clinician for diabetes medication, CVD or CKD ([ACOG CO 549](https://pubmed.ncbi.nlm.nih.gov/23262963/); [Jebeile 2023](https://pmc.ncbi.nlm.nih.gov/articles/PMC10909435); [USPSTF 2018](https://www.uspreventiveservicestaskforce.org/uspstf/recommendation/obesity-in-adults-interventions)).
 26. **Medication-neutral support.** Let users flag GLP-1 or other anti-obesity medication use. When they do, raise the priority of protein (rule 9) and strength (rule 14), relax deficit prompts, note that intake may already be low, enforce the floor, and add a maintenance plan in case the medication stops. Never recommend starting, stopping or dosing a drug ([Joint advisory 2025](https://pubmed.ncbi.nlm.nih.gov/40450457/); [STEP 4](https://pmc.ncbi.nlm.nih.gov/articles/PMC7988425)).
+
+---
+
+## How to support: what the guide for supporters rests on
+
+The guide a supporter reads in the app (`js/data/supportguide.js`, shown at `#/how-to-support`) was written by
+the app's owner. Its sources were opened and read on 2 December 2026, and the notes under "What this is based
+on" in the guide were reworded where a source said something narrower than the draft did. The evidence is
+mostly small studies and clinical guidance: the best current understanding, not settled fact.
+
+| Claim in the guide | What the source reports | Source |
+| --- | --- | --- |
+| Support that respects their choices works better than pressure | College women reported greater weight loss when family and friends were autonomy-supportive; "more directive support … did not show similar effects" (self-reported weight). | [Powers, Koestner & Gorin 2008](https://selfdeterminationtheory.org/SDT/documents/2008_PowersKoestnerGorin_FSH.pdf), *Families, Systems & Health* |
+| | 64 couples, randomised: autonomy support from one's spouse predicted weight loss at 6 and 12 months in both arms; directive support showed no association. Training couples in it did **not** add weight loss over the standard programme. | [Gorin et al. 2020 (Project TEAMS)](https://pmc.ncbi.nlm.nih.gov/articles/PMC6957719), *Health Psychology* |
+| Pressure and criticism backfire | The paper describes Tucker & Anders (2001): negative social control was associated with ignoring the partner, doing the opposite and hiding the behaviour. Its own two-week diary data: instrumental and reinforcing control went with better health behaviour and well-being; monitoring was "inconsistently associated". | [Novak & Webster 2011](https://pmc.ncbi.nlm.nih.gov/articles/PMC3109668), *Personal Relationships* |
+| Undermining at home predicts weight gain | 633 employed adults over 24 months: family social undermining of healthy eating was associated with weight gain (β = 0.12); friend and coworker support for healthy eating with weight reduction. | [Wang, Pbert & Lemon 2014](https://pubmed.ncbi.nlm.nih.gov/24942930/), *Obesity* |
+| | Press release for a literature review (Ogden, *Current Obesity Reports*) on sabotage and collusion by family and loved ones. | [University of Surrey 2023](https://surrey.ac.uk/news/sabotage-and-collusion-could-be-derailing-your-weight-loss-journey-finds-study) |
+| Stigma and shame make eating harder | Review: weight stigma is consistently associated with unhealthy eating and eating pathology (binge eating, skipping meals) and with less motivation to diet. Correlational for the most part. | [Vartanian & Porter 2016](https://pubmed.ncbi.nlm.nih.gov/26829371/), *Appetite* |
+| | "As many as 72% of adults with high weight" report weight stigma from family members (citing earlier work); in its own six-country sample of people who had experienced weight stigma, 87% reported it from a family member. | [Lawrence et al. 2023](https://shine.lab.uconn.edu/wp-content/uploads/sites/3321/2023/07/Lawrence-et-al.-2023.pdf), *Obesity* |
+| | Summary for a general reader: weight stigma is a risk factor for binge eating and is associated with exercise avoidance. | [Duke Psychiatry 2023](https://psychiatry.duke.edu/blog/weight-stigma) |
+| Kindness after a slip helps in the short term | 140 adults, a week of momentary surveys: self-compassion after a lapse went with less negative affect and greater perceived control in the hours following; it did not make another lapse that day less likely. | [Hagerman et al. 2023](https://pubmed.ncbi.nlm.nih.gov/37619622/), *Appetite* |
+| | 56 adults: self-compassion helped people persevere after a lapse (through less guilt) "but did not predict weight loss". | [Thøgersen-Ntoumani et al. 2020](https://pmc.ncbi.nlm.nih.gov/articles/PMC8451927/), *British Journal of Health Psychology* |
+| Asking, affirming and listening | Motivational interviewing: open questions, affirmations, reflective listening; "the motivation for change must emanate from the patient". Written for clinicians — the guide borrows the manner, not the role. | [Stewart & Fox 2011](https://www.aafp.org/pubs/fpm/issues/2011/0500/p21.html), *Family Practice Management* |
+| Words about weight | People-first language: labelling someone "obese" creates negative feelings and perpetuates bias. | [Obesity Action Coalition](https://www.obesityaction.org/wp-content/uploads/1033162_FirstPersonOne-Pager01_041921.pdf) |
+| Compliments on weight loss | An opinion article by a psychotherapist: shift praise from appearance to other qualities. A clinical view, not a research finding. | [Psychology Today 2025](https://www.psychologytoday.com/us/blog/body-image-and-stigma-bias/202502/the-problem-with-weight-loss-compliments) |
+| Conversation starters; warning signs | How to open the conversation with a family member; symptoms and warning signs of an eating disorder in someone else (eating very little, making oneself sick or using laxatives, exercising too much, changes in mood, dramatic weight loss). | [MyHealthfinder (US HHS)](https://odphp.health.gov/myhealthfinder/topics/health-conditions/diabetes/losing-weight-conversation-starters); [NHS](https://www.nhs.uk/mental-health/feelings-symptoms-behaviours/behaviours/eating-disorders/overview/) |
+
+Two links in the draft could not be read from here (both refuse automated readers) and were replaced by the
+sources above that say the same: the NSW Agency for Clinical Innovation page on motivational interviewing, and
+the National Eating Disorders Association page on warning signs. The practical advice in the guide (what to do,
+what not to do, the messages) follows from these findings and from clinical guidance; it has not itself been
+tested in a trial.

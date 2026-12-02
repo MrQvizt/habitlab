@@ -293,6 +293,41 @@ const SHOTS = process.env.SHOTS || ''; // a folder: also save screenshots of the
   await sam.waitForSelector('.sup-sent .sup-react');
   await sam.waitForTimeout(600);
   expect(!/reacted to your cheer/.test((await sam.locator('.toast.show').count()) ? await toast(sam) : ''), 'told once, not on every visit');
+
+  // ---------- How to support: the big button comes first, and opens the guide ----------
+  expect(await sam.evaluate(() => {
+    const cta = document.querySelector('.sup-page .guide-cta');
+    const next = document.querySelector('.sup-page .sup-progress');
+    return !!cta && cta.getBoundingClientRect().height >= 64 && cta.getBoundingClientRect().bottom <= next.getBoundingClientRect().top && cta.getBoundingClientRect().top < window.innerHeight / 2;
+  }), 'the “How to support” button is big and comes first, above how it’s going');
+  expect(/How to support/.test(await sam.textContent('.guide-cta strong')) && /help Alex keep going/.test(await sam.textContent('.guide-cta')), 'it says what it is, and who for: ' + (await sam.textContent('.guide-cta')));
+  await sam.click('.guide-cta');
+  await sam.waitForSelector('.guide h1:has-text("How to support")');
+  const guideTitles = await sam.$$eval('.guide-sec h2', (h) => h.map((x) => x.textContent.trim()));
+  expect(['Start by asking', 'The attitude that helps', 'What to say', 'What not to say', 'Messages you can send', 'Helping the mindset shift', 'What to do', 'What not to do', 'When it stalls', 'Look after yourself too', 'When to get more help', 'What this is based on'].join('|') === guideTitles.join('|'), 'the guide has its twelve parts, in order: ' + guideTitles.join(' | '));
+  expect((await sam.locator('.guide-swaps li').count()) === 9 && (await sam.$$eval('.guide-swaps li', (l) => l.every((x) => x.querySelector('.gs-dont') && x.querySelector('.gs-why')?.textContent.trim() && x.querySelector('.gs-try')))), 'nine things not to say, each with why it hurts and what to try instead');
+  expect(/What would actually help you right now\?/.test(await sam.textContent('.guide-quote')) && /You are stronger than you think/.test(await sam.textContent('#guide-say')), 'what to ask, and what to say');
+  expect((await sam.$$eval('.guide-src a', (a) => a.length >= 12 && a.every((x) => x.target === '_blank' && /noopener/.test(x.rel) && /^https:\/\//.test(x.getAttribute('href'))))), 'the sources are linked, and open outside the app');
+  expect(/general information/.test(await text(sam)) && /call emergency services/.test(await sam.textContent('#guide-help')), 'it says what it is not, and when to get more help');
+  await noSideScroll(sam, 'the guide');
+  await shot(sam, 'supporter-guide');
+  // The contents list jumps to a part
+  await sam.click('.guide-toc [data-id=messages]');
+  await sam.waitForFunction(() => document.activeElement?.id === 'guide-messages');
+  // A message from the guide goes into Alex's cheer box, to send as it is or change first
+  expect((await sam.$$eval('.guide-send button', (b) => b.length === 7 && b.every((x) => x.textContent.trim() === 'Send to Alex'))), 'each message can be sent to Alex: ' + (await sam.$$eval('.guide-send button', (b) => b.map((x) => x.textContent.trim()).join(','))));
+  expect(!(await sam.locator('.guide-send li:has-text("Saw this and thought of you") button').count()), 'the one that goes with a photo or a song has no button');
+  await sam.click('.guide-send li:has-text("You don’t have to be perfect") button');
+  await sam.waitForSelector('form[data-form=supportCheer] textarea');
+  expect((await sam.inputValue('form[data-form=supportCheer] textarea')) === 'You don’t have to be perfect. You just have to keep going.' && (await sam.evaluate(() => document.activeElement?.name === 'message')), 'it is waiting in the cheer box, with the cursor there: ' + (await sam.inputValue('form[data-form=supportCheer] textarea')));
+  expect(svc.peek(calId).cheers.length === 1, 'nothing is sent until Sam taps Send');
+  await sam.click('form[data-form=supportCheer] button:has-text("Send cheer")');
+  await sam.waitForSelector('.join-cheer >> text=Sent!');
+  expect(svc.peek(calId).cheers[0].message === 'You don’t have to be perfect. You just have to keep going.' && svc.peek(calId).cheers.length === 2, 'and then it arrives as a cheer: ' + JSON.stringify(svc.peek(calId).cheers));
+  await sam.click('[data-action=supportCheerAgain]');
+  expect((await sam.inputValue('form[data-form=supportCheer] textarea')) === '', 'the box is empty again afterwards');
+  await sam.reload();
+  await sam.waitForSelector('.sup-progress');
   await shot(sam, 'supporter-person-progress');
   await noSideScroll(sam, 'person page');
   // Hostile text from the service is shown as text
@@ -300,7 +335,21 @@ const SHOTS = process.env.SHOTS || ''; // a folder: also save screenshots of the
   await sam.reload();
   await sam.waitForSelector('.sup-progress');
   expect(!(await sam.evaluate(() => window.__x)) && !(await sam.locator('.sup-page img, .sup-page b:has-text("bold")').count()), 'markup from the service is not run or rendered');
+  await sam.click('.guide-cta');
+  await sam.waitForSelector('.guide-send button');
+  expect(!(await sam.evaluate(() => window.__x)) && !(await sam.locator('.guide img').count()) && (await sam.textContent('.guide-send button >> nth=0')).includes('<img src=x'), 'nor in the guide, where the name is on the buttons');
   svc.poke(calId, { name: 'Alex' });
+  await sam.goto(base + '#/support');
+  await sam.waitForSelector('.sup-progress');
+
+  // ---------- Alex can read what supporters are told ----------
+  await alex.goto(base + '#/supporters');
+  await alex.waitForSelector('a.guide-row[href="#/how-to-support"]');
+  await alex.click('a.guide-row');
+  await alex.waitForSelector('.guide h1:has-text("How to support")');
+  expect((await alex.locator('.bottomnav a').count()) > 0 && (await alex.$$eval('.guide-send button', (b) => b.every((x) => x.textContent.trim() === 'Copy'))), 'the guide opens inside Alex’s app, with nobody to send the messages to');
+  await alex.click('[data-action=guideBack]');
+  await alex.waitForFunction(() => location.hash === '#/supporters');
 
   // ---------- Alex changes Sam's switches alone: more, then some of it back ----------
   await alex.goto(base + '#/supporters');
@@ -475,6 +524,12 @@ const SHOTS = process.env.SHOTS || ''; // a folder: also save screenshots of the
   // ---------- From the link, when no confirmation email is asked: connected the moment the account exists ----------
   db.confirmEmail = false;
   const { page: cy } = await open('cy');
+  // Anyone can read the guide, account or not: from the invitation, or straight from its address
+  await cy.goto(base + '#/join/' + calId);
+  await cy.waitForSelector('.join-follow');
+  await cy.click('.join-hero a[href="#/how-to-support"], a[href="#/how-to-support"]');
+  await cy.waitForSelector('.guide h1:has-text("How to support")');
+  expect((await cy.$$eval('.guide-send button', (b) => b.length === 7 && b.every((x) => x.textContent.trim() === 'Copy'))) && !calls.some((c) => c.user === null && c.fn === 'hl_following'), 'without an account the guide reads the same; its messages are copied instead of sent');
   await cy.goto(base + '#/join/' + calId);
   await cy.waitForSelector('.join-follow');
   await cy.click('button[data-action=joinFollow]');

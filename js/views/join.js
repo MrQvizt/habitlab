@@ -87,6 +87,7 @@ export default {
           <li>${icon('check')} You see what ${h} chooses to show you</li>
           <li>${icon('check')} ${h} knows who is in their corner</li>
         </ul>
+        <p class="muted" style="font-size:var(--text-sm);margin:14px 0 0">Not sure what to say or do? Read <a href="#/how-to-support">How to support</a> — what helps, and what to leave unsaid.</p>
       </div>
       <h2 class="join-h">What you can join</h2>
       ${events.length ? `<ul class="join-list">${events.map((e) => eventCard(e)).join('')}</ul>
