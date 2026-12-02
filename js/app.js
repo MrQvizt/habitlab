@@ -57,6 +57,7 @@ import supportersView from './views/supporters.js';
 import { resetSupporters } from './views/supporters.js';
 import { enterSupporter } from './views/account.js';
 import * as support from './support.js';
+import * as update from './update.js';
 
 const VIEWS = { support: supportView, 'how-to-support': supportGuideView, supporters: supportersView, diary: diaryView, you: youView, inbox: inboxView, account: accountView, sos: sosView, plan: planView, calendar: calendarView, join: joinView, rewards, journey: journeyView, wrap: wrapView, wake: wakeView, body: bodyView, start: onboarding, today: todayView, meals, move, habits, progress, checkin, learn, settings, shopping };
 // Screens without their own tab light up the tab they belong to.
@@ -382,6 +383,7 @@ function dispatch(kind, el, ev) {
 }
 
 const GLOBAL = {
+  ...update.updateActions,
   ...sheetActions,
   ...calendarActions,
   ...organActions,
@@ -553,6 +555,9 @@ const fromEmail = account.takeTokensFromUrl();
 // Logged in with a supporter's account: this phone is for supporting (the name comes with the account).
 if (!fromEmail && account.current()?.role === 'supporter' && !state.supporter) enterSupporter(ctx);
 renderRoute();
+// The first screen is on: in the Android app, say so. A downloaded build that never gets here is
+// dropped again, and the app goes back to the screens it was installed with (js/update.js).
+update.started(ctx);
 scheduleSync();
 account.onChange(() => {
   const on = resolveRoute().name;

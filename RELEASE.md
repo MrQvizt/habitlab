@@ -26,9 +26,9 @@ it is applied only after the app that asks for a supporter account is live.
 
 ```bash
 npm ci
-npm test                                   # 121 unit tests (engines, store, fuzzing, performance budgets, CSP hash)
+npm test                                   # 126 unit tests (engines, store, fuzzing, performance budgets, CSP hash)
 npm install --no-save playwright@1.63.0 axe-core@4.10.2 && npx playwright install chromium
-npm run build && npm run test:browser      # 18 browser suites against the production build and headers
+npm run build && npm run test:browser      # 19 browser suites against the production build and headers
 cd android && ./gradlew testDebugUnitTest  # native alarm scheduling
 tools/sql-tests.sh --browser               # supporters: SQL access rules in a scratch Postgres, then the app against it
 ```
@@ -48,11 +48,21 @@ script; a stale hash would make browsers block the app. **After any code change,
    `Content-Security-Policy` (`curl -sI <url> | grep -i content-security`).
 
 ### Android
-1. Merge into `main` → CI builds and publishes `habit-lab.apk` to the `latest` GitHub release.
-2. Install by opening the APK on the phone. Updates install over the previous version and keep all data, because:
+1. Merge into `main` → CI builds and publishes `habit-lab.apk` to the `latest` GitHub release, together with the
+   screens on their own (`habit-lab-web.html`) and `update.txt` (the build number, the level of the Android part,
+   and the SHA-256 and size of both files).
+2. **Installed apps update themselves from that release** (see README, "Updates arrive by themselves"): the screens
+   with nothing to tap, the Android part through a card and Android's installer. So a merge to `main` reaches phones
+   within hours — there is no separate step, and no way to hold a merged change back from them.
+   - Changed anything under `android/` (or `capacitor.config.json`, or a Capacitor version)? Run
+     `node tools/native-level.mjs --bump` in the same change; the unit tests fail until you do. Phones on the old
+     level then get the card *An app update is ready*.
+   - If the new screens call something new in the Android part, use `--needs` instead: phones below that level stop
+     receiving screens until they have installed the APK. Prefer `plugin?.method?.()` in the screens so this is rare.
+3. Installing by hand still works: open the APK on the phone. Updates install over the previous version and keep all data, because:
    every build is signed with the same key (`android/app/debug-shared.keystore`), and `versionCode` is the number of
    minutes from 2025-01-01 to the commit (always increasing, also across squash merges).
-3. Verify on a device: **Settings → Alarms & wake-up → Test in 5 s**, lock the phone, and check the wake screen
+4. Verify on a device: **Settings → Alarms & wake-up → Test in 5 s**, lock the phone, and check the wake screen
    appears and the melody plays; then check a chime alarm, and that alarms survive a reboot.
 
 **Play Store:** not ready as-is. It needs a private release key (never commit it), `assembleRelease`, a privacy policy
@@ -68,7 +78,8 @@ and the Play declarations for `USE_EXACT_ALARM` and `USE_FULL_SCREEN_INTENT` (al
   version loads on the next online visit.
 
 ### Android
-Android does not install an **older** `versionCode` over a newer one, and uninstalling erases the app's data. So:
+Android does not install an **older** `versionCode` over a newer one, the app's updater does not take older screens
+either, and uninstalling erases the app's data. So:
 - **Roll forward instead:** `git revert <bad commit>` and push to `main`. The revert is a new commit, so the new APK
   has a higher `versionCode` and installs over the bad one, keeping data.
 - If someone must uninstall: first **Settings → Your data → Export**, then reinstall and import.
@@ -132,6 +143,21 @@ battery management).
   default — so the default should hold only what they'd show anyone they send the link to, with more (or
   less) chosen for one person afterwards. The default's parts are published ahead of anyone joining, so that
   a newcomer sees them at once.
+- **Self-updating app (since 2 Dec 2026).** The Android app downloads newer screens — code that runs with access to
+  everything in the app — from the `latest` release and uses them without asking.
+  - *Trust:* files are taken only from that release, over HTTPS from `github.com` / `*.githubusercontent.com`, and
+    must match the SHA-256 and size in the release's `update.txt`. Whoever can write that release (the build on
+    `main`, and anyone with write access to the repository) decides what runs on every phone. There is **no
+    separate signature**: it would need a private key kept as a repository secret, which has not been set up.
+    The APK's own signing key is the shared debug key in this public repository, so Android's "same signer"
+    check proves nothing here; the checksum from the release is what decides for APK updates too.
+  - *A bad build:* screens that don't draw their first screen within twenty seconds are dropped and never taken
+    again, and the app runs the screens inside the APK. Screens that start but misbehave are not caught by
+    that: fix forward on `main`. Installing any APK by hand always returns the app to that APK's own screens.
+  - *Not tested on a phone.* The rules are tested on the JVM and the screens' side in a browser with a stand-in
+    for the Android part; the Android code itself (switching folders, downloading, opening the installer) was
+    compiled and reviewed but had not run on a device when this was written. The first update after installing
+    the updater is the real test.
 - **Reactions to cheers:** a cheer now keeps the account that sent it (so only that supporter can be shown
   the reaction) and the person's reaction — one word from a fixed list, never free text. A deleted account
   leaves its cheers as a name and a message. Cheers sent before this got an account only where exactly one

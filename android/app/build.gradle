@@ -13,6 +13,9 @@ def commitMinutes() {
 }
 def appVersionCode = (System.getenv('VERSION_CODE') ?: commitMinutes().toString()).toInteger()
 def appVersionName = new groovy.json.JsonSlurper().parse(file('../../package.json')).version
+// The level of the Android part (android/native.json): raised whenever this native code changes, so
+// that the app knows which downloaded screens it can run and when only a new APK will do.
+def nativeLevel = new groovy.json.JsonSlurper().parse(file('../native.json')).level as int
 
 android {
     // A shared debug key so every build (local or CI) can update the previously installed app
@@ -34,6 +37,7 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode appVersionCode
         versionName appVersionName
+        resValue "integer", "native_level", nativeLevel.toString()
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

@@ -10,6 +10,7 @@ import { organById } from '../engine/body.js';
 import { EVENT_KINDS } from './calendar.js';
 import { icsFor } from './join.js';
 import { ring } from './wrap.js';
+import * as update from '../update.js';
 
 let error = ''; // the list couldn't be refreshed
 let busy = false;
@@ -225,7 +226,7 @@ export default {
       else if (one) body = `${own && !params[0] ? `<a class="btn ghost small" href="#/you" style="margin:0 0 6px -10px">${icon('back')}You</a>` : ''}${personHtml(state, one, { back: !!params[0] && people.length > 1 })}${params[0] ? '' : addCard(state)}`;
       else body = `${head}${guideButton()}${listHtml(people)}${addCard(state)}`;
     }
-    return `${topBar(state)}<div class="sup-page">${warn}${body}
+    return `${topBar(state)}<div class="sup-page">${update.bannerHtml(state)}${warn}${body}
       ${own ? '' : '<p class="muted sup-foot">Want a plan of your own too? <a href="#/start">Start one</a> — you keep supporting the same people.</p>'}</div>`;
   },
   async after(root, ctx) {

@@ -218,6 +218,9 @@ export function sanitize(s) {
   const pr = s.prefs;
   s.prefs = {
     ...pr,
+    // App updates (Android): automatic unless switched off; the release whose "app update" card you put off.
+    autoUpdate: pr.autoUpdate !== false,
+    ...(Number.isSafeInteger(pr.apkLater) && pr.apkLater > 0 ? { apkLater: pr.apkLater } : { apkLater: undefined }),
     weekStart: num(pr.weekStart, 0, 6, 0),
     diet: oneOf(pr.diet, Object.keys(DIETS), 'omnivore'),
     allergies: subset(pr.allergies, Object.keys(ALLERGENS)),

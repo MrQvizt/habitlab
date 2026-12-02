@@ -37,13 +37,40 @@ Install `habit-lab.apk` from the [latest release](https://github.com/MrQvizt/hab
 2. Open the file and allow installs from your browser when Android asks.
 3. In the app, go to **Settings → Reminders & encouragement** and turn reminders on.
 
-### Updating without losing progress
+### Updates arrive by themselves
+
+Once the app has the updater in it (the first APK built after 2 Dec 2026), you don't install files any more.
+The app is an Android part — alarms, notifications, the updater — around screens that are one web file, and it
+keeps itself up to date from the project's own `latest` release:
+
+- **The screens** update with nothing to tap. When the app opens (at most every six hours) it reads `update.txt`
+  from the release; if the screens there are newer, it downloads `habit-lab-web.html`, checks it against the
+  SHA-256 in `update.txt`, and uses it from the next start. You get a message with **Update now**, and after
+  half an hour in the background the app switches by itself. Almost every change is of this kind.
+- **The Android part** can only change with an APK. When the release has a newer one, Today shows *An app update
+  is ready*: one tap downloads it, checks it the same way and opens Android's installer, which asks you to confirm.
+  The first time, Android also asks you to allow Habit Lab to install its updates.
+- **If a new version doesn't start**, the app notices within twenty seconds (or at the next start), goes back to
+  the screens inside the APK, and never takes that build again.
+- **Settings → App updates** shows what is running, checks on request, and has the switch to turn automatic
+  updates off.
+
+What is trusted: only files from that one release, fetched over HTTPS from GitHub's own hosts, whose checksum and
+size match `update.txt` from the same place. The release is written by the build on `main`. There is no separate
+signature — see Known risks in `RELEASE.md`. The website needs none of this: it is always the newest.
+
+How it is built: `android/app/src/main/java/com/mrqvizt/habitlab/update/` (the rules in `UpdateState`, tested on
+the JVM), `js/update.js` (the screens' side) and `tools/update-manifest.mjs` (writes `update.txt` in the build).
+`android/native.json` holds the *level* of the Android part: a unit test fails when native code changes without
+the level being raised (`node tools/native-level.mjs --bump`), because that is how phones learn they need the APK.
+
+### Updating by hand, without losing progress
 
 Download the new `habit-lab.apk` and open it. Android shows **Update** rather than Install, and all your data stays.
 Several things guarantee this:
 
 - **Same signing key:** every build is signed with `android/app/debug-shared.keystore`. Android only accepts an update signed with the key of the installed version.
-- **Rising version code:** each build's version code is the number of git commits, so a newer build always counts as an upgrade.
+- **Rising version code:** each build's version code is the number of minutes from 1 Jan 2025 to its commit, so a newer build always counts as an upgrade.
 - **Fixed app address:** the app's internal address is pinned (`https://localhost`, in `capacitor.config.json`). Saved data is tied to that address.
 - **Native backup copy:** every save is also copied to Android's native app storage. If the web storage is ever empty or older, the app restores from that copy at startup. The native storage is also included in Android's automatic backup.
 - **Old data upgrades:** older saved data is migrated to the current format when the app loads.
@@ -245,8 +272,8 @@ tools/       build.mjs (bundler + security headers), serve.mjs, browser-tests.mj
 ## Tests
 
 ```bash
-npm test                      # 121 unit tests: engines, store, fuzzing, performance budgets, build/CSP check
-npm run build && npm run test:browser   # 18 browser suites against the production build + headers
+npm test                      # 126 unit tests: engines, store, fuzzing, performance budgets, build/CSP check
+npm run build && npm run test:browser   # 19 browser suites against the production build + headers
 cd android && ./gradlew testDebugUnitTest   # native alarm scheduling (incl. daylight saving)
 tools/sql-tests.sh --browser  # supporters: the SQL in a scratch Postgres, then the app against it (PGHOST/PGUSER…)
 ```
@@ -262,6 +289,7 @@ Browser suites need Playwright and axe-core: `npm install --no-save playwright@1
 | `a11y` | axe-core WCAG 2.2 AA on 23 screens + a sheet, light and dark: 0 violations |
 | `robust` | 22 screens × new and long-term user × 320–1440 px: no errors, NaN or sideways scrolling |
 | `native`, `alarms` | The Android notification and alarm bridges, with mocked native plugins |
+| `update` | App updates, the screens' side, with a stand-in for the Android part: the build confirms itself, looks at the release, says when new screens are waiting and switches to them (also by itself after half an hour away); the APK update with Android's permission, the download and a failed checksum; Settings → App updates and its switch; nothing of it on the website or in an older app |
 | `calendar`, `account`, `session` | Calendar views and plan sheet; account sync; workout timers and drafts |
 | `food` | Amounts in halves and in grams (a count and a weight that follow each other), psyllium husk and its fibre, eating out built from its parts (plate, bowls, sushi … as well as counter meals), your own foods, saved meals, swap chooser, moved meal times |
 | `textfit` | Every screen and sheet with Android's font size at 130% (360 px) and at 320 px: no cut-off, spilling or overlapping text |

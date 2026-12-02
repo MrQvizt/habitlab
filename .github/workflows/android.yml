@@ -87,7 +87,7 @@ jobs:
         run: npm test
       - name: Build web bundle and sync Android project
         run: npm run android:sync
-      - name: Native unit tests (alarm scheduling)
+      - name: Native unit tests (alarm scheduling, the updater's rules)
         working-directory: android
         run: ./gradlew testDebugUnitTest --no-daemon
         env:
@@ -101,10 +101,25 @@ jobs:
           GRADLE_OPTS: -Dorg.gradle.internal.repository.max.retries=6 -Dorg.gradle.internal.repository.initial.backoff=2000
       - name: Rename APK
         run: cp android/app/build/outputs/apk/debug/app-debug.apk habit-lab.apk
+      # For the app's updater (android/…/update, js/update.js): the screens on their own, and update.txt,
+      # which says what this build is and gives the checksum of both files. Installed apps read these
+      # from the "latest" release: newer screens are downloaded and used without an APK.
+      - name: The screens and update.txt, for apps to update themselves
+        run: |
+          cp www/index.html habit-lab-web.html
+          # They must be the screens that are inside the APK.
+          unzip -p habit-lab.apk assets/public/index.html | cmp - habit-lab-web.html
+          # The build number is the APK's own versionCode (read from the APK, not worked out again).
+          CODE=$("$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging habit-lab.apk | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -1)
+          test -n "$CODE"
+          node tools/update-manifest.mjs --apk habit-lab.apk --web habit-lab-web.html --code "$CODE" --out update.txt
       - uses: actions/upload-artifact@v4
         with:
           name: habit-lab-apk
-          path: habit-lab.apk
+          path: |
+            habit-lab.apk
+            habit-lab-web.html
+            update.txt
       - name: Publish "latest" release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
@@ -117,4 +132,10 @@ jobs:
             Latest Android build of Habit Lab from `main` (${{ github.sha }}).
             Download `habit-lab.apk` on your phone and open it to install (allow installs from your browser when asked).
             Updates install over the previous version and keep your data.
-          files: habit-lab.apk
+
+            Installed apps update themselves from this release: `habit-lab-web.html` (the screens) and
+            `update.txt` (what this build is, with the checksums) are for them, not for you to download.
+          files: |
+            habit-lab.apk
+            habit-lab-web.html
+            update.txt

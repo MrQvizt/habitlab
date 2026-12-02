@@ -17,6 +17,7 @@ import { daySchedule, toHHMM, mealTimes, eatingWindow } from '../engine/schedule
 import { STYLES, FASTS, slotSplit } from '../data/styles.js';
 import { SLOT_LABEL } from '../engine/meals.js';
 import { WEIGH_FREQS, weighFreq, weighsDaily, weighText, checkinDay } from '../engine/weigh.js';
+import * as update from '../update.js';
 
 let showBackup = false;
 let reminderStatus = '';
@@ -170,6 +171,8 @@ export default {
       ['reminders', 'Reminders', state.reminders?.enabled ? 'Nudges to log, move and keep your streak · on' : 'Nudges to log, move and keep your streak · off', 'calendar'],
       ['appearance', 'Appearance & feedback', 'Theme, sounds, vibration', 'star'],
       ['data', 'Your data', 'Backup, import, delete', 'info'],
+      // Only in the Android app, and only one that has the updater in it (the website is always the newest).
+      ...(update.available() ? [['updates', 'App updates', update.summary(state), 'info']] : []),
     ];
     const head = (title, eyebrow = 'Settings') => `<header class="page-head"><div>${section ? `<a class="btn ghost small" href="#/settings" style="margin:0 0 6px -10px">${icon('back')}Settings</a>` : `<div class="eyebrow">${eyebrow}</div>`}<h1>${title}</h1></div></header>`;
     if (section === 'profile') return head('About you') + `
@@ -260,6 +263,7 @@ export default {
       <div class="card"><h2 class="h3" style="margin-bottom:6px">Feedback</h2>
         <label class="option"><input type="checkbox" data-change="gamePref" data-key="sound" ${state.game.sound ? 'checked' : ''}><div><strong>Sounds</strong><small class="muted">A short chime when you earn XP.</small></div></label>
         <label class="option" style="margin-top:8px"><input type="checkbox" data-change="gamePref" data-key="haptics" ${state.game.haptics ? 'checked' : ''}><div><strong>Vibration</strong><small class="muted">A tiny buzz on supported phones.</small></div></label></div>`;
+    if (section === 'updates' && update.available()) return head('App updates') + update.settingsHtml(state);
     if (section === 'data') return head('Your data') + `
       <div class="card" style="order:9"><h2 class="h3" style="margin-bottom:4px">Delete all data</h2><p class="muted" style="font-size:var(--text-sm)">Removes everything from ${notify.platform() === 'native' ? 'this phone' : 'this browser'}. Export a backup first if you might want it back.</p><button class="btn ghost danger small" data-action="reset">${icon('trash')}Delete all data…</button></div>`.replace('style="order:9"', '') + `
       <div class="card">

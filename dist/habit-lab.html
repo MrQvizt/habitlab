@@ -1997,6 +1997,20 @@ body.no-nav .sup-page { padding-top: 8px; }
 .sup-add { margin-top: 18px; }
 .sup-add input[type=text] { width: 100%; }
 .sup-foot { font-size: var(--text-xs); margin-top: 24px; }
+/* App updates (Android): the card on Today when only a new APK will do, its sheet, and Settings → App updates. */
+.update-card { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.update-card .grow { min-width: 0; flex: 1 1 180px; }
+.update-card small { display: block; margin-top: 2px; }
+.update-acts { display: flex; gap: 6px; flex: none; }
+.update-steps { margin: 0 0 14px; padding-left: 20px; display: grid; gap: 6px; line-height: 1.5; }
+.update-pct { margin: 6px 0 0; font-variant-numeric: tabular-nums; }
+.switch-row { display: flex; align-items: flex-start; gap: 14px; cursor: pointer; }
+.switch-row .grow { min-width: 0; }
+.switch-row small { display: block; margin-top: 2px; font-size: var(--text-sm); line-height: 1.45; }
+.update-facts { margin: 0 0 14px; display: grid; gap: 8px; }
+.update-facts div { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.update-facts dt { color: var(--ink-2); }
+.update-facts dd { margin: 0; font-weight: 600; text-align: right; min-width: 0; overflow-wrap: anywhere; }
 /* "How to support": the big button on a supporter's page, and the guide it opens. */
 .guide-cta { display: flex; align-items: center; gap: 14px; min-height: 76px; margin: 0 0 16px; padding: 14px 16px; border-radius: 20px; background: var(--accent); color: var(--accent-ink); text-decoration: none; box-shadow: var(--shadow-2); }
 .guide-cta:active { transform: scale(0.99); }
@@ -7761,6 +7775,9 @@ function sanitize(s) {
   const pr = s.prefs;
   s.prefs = {
     ...pr,
+    // App updates (Android): automatic unless switched off; the release whose "app update" card you put off.
+    autoUpdate: pr.autoUpdate !== false,
+    ...(Number.isSafeInteger(pr.apkLater) && pr.apkLater > 0 ? { apkLater: pr.apkLater } : { apkLater: undefined }),
     weekStart: num(pr.weekStart, 0, 6, 0),
     diet: oneOf(pr.diet, Object.keys(DIETS), 'omnivore'),
     allergies: subset(pr.allergies, Object.keys(ALLERGENS)),
@@ -16654,7 +16671,265 @@ function bodyRingsCard(state, today) {
 
 Object.assign(__m, { ring, wrapReadyCard, bodyRingsCard });
 },
-/* js/views/today.js */ 60: function (__m, __req) {
+/* js/update.js */ 60: function (__m, __req) {
+// Updates without a file to install (the Android app only; the website is always the newest).
+//
+// The app is an Android part — alarms, notifications, the updater — around these screens. The
+// Android part (android/…/update) looks at the project's release: newer screens are downloaded,
+// checked and used from the next start; a newer Android part needs its APK, which the app can
+// download and hand to Android's installer. This module is the screens' side of it:
+//   · after the first screen is drawn, say so (`ready`) — a downloaded build that never says it is
+//     dropped again by the Android part, and the app goes back to the screens inside the APK;
+//   · look for updates now and then (at most every six hours, and when you ask in Settings);
+//   · tell you when new screens are waiting ("Update now"), and switch to them by itself when the
+//     app has been in the background for a while;
+//   · offer the APK when only that will do.
+// You → Settings → App updates shows what is running and has the switch for all of it.
+const { esc, icon } = __req(26);
+const { openSheet, closeSheet, updateSheet } = __req(42);
+
+const EVERY = 6 * 3600e3; // look at the release at most this often
+const AWAY = 30 * 60e3; // back after this long in the background: switch to waiting screens without asking
+const FIRST = 4000; // the first look, a moment after the app has opened
+
+let info = null; // what the Android part last said: { level, apkCode, webCode, downloaded, ready, checked, latest, apkNeeded, apkNewer, apkSize, canInstall }
+let checking = false;
+let told = 0; // the build we already said is waiting
+let hiddenAt = 0;
+let apk = null; // the install sheet: { step: 'ask' | 'permission' | 'downloading' | 'handed' | 'error', done, total, error }
+let listening = false;
+
+const plugin = () => (typeof window !== 'undefined' && window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.AppUpdate || null : null);
+
+/** Is this the Android app with an updater in it? (Builds from before it have none.) */
+const available = () => !!plugin();
+const status = () => info;
+/** Automatic unless switched off in Settings. */
+const automatic = (state) => state?.prefs?.autoUpdate !== false;
+
+const mb = (bytes) => `${Math.max(0.1, Math.round((bytes / 1048576) * 10) / 10)} MB`;
+/** A build number is minutes since 1 Jan 2025 (the APK's versionCode): show it as the date it was built. */
+function buildDate(code) {
+  const n = Number(code);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  return new Date(Date.UTC(2025, 0, 1) + n * 60000).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function redraw(ctx) {
+  // The screens that show something about updates: Settings → App updates, Today and a supporter's page (the card).
+  if (location.hash.startsWith('#/settings/updates') || location.hash.startsWith('#/support') || location.hash === '#/today' || location.hash === '' || location.hash === '#/') ctx.rerender();
+}
+
+/** Once, after the first screen is on: confirm this build, then start looking for the next. */
+async function started(ctx) {
+  const p = plugin();
+  if (!p) return;
+  try {
+    info = await p.ready();
+  } catch (e) {
+    return; // an Android part from before updates: nothing to do
+  }
+  redraw(ctx);
+  setTimeout(() => automatic(ctx.state) && due() && check(ctx), FIRST);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      hiddenAt = Date.now();
+      return;
+    }
+    const away = hiddenAt ? Date.now() - hiddenAt : 0;
+    if (!automatic(ctx.state)) return;
+    // Back after a while with new screens waiting: use them now — nothing is half-typed after half an hour away.
+    if (info?.ready && away >= AWAY && !document.querySelector('.sheet.open')) apply();
+    else if (due()) check(ctx);
+  });
+}
+
+const due = () => !info?.checked || Date.now() - info.checked > EVERY;
+
+/** Look at the release. New screens are downloaded in the background; say so once when they are waiting. */
+async function check(ctx, { manual = false } = {}) {
+  const p = plugin();
+  if (!p || checking) return info;
+  checking = true;
+  redraw(ctx);
+  try {
+    info = await p.check();
+    if (info.ready && told !== info.ready) {
+      told = info.ready;
+      ctx.toast('A new version of Habit Lab is ready.', { action: { label: 'Update now', run: () => apply() } });
+    } else if (manual && !info.ready && !info.apkNeeded) ctx.toast('You have the newest version.');
+  } catch (e) {
+    if (manual) ctx.toast('Couldn’t check for updates — are you online?');
+  } finally {
+    checking = false;
+    redraw(ctx);
+  }
+  return info;
+}
+
+/** Switch to the downloaded screens now (the page reloads; what you logged is already saved). */
+async function apply() {
+  try {
+    await plugin()?.apply();
+  } catch (e) {
+    /* stays on the current screens; the next start switches */
+  }
+}
+
+// ---------- The APK: only when the Android part itself is newer ----------
+
+/** A card for Today when the release has a newer Android part than this app. */
+function bannerHtml(state) {
+  if (!info?.apkNeeded || state?.prefs?.apkLater === info.latest) return '';
+  return `<div class="card update-card"><span class="cal-emoji" aria-hidden="true">⬆️</span><span class="grow"><strong>An app update is ready</strong><small class="muted">It changes alarms or notifications, which can’t update by themselves. One tap, then Android asks you to confirm.</small></span>
+    <span class="update-acts"><button class="btn primary small" data-action="appUpdateOpen">Update</button><button class="btn ghost small" data-action="appUpdateLater">Later</button></span></div>`;
+}
+
+function sheetHtml() {
+  const size = info?.apkSize ? ` (${mb(info.apkSize)})` : '';
+  const head = `<div class="sheet-head"><div><div class="over">App update</div><h2>Update Habit Lab</h2></div><button class="icon-btn" data-action="sheetClose" aria-label="Close">${icon('x')}</button></div>`;
+  if (apk.step === 'permission') {
+    return `${head}<p>Android asks for your OK, once, before an app may install its own updates.</p>
+      <ol class="update-steps"><li>Tap <strong>Open the setting</strong>.</li><li>Switch on <strong>Allow from this source</strong> for Habit Lab.</li><li>Come back here and tap <strong>Update</strong>.</li></ol>
+      <div class="action-bar"><button class="btn primary" data-action="appUpdateSettings">Open the setting</button><button class="btn" data-action="appUpdateStart">Update</button></div>`;
+  }
+  if (apk.step === 'downloading') {
+    const pct = apk.total ? Math.min(100, Math.round((apk.done / apk.total) * 100)) : 0;
+    return `${head}<p>Downloading the update${size}…</p>
+      <div class="meter" role="progressbar" aria-label="Download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span style="width:${pct}%"></span></div>
+      <p class="muted update-pct" aria-live="polite">${pct}%</p>`;
+  }
+  if (apk.step === 'handed') {
+    return `${head}<div class="notice ok">${icon('check')}<div>Downloaded and checked. Android now asks whether to update Habit Lab — tap <strong>Update</strong> there. Your data stays.</div></div>
+      <div class="action-bar"><button class="btn" data-action="appUpdateStart">Show it again</button><button class="btn ghost" data-action="sheetClose">Close</button></div>`;
+  }
+  if (apk.step === 'error') {
+    return `${head}<div class="notice warn" role="alert">${icon('alert')}<div>${esc(apk.error || 'The update couldn’t be downloaded.')} Nothing was changed.</div></div>
+      <div class="action-bar"><button class="btn primary" data-action="appUpdateStart">Try again</button><button class="btn ghost" data-action="sheetClose">Close</button></div>`;
+  }
+  return `${head}<p>This update changes the Android part of the app — alarms, notifications — which can’t update by itself.</p>
+    <ul class="update-steps"><li>The app downloads it${size} and checks it against the project’s release.</li><li>Android then asks you to confirm. Your data stays.</li></ul>
+    <div class="action-bar"><button class="btn primary" data-action="appUpdateStart">Update</button><button class="btn ghost" data-action="sheetClose">Not now</button></div>`;
+}
+
+function paint() {
+  if (apk && document.querySelector('.sheet.open')) updateSheet(sheetHtml());
+}
+
+async function install(ctx) {
+  const p = plugin();
+  if (!p || !apk || apk.step === 'downloading') return;
+  if (!listening) {
+    listening = true;
+    // How much has arrived, while the download runs.
+    p.addListener?.('progress', (e) => {
+      if (apk?.step !== 'downloading') return;
+      apk.done = Number(e?.done) || 0;
+      apk.total = Number(e?.total) || 0;
+      const pct = apk.total ? Math.min(100, Math.round((apk.done / apk.total) * 100)) : 0;
+      const bar = document.querySelector('.sheet.open .meter');
+      if (!bar) return;
+      bar.setAttribute('aria-valuenow', pct);
+      bar.firstElementChild.style.width = `${pct}%`;
+      const label = document.querySelector('.sheet.open .update-pct');
+      if (label) label.textContent = `${pct}%`;
+    });
+  }
+  apk = { step: 'downloading', done: 0, total: info?.apkSize || 0 };
+  paint();
+  try {
+    const r = await p.installApk();
+    if (r?.needsPermission) apk = { step: 'permission' };
+    else if (r?.upToDate) {
+      apk = null;
+      closeSheet();
+      ctx.toast('You have the newest version.');
+      return;
+    } else apk = { step: 'handed' };
+  } catch (e) {
+    apk = { step: 'error', error: /checksum/i.test(e?.message || '') ? 'The download didn’t match the release’s checksum.' : 'The update couldn’t be downloaded — are you online?' };
+  }
+  paint();
+}
+
+const updateActions = {
+  appUpdateOpen(el, ev, ctx) {
+    apk = { step: 'ask' };
+    openSheet(sheetHtml(), { label: 'Update Habit Lab', onClose: () => { if (apk?.step !== 'downloading') apk = null; } });
+  },
+  appUpdateStart(el, ev, ctx) {
+    if (!apk) apk = { step: 'ask' };
+    install(ctx);
+  },
+  async appUpdateSettings() {
+    try {
+      await plugin()?.openInstallSettings();
+    } catch (e) {
+      /* the sheet's steps say where the setting is */
+    }
+  },
+  /** Not now: the card goes away until the next release. */
+  appUpdateLater(el, ev, ctx) {
+    if (!info?.latest) return;
+    ctx.update((st) => {
+      st.prefs = { ...st.prefs, apkLater: info.latest };
+      return st;
+    }, { quiet: true });
+  },
+  appUpdateCheck(el, ev, ctx) {
+    check(ctx, { manual: true });
+  },
+  appUpdateNow() {
+    apply();
+  },
+  appUpdateAuto(el, ev, ctx) {
+    ctx.update((st) => {
+      st.prefs = { ...st.prefs, autoUpdate: !!el.checked };
+      return st;
+    }, { quiet: true });
+    if (el.checked && due()) check(ctx);
+  },
+};
+
+// ---------- Settings → App updates ----------
+
+/** One line for the Settings list. */
+function summary(state) {
+  if (!info) return 'Automatic';
+  if (info.apkNeeded) return 'An app update is ready';
+  if (info.ready) return 'A new version is ready';
+  return automatic(state) ? 'Automatic · up to date' : 'Off — check by hand';
+}
+
+function settingsHtml(state) {
+  const on = automatic(state);
+  const s = info || {};
+  const when = s.checked ? new Date(s.checked).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'not yet';
+  const state1 = s.apkNeeded
+    ? `<div class="notice info">${icon('info')}<div class="grow"><strong>An app update is ready.</strong> It changes alarms or notifications, which can’t update by themselves.</div><button class="btn primary small" data-action="appUpdateOpen">Update</button></div>`
+    : s.ready
+      ? `<div class="notice ok">${icon('check')}<div class="grow"><strong>A new version is ready.</strong> It is used the next time the app opens.</div><button class="btn primary small" data-action="appUpdateNow">Update now</button></div>`
+      : s.checked ? `<div class="notice ok">${icon('check')}<div>You have the newest version.</div></div>` : '';
+  return `<div class="card">
+      <label class="switch-row"><span class="grow"><strong>Update automatically</strong><small class="muted">New versions arrive over the internet: downloaded in the background, checked, and used the next time the app opens. No file to install.</small></span>
+        <span class="switch"><input type="checkbox" data-change="appUpdateAuto" ${on ? 'checked' : ''} aria-label="Update automatically"><span></span></span></label>
+    </div>
+    ${state1}
+    <div class="card">
+      <dl class="update-facts">
+        <div><dt>Screens</dt><dd>${esc(buildDate(s.webCode) || '—')}${s.downloaded ? ' · updated online' : ' · as installed'}</dd></div>
+        <div><dt>Android part</dt><dd>${esc(buildDate(s.apkCode) || '—')}</dd></div>
+        <div><dt>Last checked</dt><dd>${esc(when)}</dd></div>
+      </dl>
+      <button class="btn" data-action="appUpdateCheck" ${checking ? 'disabled' : ''}>${checking ? 'Checking…' : 'Check now'}</button>
+      ${s.apkNewer && !s.apkNeeded ? `<button class="btn ghost" data-action="appUpdateOpen">Reinstall the newest app</button>` : ''}
+    </div>
+    <p class="muted" style="font-size:var(--text-xs)">Updates come only from this project’s own release page, over a secure connection, and every file is checked against the checksum published there. If a new version doesn’t start, the app goes back to the one it was installed with. Changes to alarms and notifications need the app itself to update: you get a card, tap Update, and Android asks you to confirm.</p>`;
+}
+
+Object.assign(__m, { available, status, automatic, buildDate, started, check, apply, bannerHtml, updateActions, summary, settingsHtml });
+},
+/* js/views/today.js */ 61: function (__m, __req) {
 // Today: progress hero, one "next up" action, then food, habits and movement as tappable rows.
 // Details and logging choices live in bottom sheets (js/views/sheets.js); quick ticks offer Undo.
 const { esc, icon, fmtKg, fmtWeight, fmtDelta, fmtNum, fmtDate } = __req(26);
@@ -16680,6 +16955,7 @@ const { journey, nextStops, recentTimeStop } = __req(30);
 const { whenLabel } = __req(31);
 const { wrapReadyCard, bodyRingsCard } = __req(59);
 const { weighFreq, weighText } = __req(3);
+const update = __req(60);
 
 // ---------- Journey: the next stop on the long road (or a time stop just reached) ----------
 function journeyCard(state, date) {
@@ -16984,7 +17260,7 @@ __m.default = {
     return `<header class="page-head"><div><div class="eyebrow">${fmtDate(date, { weekday: 'long', day: 'numeric', month: 'long' })} · Week ${store.weeksSinceStart(state, date) + 1}</div><h1>${past ? 'Fill in the gaps' : greeting()}</h1></div>${dayNav}</header>
       ${past ? `<div class="notice info past-day" style="align-items:center">${icon('calendar')}<div class="grow"><strong>${esc(dayLabel(date, today))}</strong> — anything you tick here is saved to that day.</div><a class="btn small" href="#/today">Back to today</a></div>` : banners(state, date)}
       <div class="today-grid">
-        <div class="tg-hero">${past ? '' : welcomeBack(state, date) + share.cheerCardHtml(state) + takeCard(state, date) + planCard(state) + wrapReadyCard(state, date)}${past ? '' : ritualCard(state, date)}${hero(state, date)}${past ? '' : bodyRingsCard(state, date) + nextUp(state, date)}</div>
+        <div class="tg-hero">${past ? '' : update.bannerHtml(state) + welcomeBack(state, date) + share.cheerCardHtml(state) + takeCard(state, date) + planCard(state) + wrapReadyCard(state, date)}${past ? '' : ritualCard(state, date)}${hero(state, date)}${past ? '' : bodyRingsCard(state, date) + nextUp(state, date)}</div>
         <div class="tg-day">${yourDay(state, date)}</div>
         <div class="tg-rest">${past ? '' : journeyCard(state, date) + firstWeek(state, date)}</div>
       </div>`;
@@ -17063,7 +17339,7 @@ __m.default = {
 
 Object.assign(__m, { habitRow, lastActive });
 },
-/* js/views/meals.js */ 61: function (__m, __req) {
+/* js/views/meals.js */ 62: function (__m, __req) {
 // Weekly meal plan: browse days, swap meals, star favourites, regenerate.
 const { html, esc, icon, chips, fmtDate, fmtNum } = __req(26);
 const { mealRows, openSwap } = __req(48);
@@ -17244,7 +17520,7 @@ function keepPlan(st) {
 
 Object.assign(__m, {  });
 },
-/* js/views/progress.js */ 62: function (__m, __req) {
+/* js/views/progress.js */ 63: function (__m, __req) {
 // Progress: the home for everything long-term. A hub (journey, body levels, rewards, weekly
 // check-in), past Body Wraps, consistency, activity and check-in history; then, at the bottom,
 // your weight: the trend card, every weigh-in and waist.
@@ -17497,7 +17773,7 @@ function describe(applied = [], hide) {
 
 Object.assign(__m, { nextMilestone });
 },
-/* js/engine/adjust.js */ 63: function (__m, __req) {
+/* js/engine/adjust.js */ 64: function (__m, __req) {
 // Weekly check-in: turns recent data into a few specific, optional adjustments.
 // Rules implemented (see RESEARCH.md "Design rules"): 6 adaptive TDEE, 7 recalc by weight,
 // 8 rate guardrails, 15 steps, 20 plateau flow, 21 early slow-responder support,
@@ -17778,11 +18054,11 @@ function applyRecs(state, recs, today) {
 
 Object.assign(__m, { BARRIER_OPTIONS, weeklyReview, applyRecs });
 },
-/* js/views/checkin.js */ 64: function (__m, __req) {
+/* js/views/checkin.js */ 65: function (__m, __req) {
 // Weekly check-in: a few questions → specific, optional adjustments → apply.
 const { html, esc, icon, chips, fmtWeight, toKg, fmtDelta } = __req(26);
 const store = __req(25);
-const { weeklyReview, applyRecs, BARRIER_OPTIONS } = __req(63);
+const { weeklyReview, applyRecs, BARRIER_OPTIONS } = __req(64);
 const { habitById, MAX_ACTIVE } = __req(15);
 const { daysBetween, round } = __req(0);
 const { weighsDaily } = __req(3);
@@ -17931,7 +18207,7 @@ __m.default = {
 
 Object.assign(__m, {  });
 },
-/* js/views/learn.js */ 65: function (__m, __req) {
+/* js/views/learn.js */ 66: function (__m, __req) {
 // Learn: the evidence behind each feature, with sources.
 const { html, esc, icon } = __req(26);
 const { LEARN, LEARN_SECTIONS } = __req(58);
@@ -17979,7 +18255,7 @@ __m.default = {
 
 Object.assign(__m, {  });
 },
-/* js/views/alarms.js */ 66: function (__m, __req) {
+/* js/views/alarms.js */ 67: function (__m, __req) {
 // Settings → Alarms & wake-up: a clock-app style page. Changes apply immediately.
 const { esc, icon } = __req(26);
 const { alarmsOf, mealSlots, planMealTimes, STYLES, fmtTime, nextWake, nextDate, onceDate, morningOn, slotName, wakeDraft, MAX_WAKE_ALARMS, FREE_CHOICES } = __req(23);
@@ -18451,7 +18727,7 @@ const alarmActions = {
 
 Object.assign(__m, { ownValues, alarmsSummary, alarmsPage, alarmsAfter, alarmActions });
 },
-/* js/notify.js */ 67: function (__m, __req) {
+/* js/notify.js */ 68: function (__m, __req) {
 // Notification delivery.
 // - Android app (Capacitor): native scheduled local notifications, delivered even when the app is closed.
 // - Browser: best effort — notifications fire only while the page is open (browsers can't schedule
@@ -18592,11 +18868,11 @@ async function test() {
 
 Object.assign(__m, { platform, permissionState, requestPermission, listen, sync, test });
 },
-/* js/views/settings.js */ 68: function (__m, __req) {
+/* js/views/settings.js */ 69: function (__m, __req) {
 // Settings: profile, food, movement, units/theme, data export/import/reset.
 const { goalHint } = __req(40);
 const account = __req(37);
-const { alarmsPage, alarmsAfter, alarmActions, alarmsSummary } = __req(66);
+const { alarmsPage, alarmsAfter, alarmActions, alarmsSummary } = __req(67);
 const { esc, icon, chips, fmtWeight, weightNum, toKg, heightFromFtIn, fmtHeight } = __req(26);
 const store = __req(25);
 const share = __req(35);
@@ -18605,13 +18881,14 @@ const { DIETS, ALLERGENS, FOODS } = __req(7);
 const { CARDIO } = __req(11);
 const { initialProgress, availableSteps } = __req(12);
 const { round, cmToIn, weekOrder, dayChoices } = __req(0);
-const notify = __req(67);
+const notify = __req(68);
 const { DEFAULT_REMINDERS } = __req(24);
 const { dayFields, daySummary, readDay } = __req(29);
 const { daySchedule, toHHMM, mealTimes, eatingWindow } = __req(4);
 const { STYLES, FASTS, slotSplit } = __req(9);
 const { SLOT_LABEL } = __req(10);
 const { WEIGH_FREQS, weighFreq, weighsDaily, weighText, checkinDay } = __req(3);
+const update = __req(60);
 
 let showBackup = false;
 let reminderStatus = '';
@@ -18765,6 +19042,8 @@ __m.default = {
       ['reminders', 'Reminders', state.reminders?.enabled ? 'Nudges to log, move and keep your streak · on' : 'Nudges to log, move and keep your streak · off', 'calendar'],
       ['appearance', 'Appearance & feedback', 'Theme, sounds, vibration', 'star'],
       ['data', 'Your data', 'Backup, import, delete', 'info'],
+      // Only in the Android app, and only one that has the updater in it (the website is always the newest).
+      ...(update.available() ? [['updates', 'App updates', update.summary(state), 'info']] : []),
     ];
     const head = (title, eyebrow = 'Settings') => `<header class="page-head"><div>${section ? `<a class="btn ghost small" href="#/settings" style="margin:0 0 6px -10px">${icon('back')}Settings</a>` : `<div class="eyebrow">${eyebrow}</div>`}<h1>${title}</h1></div></header>`;
     if (section === 'profile') return head('About you') + `
@@ -18855,6 +19134,7 @@ __m.default = {
       <div class="card"><h2 class="h3" style="margin-bottom:6px">Feedback</h2>
         <label class="option"><input type="checkbox" data-change="gamePref" data-key="sound" ${state.game.sound ? 'checked' : ''}><div><strong>Sounds</strong><small class="muted">A short chime when you earn XP.</small></div></label>
         <label class="option" style="margin-top:8px"><input type="checkbox" data-change="gamePref" data-key="haptics" ${state.game.haptics ? 'checked' : ''}><div><strong>Vibration</strong><small class="muted">A tiny buzz on supported phones.</small></div></label></div>`;
+    if (section === 'updates' && update.available()) return head('App updates') + update.settingsHtml(state);
     if (section === 'data') return head('Your data') + `
       <div class="card" style="order:9"><h2 class="h3" style="margin-bottom:4px">Delete all data</h2><p class="muted" style="font-size:var(--text-sm)">Removes everything from ${notify.platform() === 'native' ? 'this phone' : 'this browser'}. Export a backup first if you might want it back.</p><button class="btn ghost danger small" data-action="reset">${icon('trash')}Delete all data…</button></div>`.replace('style="order:9"', '') + `
       <div class="card">
@@ -19142,7 +19422,7 @@ void fmtWeight;
 
 Object.assign(__m, {  });
 },
-/* js/views/shopping.js */ 69: function (__m, __req) {
+/* js/views/shopping.js */ 70: function (__m, __req) {
 // Shopping list for the rest of this week (or the whole week), grouped by aisle.
 const { html, esc, icon } = __req(26);
 const store = __req(25);
@@ -19190,7 +19470,7 @@ __m.default = {
 
 Object.assign(__m, {  });
 },
-/* js/views/rewards.js */ 70: function (__m, __req) {
+/* js/views/rewards.js */ 71: function (__m, __req) {
 // Rewards: level, XP, streak, badges and recent XP — plus sound/haptic settings.
 const { html, esc, icon, fmtDate, progressBar } = __req(26);
 const { ring, barChart } = __req(54);
@@ -19322,7 +19602,7 @@ function questsHtml(g) {
 
 Object.assign(__m, { questsHtml });
 },
-/* js/views/wake.js */ 71: function (__m, __req) {
+/* js/views/wake.js */ 72: function (__m, __req) {
 // Good morning: the screen after "I'm up". The alarm's message, then a ten-second values
 // reflection ("Today I'm doing this for…") — the kind of self-affirmation shown to engage the brain's
 // self and reward systems and to make health messages land (Falk 2015, Cascio 2016).
@@ -19476,7 +19756,7 @@ __m.default = {
 
 Object.assign(__m, {  });
 },
-/* js/views/body.js */ 72: function (__m, __req) {
+/* js/views/body.js */ 73: function (__m, __req) {
 // Your body: one card per body part — this week's ring, its long-term level and what it needs.
 // Tap any ring (here, on Today or in the Body Wrap) to open the body-part sheet.
 const { esc, icon, fmtDate } = __req(26);
@@ -19564,7 +19844,7 @@ __m.default = {
 
 Object.assign(__m, { organSheetHtml, organActions });
 },
-/* js/views/join.js */ 73: function (__m, __req) {
+/* js/views/join.js */ 74: function (__m, __req) {
 // The page friends land on from your shared link (#/join/<id>): an invitation. It says who asked for
 // their support and what there is to join, and leads to a supporter's account — joining, cheering and
 // following all happen from there (js/views/support.js). Someone already logged in follows with one tap.
@@ -19710,7 +19990,7 @@ __m.default = {
 
 Object.assign(__m, { icsFor });
 },
-/* js/views/sos.js */ 74: function (__m, __req) {
+/* js/views/sos.js */ 75: function (__m, __req) {
 // Craving SOS (#/sos): first a reminder of why you're doing this (this morning's reasons), then
 // a 1–4 minute exercise to ride the craving out, then "how is it now?". No food is ever named
 // or shown, and eating anyway is met without blame.
@@ -19931,7 +20211,7 @@ function resetSos() {
 
 Object.assign(__m, { TOOLS, resetSos });
 },
-/* js/views/inbox.js */ 75: function (__m, __req) {
+/* js/views/inbox.js */ 76: function (__m, __req) {
 // Inbox: cheers from friends, people joining your activities and new supporters, newest first.
 // Opening it marks everything as read; new ones show a dot this visit so you can see what came in.
 // Under a cheer: a row of reactions — a thumbs up, a heart, a rocket … One tap, not a reply; the
@@ -19999,13 +20279,13 @@ __m.default = {
 
 Object.assign(__m, { resetInbox });
 },
-/* js/views/you.js */ 76: function (__m, __req) {
+/* js/views/you.js */ 77: function (__m, __req) {
 // You: everything about you and how the app works for you — habits, alarms, account, settings.
 const { esc, icon } = __req(26);
 const store = __req(25);
 const account = __req(37);
 const { habitById } = __req(15);
-const { alarmsSummary } = __req(66);
+const { alarmsSummary } = __req(67);
 const share = __req(35);
 const support = __req(38);
 
@@ -20075,7 +20355,7 @@ __m.default = {
 
 Object.assign(__m, {  });
 },
-/* js/views/quicklog.js */ 77: function (__m, __req) {
+/* js/views/quicklog.js */ 78: function (__m, __req) {
 // The (+) in the tab bar: everything you can log, one tap away, from any screen.
 const { esc, icon } = __req(26);
 const store = __req(25);
@@ -20249,7 +20529,7 @@ function keepActForm() {
 
 Object.assign(__m, { quickLogHtml, openQuickLog, quickActions });
 },
-/* js/views/diary.js */ 78: function (__m, __req) {
+/* js/views/diary.js */ 79: function (__m, __req) {
 // Diary: your journey in your own words. Write whenever you like (＋ → Diary, or here); what you answer
 // to the three evening questions (Plan tomorrow, step 1) is kept here too, day by day, newest first.
 // Putting a day into words helps people make sense of it (expressive writing: small but reliable
@@ -20366,7 +20646,7 @@ function resetDiary() {
 
 Object.assign(__m, { diaryActions, resetDiary });
 },
-/* js/views/support.js */ 79: function (__m, __req) {
+/* js/views/support.js */ 80: function (__m, __req) {
 // Supporting someone: the people you follow, what each has chosen to show you, their open
 // activities to join, and a cheer to send. A supporter's account opens here instead of on Today;
 // someone with a plan of their own reaches it from You.
@@ -20377,8 +20657,9 @@ const { headline, linkId, reactionById } = __req(33);
 const { addDays, weekdayOf, DAY_SHORT } = __req(0);
 const { organById } = __req(19);
 const { EVENT_KINDS } = __req(50);
-const { icsFor } = __req(73);
+const { icsFor } = __req(74);
 const { ring } = __req(59);
+const update = __req(60);
 
 let error = ''; // the list couldn't be refreshed
 let busy = false;
@@ -20594,7 +20875,7 @@ __m.default = {
       else if (one) body = `${own && !params[0] ? `<a class="btn ghost small" href="#/you" style="margin:0 0 6px -10px">${icon('back')}You</a>` : ''}${personHtml(state, one, { back: !!params[0] && people.length > 1 })}${params[0] ? '' : addCard(state)}`;
       else body = `${head}${guideButton()}${listHtml(people)}${addCard(state)}`;
     }
-    return `${topBar(state)}<div class="sup-page">${warn}${body}
+    return `${topBar(state)}<div class="sup-page">${update.bannerHtml(state)}${warn}${body}
       ${own ? '' : '<p class="muted sup-foot">Want a plan of your own too? <a href="#/start">Start one</a> — you keep supporting the same people.</p>'}</div>`;
   },
   async after(root, ctx) {
@@ -20748,7 +21029,7 @@ __m.default = {
 
 Object.assign(__m, { setCheerDraft, resetSupport });
 },
-/* js/data/supportguide.js */ 80: function (__m, __req) {
+/* js/data/supportguide.js */ 81: function (__m, __req) {
 // "How to support": a guide for the family and friends of someone who is working on their weight —
 // what to say, what to leave unsaid, and how to help them keep going. Written by the app's owner
 // from the research listed at the end (SOURCES); shown to supporters from their page
@@ -20932,7 +21213,7 @@ const SENDABLE = GUIDE.flatMap((s) => s.blocks).filter((b) => b.send && !b.note)
 
 Object.assign(__m, { GUIDE_TITLE, GUIDE_LEAD, GUIDE, SOURCES_NOTE, SOURCES, SENDABLE });
 },
-/* js/views/supportguide.js */ 81: function (__m, __req) {
+/* js/views/supportguide.js */ 82: function (__m, __req) {
 // "How to support": the guide a supporter reads — what to say, what to leave unsaid, how to help
 // someone keep going (js/data/supportguide.js). Opened with the big button on a supporter's page;
 // anyone with the address can read it, account or not. Opened from a person's page it knows who
@@ -20940,8 +21221,8 @@ Object.assign(__m, { GUIDE_TITLE, GUIDE_LEAD, GUIDE, SOURCES_NOTE, SOURCES, SEND
 const { esc, icon } = __req(26);
 const account = __req(37);
 const support = __req(38);
-const { GUIDE, GUIDE_TITLE, GUIDE_LEAD, SOURCES, SOURCES_NOTE } = __req(80);
-const { setCheerDraft } = __req(79);
+const { GUIDE, GUIDE_TITLE, GUIDE_LEAD, SOURCES, SOURCES_NOTE } = __req(81);
+const { setCheerDraft } = __req(80);
 
 const GUIDE_ROUTE = 'how-to-support';
 
@@ -21027,7 +21308,7 @@ __m.default = {
 
 Object.assign(__m, { GUIDE_ROUTE });
 },
-/* js/views/supporters.js */ 82: function (__m, __req) {
+/* js/views/supporters.js */ 83: function (__m, __req) {
 // Supporters (You → Supporters): the people who follow you with a supporter account, and what they
 // may see. You set a default — every new supporter starts with exactly that — and then change the
 // switches for one person where you like. Changing the default later doesn't change anyone who is
@@ -21210,40 +21491,40 @@ __m.default = {
 
 Object.assign(__m, { resetSupporters });
 },
-/* js/app.js */ 83: function (__m, __req) {
+/* js/app.js */ 84: function (__m, __req) {
 // Habit Lab — app shell: routing, persistence and event delegation.
 const store = __req(25);
 const { icon, formData } = __req(26);
 const { setWeekStart, addDays, weekStart } = __req(0);
 const onboarding = __req(40).default;
 const { goalHint } = __req(40);
-const todayView = __req(60).default;
-const meals = __req(61).default;
+const todayView = __req(61).default;
+const meals = __req(62).default;
 const move = __req(45).default;
 const habits = __req(55).default;
-const progress = __req(62).default;
-const checkin = __req(64).default;
-const learn = __req(65).default;
-const settings = __req(68).default;
-const shopping = __req(69).default;
-const rewards = __req(70).default;
+const progress = __req(63).default;
+const checkin = __req(65).default;
+const learn = __req(66).default;
+const settings = __req(69).default;
+const shopping = __req(70).default;
+const rewards = __req(71).default;
 const journeyView = __req(31).default;
 const wrapView = __req(59).default;
-const wakeView = __req(71).default;
-const bodyView = __req(72).default;
+const wakeView = __req(72).default;
+const bodyView = __req(73).default;
 const calendarView = __req(50).default;
 const { calendarActions } = __req(50);
 const { ritualActions } = __req(57);
-const joinView = __req(73).default;
+const joinView = __req(74).default;
 const planView = __req(57).default;
-const sosView = __req(74).default;
-const { resetSos } = __req(74);
-const { organActions } = __req(72);
+const sosView = __req(75).default;
+const { resetSos } = __req(75);
+const { organActions } = __req(73);
 const { setOwnHabits } = __req(15);
 const { setOwnFoods } = __req(18);
 const accountView = __req(39).default;
-const inboxView = __req(75).default;
-const { resetInbox } = __req(75);
+const inboxView = __req(76).default;
+const { resetInbox } = __req(76);
 const { afterLogin } = __req(39);
 const account = __req(37);
 const { organById } = __req(19);
@@ -21254,22 +21535,23 @@ const { setViewDate } = __req(41);
 const { reasonLine, addReason } = __req(52);
 const share = __req(35);
 const { BADGES } = __req(20);
-const notify = __req(67);
+const notify = __req(68);
 const { closeSheet } = __req(42);
 const { sheetActions } = __req(48);
 const { daySummary, readDay } = __req(29);
-const youView = __req(76).default;
-const { openQuickLog, quickActions } = __req(77);
+const youView = __req(77).default;
+const { openQuickLog, quickActions } = __req(78);
 const { logPlannedActivity } = __req(45);
-const diaryView = __req(78).default;
-const { diaryActions, resetDiary } = __req(78);
-const supportView = __req(79).default;
-const supportGuideView = __req(81).default;
-const { resetSupport } = __req(79);
-const supportersView = __req(82).default;
-const { resetSupporters } = __req(82);
+const diaryView = __req(79).default;
+const { diaryActions, resetDiary } = __req(79);
+const supportView = __req(80).default;
+const supportGuideView = __req(82).default;
+const { resetSupport } = __req(80);
+const supportersView = __req(83).default;
+const { resetSupporters } = __req(83);
 const { enterSupporter } = __req(39);
 const support = __req(38);
+const update = __req(60);
 
 const VIEWS = { support: supportView, 'how-to-support': supportGuideView, supporters: supportersView, diary: diaryView, you: youView, inbox: inboxView, account: accountView, sos: sosView, plan: planView, calendar: calendarView, join: joinView, rewards, journey: journeyView, wrap: wrapView, wake: wakeView, body: bodyView, start: onboarding, today: todayView, meals, move, habits, progress, checkin, learn, settings, shopping };
 // Screens without their own tab light up the tab they belong to.
@@ -21595,6 +21877,7 @@ function dispatch(kind, el, ev) {
 }
 
 const GLOBAL = {
+  ...update.updateActions,
   ...sheetActions,
   ...calendarActions,
   ...organActions,
@@ -21766,6 +22049,9 @@ const fromEmail = account.takeTokensFromUrl();
 // Logged in with a supporter's account: this phone is for supporting (the name comes with the account).
 if (!fromEmail && account.current()?.role === 'supporter' && !state.supporter) enterSupporter(ctx);
 renderRoute();
+// The first screen is on: in the Android app, say so. A downloaded build that never gets here is
+// dropped again, and the app goes back to the screens it was installed with (js/update.js).
+update.started(ctx);
 scheduleSync();
 account.onChange(() => {
   const on = resolveRoute().name;
@@ -21829,7 +22115,7 @@ function __req(id) {
   __defs[id](m, __req);
   return m;
 }
-__req(83);
+__req(84);
 })();</script>
 </body>
 </html>
