@@ -65,6 +65,10 @@ test('the app looks for updates where the build publishes them, and nowhere else
     assert.match(workflow, new RegExp(`^\\s+${file.replace('.', '\\.')}$`, 'm'), `the release is given ${file}`);
   }
   assert.match(workflow, /cmp - habit-lab-web\.html/, 'the screens published are checked to be the ones inside the APK');
+  // Phones take whatever is published, so only a build of main may publish: a merge, or a build started by hand there
+  const publish = workflow.match(/- name: Publish "latest" release\n\s+if: (.+)\n/);
+  assert.ok(publish, 'the publishing step has a condition');
+  assert.equal(publish[1], "github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')");
   // Permission to hand a downloaded APK to Android's installer
   assert.match(read('android/app/src/main/AndroidManifest.xml'), /android\.permission\.REQUEST_INSTALL_PACKAGES/);
   // The start-up hook comes before the web view is made
