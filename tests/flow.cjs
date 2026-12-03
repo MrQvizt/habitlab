@@ -196,6 +196,55 @@ const shots = process.argv[3] || null;
   await page.goto(base + '#/today');
   await page.goto(base + '#/sos');
   await page.waitForSelector('.sos-tools');
+  if (await page.locator('.sos-tool[data-tool=picture]').count()) errors.push('Picture a place should be gone');
+  // Keep or let go: words fall; tap a reason to keep it, drag an excuse into the bin; no food words
+  await page.click('.sos-tool[data-tool=sort]');
+  await page.waitForSelector('.sos-word.reason:not([disabled])', { timeout: 15000 });
+  // Words keep moving, so act on the highest one of a kind, wherever it is right now.
+  const topBox = async (sel) => {
+    await page.waitForSelector(sel, { timeout: 15000 });
+    await page.waitForFunction((s) => {
+      const top = document.querySelector('[data-arena]').getBoundingClientRect().top + 10;
+      return [...document.querySelectorAll(s)].some((e) => e.getBoundingClientRect().top > top);
+    }, sel, { timeout: 15000 });
+    return page.evaluate((s) => {
+      const top = document.querySelector('[data-arena]').getBoundingClientRect().top + 10;
+      const r = [...document.querySelectorAll(s)].map((e) => e.getBoundingClientRect()).filter((x) => x.top > top).sort((a, b) => a.top - b.top)[0];
+      return { x: r.left, y: r.top, width: r.width, height: r.height };
+    }, sel);
+  };
+  const tapAt = async (sel) => {
+    const bb = await topBox(sel);
+    await page.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2);
+  };
+  await tapAt('.sos-word.reason:not([disabled])');
+  await page.waitForTimeout(300);
+  if ((await page.textContent('[data-kept]')) !== '1') errors.push('tapping a reason should keep it: ' + (await page.textContent('[data-kept]')));
+  await tapAt('.sos-word.excuse:not([disabled])');
+  if (!/craving talking/.test(await page.textContent('[data-hint]'))) errors.push('tapping an excuse should hint at the bin');
+  {
+    const bb = await topBox('.sos-word.excuse:not([disabled])');
+    const bin = await page.locator('[data-zone=bin]').boundingBox();
+    await page.mouse.move(bb.x + 10, bb.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(bin.x + 20, bin.y + 10, { steps: 6 });
+    await page.mouse.up();
+  }
+  if ((await page.textContent('[data-binned]')) !== '1') errors.push('dragging an excuse into the bin should bin it');
+  const gameText = (await page.textContent('main')).toLowerCase();
+  for (const w of ['chocolate', 'pizza', 'sweets', 'crisps', 'soda', 'cake', 'burger']) if (gameText.includes(w)) errors.push(`Keep or let go mentions "${w}"`);
+  await page.click('button[data-action=sosDone]');
+  if (!/You kept/.test(await page.textContent('main'))) errors.push('the kept reasons should be shown afterwards');
+  // Slow breathing and eyes closed have a speaker button
+  await page.goto(base + '#/today');
+  await page.goto(base + '#/sos');
+  await page.click('.sos-tool[data-tool=breathe]');
+  await page.click('button[data-action=sosSound]');
+  if ((await page.getAttribute('button[data-action=sosSound]', 'aria-pressed')) !== 'false') errors.push('speaker button should mute');
+  await page.click('button[data-action=sosSound]');
+  await page.goto(base + '#/today');
+  await page.goto(base + '#/sos');
+  await page.waitForSelector('.sos-tools');
   await page.goto(base + '#/today');
   await page.waitForSelector('.tg-hero');
   // Forgot to log yesterday: step back on Today, tick a meal and a habit → saved to yesterday, not today

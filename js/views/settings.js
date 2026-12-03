@@ -261,7 +261,7 @@ export default {
       <div class="card"><h2 class="h3" style="margin-bottom:10px">Theme</h2><div class="segmented">${[['auto', 'Match device'], ['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => `<button type="button" class="${theme === k ? 'on' : ''}" data-action="theme" data-value="${k}">${l}</button>`).join('')}</div></div>
 
       <div class="card"><h2 class="h3" style="margin-bottom:6px">Feedback</h2>
-        <label class="option"><input type="checkbox" data-change="gamePref" data-key="sound" ${state.game.sound ? 'checked' : ''}><div><strong>Sounds</strong><small class="muted">A short chime when you earn XP.</small></div></label>
+        <label class="option"><input type="checkbox" data-change="gamePref" data-key="sound" ${state.game.sound ? 'checked' : ''}><div><strong>Sounds</strong><small class="muted">A short chime when you earn XP, and the voice and waves in the craving exercises.</small></div></label>
         <label class="option" style="margin-top:8px"><input type="checkbox" data-change="gamePref" data-key="haptics" ${state.game.haptics ? 'checked' : ''}><div><strong>Vibration</strong><small class="muted">A tiny buzz on supported phones.</small></div></label></div>`;
     if (section === 'updates' && update.available()) return head('App updates') + update.settingsHtml(state);
     if (section === 'data') return head('Your data') + `

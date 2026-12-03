@@ -1295,7 +1295,29 @@ button.pill { font: inherit; border: 0; cursor: pointer; }
 .sos-tile.t3, .sos-tile.t7 { background: var(--ring-habits); }
 .sos-tile.t4, .sos-tile.t8 { background: color-mix(in srgb, var(--accent) 80%, #000); }
 .sos-after { display: grid; gap: 10px; margin-top: 14px; }
-@media (prefers-reduced-motion: reduce) { .sos-breath span { transition: none; } }
+.sos-run { position: relative; }
+.sos-sound { position: absolute; top: 0; right: 0; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); font-size: 1.2rem; cursor: pointer; }
+.sos-run.game .sos-timer { font-size: 1.6rem; margin: 2px 0 4px; }
+.sos-game-help { font-size: var(--text-sm); margin: 0 0 8px; }
+.sos-arena { position: relative; height: max(340px, calc(100dvh - 330px)); overflow: hidden; border-radius: 20px; border: 1px solid var(--line); background: linear-gradient(180deg, color-mix(in srgb, var(--ring-habits) 10%, var(--surface)), var(--surface)); touch-action: none; user-select: none; -webkit-user-select: none; }
+.sos-word { position: absolute; left: 0; top: 0; max-width: 72%; padding: 9px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-weight: 700; font-size: var(--text-sm); line-height: 1.2; box-shadow: 0 3px 10px rgb(0 0 0 / .08); cursor: grab; touch-action: none; will-change: transform; z-index: 2; }
+.sos-word.held { cursor: grabbing; box-shadow: 0 8px 22px rgb(0 0 0 / .18); z-index: 3; }
+.sos-word.kept, .sos-word.binned { transition: transform .5s cubic-bezier(.5, 0, .4, 1), opacity .5s; opacity: 0; }
+.sos-word.kept { background: color-mix(in srgb, var(--warm) 30%, var(--surface)); }
+.sos-word.gone { transition: opacity .6s; opacity: 0; }
+.sos-word.shake { animation: sos-shake .4s; }
+@keyframes sos-shake { 25% { margin-left: -6px; } 75% { margin-left: 6px; } }
+.sos-zone { position: absolute; bottom: 10px; display: flex; align-items: center; gap: 6px; padding: 10px 14px; border-radius: 16px; border: 2px dashed var(--line); background: var(--surface); font-weight: 800; font-size: var(--text-sm); z-index: 1; }
+.sos-zone span { font-size: 1.4rem; }
+.sos-zone.keep { left: 10px; }
+.sos-zone.bin { right: 10px; }
+.sos-zone.pulse { animation: sos-pulse .45s; }
+@keyframes sos-pulse { 50% { transform: scale(1.12); } }
+.sos-hint { position: absolute; left: 10px; right: 10px; top: 8px; margin: 0; padding: 8px 12px; border-radius: 12px; background: var(--ink); color: var(--surface); font-size: var(--text-sm); font-weight: 600; opacity: 0; transition: opacity .3s; pointer-events: none; z-index: 4; }
+.sos-hint.on { opacity: .92; }
+.sos-kept { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 4px 0 10px; }
+.sos-chip { padding: 6px 12px; border-radius: 999px; background: color-mix(in srgb, var(--warm) 18%, var(--surface)); border: 1px solid var(--line); font-weight: 700; font-size: var(--text-sm); }
+@media (prefers-reduced-motion: reduce) { .sos-breath span { transition: none; } .sos-word.kept, .sos-word.binned, .sos-word.shake, .sos-zone.pulse { transition: none; animation: none; } }
 
 /* ---------- Calendar views (Day / 3 days / Week / Month / Schedule) ---------- */
 .cal-views { display: flex; width: 100%; margin: 4px 0 8px; }
@@ -11151,11 +11173,17 @@ function confetti(power = 1) {
 }
 
 let audio = null;
+/** The page's one Web Audio context (created on first use, resumed if the browser paused it). */
+function audioContext() {
+  audio ||= new (window.AudioContext || window.webkitAudioContext)();
+  if (audio.state === 'suspended') audio.resume();
+  return audio;
+}
+
 /** Short synthesized chime. kind: 'tick' | 'quest' | 'level' | 'badge' | 'lucky'. */
 function chime(kind = 'tick') {
   try {
-    audio ||= new (window.AudioContext || window.webkitAudioContext)();
-    if (audio.state === 'suspended') audio.resume();
+    audioContext();
     const notes = { tick: [880], lucky: [988, 1319], quest: [784, 988, 1175], badge: [659, 880, 1109, 1319], level: [523, 659, 784, 1047, 1319] }[kind] || [880];
     const now = audio.currentTime;
     notes.forEach((f, i) => {
@@ -11206,7 +11234,7 @@ function showCelebration({ kicker, title, body, iconName = 'star', ok = 'Nice!' 
   wrap.querySelector('button').focus();
 }
 
-Object.assign(__m, { floatXp, ringBanner, confetti, chime, buzz, showCelebration });
+Object.assign(__m, { floatXp, ringBanner, confetti, audioContext, chime, buzz, showCelebration });
 },
 /* js/views/move.js */ 45: function (__m, __req) {
 // Movement: the week's schedule, strength session player with feedback, cardio logging.
@@ -16201,6 +16229,7 @@ const S = {
   kemps: ['Kemps & Tiggemann 2014 — mental imagery in food cravings and how to reduce them', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC4284995/'],
   walkcrave: ['Taylor & Oliver 2009 — a brisk walk reduces chocolate urges', 'https://pubmed.ncbi.nlm.nih.gov/18835411/'],
   defusion: ['Jenkins & Tapper 2014 — a brief mindfulness strategy for resisting chocolate', 'https://pubmed.ncbi.nlm.nih.gov/23678870/'],
+  binthought: ['Briñol et al. 2013 — throwing away a written thought reduces its impact', 'https://doi.org/10.1177/0956797612449176'],
   gollwitzer: ['Gollwitzer & Sheeran 2006 — implementation intentions', 'https://www.socmot.uni-konstanz.de/publications/implementation-intentions-and-goal-achievement-meta-analysis-effects-and-processes'],
   adriaanse: ['Adriaanse et al. 2011 — if-then plans for diet', 'https://www.socmot.uni-konstanz.de/sites/default/files/adriaanse2011.pdf'],
   lally: ['Lally et al. 2010 — how long habits take (UCL)', 'https://www.ucl.ac.uk/news/2009/aug/how-long-does-it-take-form-habit'],
@@ -16352,12 +16381,13 @@ const LEARN = [
     'The check-in asks what got in the way and gives a specific fix for each barrier you pick.'),
   C('cravings', 'Habits & mindset', 'Riding out a craving',
     'Cravings rise, peak and pass. A few minutes of the right distraction makes the wave smaller.',
-    ['Cravings run on vivid mental pictures of the thing you want. Tasks that use the same “mental screen” — a visual puzzle, picturing a place in detail — leave less room for the craving: three minutes of a visual puzzle game cut craving strength by about a fifth, in the lab and in everyday life.',
+    ['Cravings run on vivid mental pictures of the thing you want. Tasks that use the same “mental screen”, such as a visual puzzle, leave less room for the craving: three minutes of a visual puzzle game cut craving strength by about a fifth, in the lab and in everyday life.',
       'A brisk 15-minute walk lowered urges for chocolate during the walk and for a while afterwards.',
       'Stepping back from the thought (“I’m having the thought that I want…”) and watching the urge like a wave reduced how much people ate, even when the craving itself stayed.',
-      'Reminding yourself why you’re doing this — your own reasons — is the bridge between the feeling and the choice.'],
-    ['skorka', 'kemps', 'walkcrave', 'defusion'],
-    'The 🌊 Craving button on Today shows this morning’s reasons, then offers a 1–4 minute tile puzzle, slow breathing, a minute with eyes closed, urge surfing, picturing a place, a walk or a glass of water. No food is ever shown, and eating anyway is met without blame.'),
+      'Reminding yourself why you’re doing this — your own reasons — is the bridge between the feeling and the choice.',
+      'Cravings come with excuses: “just this once”, “I deserve it”, “start again Monday”. Learning to spot these permission-giving thoughts is a core step of cognitive behavioural therapy for weight loss. In one experiment, people who wrote a thought down and threw the paper away relied on that thought less afterwards than people who kept it.'],
+    ['skorka', 'kemps', 'walkcrave', 'defusion', 'binthought'],
+    'The 🌊 Craving button on Today shows this morning’s reasons, then offers a few minutes of a tile puzzle, Keep or let go (keep your reasons as they drift down, bin the craving’s excuses), slow breathing with a calm voice, a minute with eyes closed to the sound of waves, urge surfing, a walk or a glass of water. No food is ever shown, and eating anyway is met without blame.'),
   C('plan_ahead', 'Habits & mindset', 'Plan tomorrow tonight',
     'Deciding when, where and how you’ll do something makes it far more likely to happen.',
     ['“If it’s 7:30 and I’m at the lake, I’ll walk the loop” is an implementation intention. Across 94 studies, making plans like this had a medium-to-large effect on actually following through (d ≈ 0.65).',
@@ -19125,7 +19155,7 @@ __m.default = {
       <div class="card"><h2 class="h3" style="margin-bottom:10px">Theme</h2><div class="segmented">${[['auto', 'Match device'], ['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => `<button type="button" class="${theme === k ? 'on' : ''}" data-action="theme" data-value="${k}">${l}</button>`).join('')}</div></div>
 
       <div class="card"><h2 class="h3" style="margin-bottom:6px">Feedback</h2>
-        <label class="option"><input type="checkbox" data-change="gamePref" data-key="sound" ${state.game.sound ? 'checked' : ''}><div><strong>Sounds</strong><small class="muted">A short chime when you earn XP.</small></div></label>
+        <label class="option"><input type="checkbox" data-change="gamePref" data-key="sound" ${state.game.sound ? 'checked' : ''}><div><strong>Sounds</strong><small class="muted">A short chime when you earn XP, and the voice and waves in the craving exercises.</small></div></label>
         <label class="option" style="margin-top:8px"><input type="checkbox" data-change="gamePref" data-key="haptics" ${state.game.haptics ? 'checked' : ''}><div><strong>Vibration</strong><small class="muted">A tiny buzz on supported phones.</small></div></label></div>`;
     if (section === 'updates' && update.available()) return head('App updates') + update.settingsHtml(state);
     if (section === 'data') return head('Your data') + `
@@ -19983,7 +20013,151 @@ __m.default = {
 
 Object.assign(__m, { icsFor });
 },
-/* js/views/sos.js */ 75: function (__m, __req) {
+/* js/data/voice-clips.js */ 75: function (__m, __req) {
+// Spoken cues for the slow-breathing exercise ("Breathe in…", "Breathe out…"), as small MP3s.
+// Recorded once with the Piper text-to-speech engine and its LJSpeech voice (public domain), so they
+// play the same in the browser and inside the Android app, offline, with no speech engine needed.
+// Remake: echo "Breathe in..." | piper -m en_US-ljspeech-high.onnx --length-scale 1.45 -f in.wav,
+// then trim the silence and encode to mono MP3 at 40 kb/s with ffmpeg.
+const VOICE = {
+  in: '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',
+  out: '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',
+};
+
+Object.assign(__m, { VOICE });
+},
+/* js/ui/calm-sounds.js */ 76: function (__m, __req) {
+// Sounds for the craving exercises: a calm voice for slow breathing and the sound of waves for the
+// minute with eyes closed. Both are made on the device (the voice clips are embedded, the waves are
+// synthesized from filtered noise), so they work offline, on the web and in the Android app.
+const { audioContext } = __req(44);
+const { VOICE } = __req(75);
+
+const decoded = {};
+
+function bytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out.buffer;
+}
+
+/** Decode the voice clips ahead of time so the first cue isn't late. */
+function preloadVoice() {
+  try {
+    const ac = audioContext();
+    for (const k of Object.keys(VOICE)) {
+      decoded[k] ||= ac.decodeAudioData(bytes(VOICE[k])).catch(() => null);
+    }
+  } catch (e) {
+    /* audio unavailable */
+  }
+}
+
+/** Say "Breathe in…" (which = 'in') or "Breathe out…" ('out'). */
+async function sayBreath(which) {
+  try {
+    preloadVoice();
+    const buf = await decoded[which];
+    if (!buf) return;
+    const ac = audioContext();
+    const src = ac.createBufferSource();
+    const g = ac.createGain();
+    g.gain.value = 0.9;
+    src.buffer = buf;
+    src.connect(g).connect(ac.destination);
+    src.start();
+  } catch (e) {
+    /* audio unavailable */
+  }
+}
+
+let waves = null;
+
+/**
+ * Gentle surf for `seconds`: deep noise through a low-pass filter that opens as each wave rolls in
+ * and closes as it draws back, every 7–11 seconds, drifting left and right.
+ */
+function startWaves(seconds = 70) {
+  stopWaves(0);
+  try {
+    const ac = audioContext();
+    const sr = ac.sampleRate;
+    const buf = ac.createBuffer(2, sr * 8, sr);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = buf.getChannelData(ch);
+      let last = 0;
+      for (let i = 0; i < d.length; i++) {
+        last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02; // brown noise: soft, deep
+        d[i] = last * 3.5;
+      }
+      // Cross-fade the loop point so it doesn't click.
+      const f = Math.floor(sr * 0.25);
+      for (let i = 0; i < f; i++) d[d.length - f + i] = d[d.length - f + i] * (1 - i / f) + d[i] * (i / f);
+    }
+    const src = ac.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    const master = ac.createGain();
+    master.gain.value = 0.0001;
+    master.connect(ac.destination);
+    // A low, steady rumble of the sea far off.
+    const farF = ac.createBiquadFilter();
+    farF.type = 'lowpass';
+    farF.frequency.value = 380;
+    const farG = ac.createGain();
+    farG.gain.value = 0.18;
+    src.connect(farF).connect(farG).connect(master);
+    // The waves themselves.
+    const waveF = ac.createBiquadFilter();
+    waveF.type = 'lowpass';
+    waveF.Q.value = 0.5;
+    const waveG = ac.createGain();
+    const pan = ac.createStereoPanner ? ac.createStereoPanner() : null;
+    src.connect(waveF).connect(waveG);
+    if (pan) waveG.connect(pan).connect(master);
+    else waveG.connect(master);
+    const now = ac.currentTime;
+    let t = now;
+    while (t < now + seconds) {
+      const dur = 7 + Math.random() * 4;
+      const rise = dur * (0.38 + Math.random() * 0.12);
+      waveG.gain.setValueAtTime(0.08, t);
+      waveG.gain.linearRampToValueAtTime(0.75 + Math.random() * 0.25, t + rise);
+      waveG.gain.setTargetAtTime(0.08, t + rise, dur * 0.22);
+      waveF.frequency.setValueAtTime(320, t);
+      waveF.frequency.exponentialRampToValueAtTime(1100 + Math.random() * 700, t + rise);
+      waveF.frequency.setTargetAtTime(320, t + rise, dur * 0.3);
+      if (pan) pan.pan.setTargetAtTime((Math.random() - 0.5) * 0.7, t, dur * 0.3);
+      t += dur;
+    }
+    master.gain.setTargetAtTime(0.8, now, 1.2); // fade in
+    src.start();
+    waves = { ac, src, master };
+  } catch (e) {
+    waves = null;
+  }
+}
+
+/** Fade the waves out over about `fade` seconds. */
+function stopWaves(fade = 1.5) {
+  if (!waves) return;
+  const { ac, src, master } = waves;
+  waves = null;
+  try {
+    const now = ac.currentTime;
+    master.gain.cancelScheduledValues(now);
+    master.gain.setValueAtTime(master.gain.value, now);
+    master.gain.setTargetAtTime(0.0001, now, Math.max(0.01, fade / 4));
+    src.stop(now + fade + 0.1);
+  } catch (e) {
+    /* already stopped */
+  }
+}
+
+Object.assign(__m, { preloadVoice, sayBreath, startWaves, stopWaves });
+},
+/* js/views/sos.js */ 77: function (__m, __req) {
 // Craving SOS (#/sos): first a reminder of why you're doing this (this morning's reasons), then
 // a 1–4 minute exercise to ride the craving out, then "how is it now?". No food is ever named
 // or shown, and eating anyway is met without blame.
@@ -19997,34 +20171,85 @@ Object.assign(__m, { icsFor });
 // - Stepping back from craving thoughts ("defusion", urge surfing) reduced how much people ate,
 //   though not always the craving itself (Jenkins & Tapper 2014); app-based mindfulness training
 //   reduced craving-related eating (Mason 2018).
-// - Slow breathing and a minute with eyes closed are gentle ways to pause before deciding.
+// - Slow breathing and a minute with eyes closed are gentle ways to pause before deciding. A calm
+//   voice paces the breathing, so it works with eyes closed; the minute comes with the sound of waves.
+// - Keep or let go: your reasons and the craving's usual excuses ("just this once", "I deserve it")
+//   drift down; you keep the reasons and bin the excuses. Spotting permission-giving thoughts is a
+//   core step of CBT for weight loss (Beck), and physically throwing a written thought away made
+//   people rely on it less (Briñol 2013). Only words appear, never food, so it can't feed the picture.
 const { esc, icon } = __req(26);
 const store = __req(25);
 const { valueInfo, reasonLine } = __req(52);
 const { chime, confetti, buzz } = __req(44);
+const { sayBreath, preloadVoice, startWaves, stopWaves } = __req(76);
 
 const TOOLS = {
   puzzle: { emoji: '🧩', title: 'Tile puzzle', min: 3, why: 'A visual puzzle crowds out the picture in your head that keeps the craving going.' },
-  breathe: { emoji: '🌬️', title: 'Slow breathing', min: 1, why: 'Breathe in for 4, out for 6. Slower breathing helps you pause before deciding.' },
-  eyes: { emoji: '😌', title: 'One minute, eyes closed', min: 1, why: 'Close your eyes, let thoughts pass like clouds. A soft chime tells you when the minute is up.' },
+  sort: { emoji: '💛', title: 'Keep or let go', min: 2, why: 'Words drift down. Keep your reasons, throw the craving’s excuses in the bin.' },
+  breathe: { emoji: '🌬️', title: 'Slow breathing', min: 1, why: 'A calm voice guides you: in for 4, out for 6. Slower breathing helps you pause before deciding.' },
+  eyes: { emoji: '😌', title: 'One minute, eyes closed', min: 1, why: 'Close your eyes and listen to the waves. Let thoughts pass like clouds. A soft chime ends the minute.' },
   surf: { emoji: '🌊', title: 'Surf the urge', min: 2, why: 'Cravings rise, peak and fade like a wave. Watch it instead of obeying it.' },
-  picture: { emoji: '🏞️', title: 'Picture a place', min: 2, why: 'Imagining somewhere you love, in detail, takes up the same mental space the craving needs.' },
   walk: { emoji: '🚶', title: 'Walk it off', min: 10, why: 'A brisk walk lowered urges during the walk and for a while after. Even 10 minutes helps.' },
   water: { emoji: '💧', title: 'A glass of water', min: 1, why: 'Thirst can feel like hunger. Drink a full glass slowly, then check in again.' },
 };
 
 const SURF = ['Notice where you feel the craving — mouth, stomach, chest, hands.', 'Rate it from 1 to 10. Just notice the number.', 'Breathe into that spot. You don’t have to do anything about it.', 'Watch it change. Is it stronger, weaker, moving?', 'It’s a wave: it builds, peaks and falls. You’re riding it.', 'Notice: you’ve been feeling it and nothing happened. You chose.'];
-const PICTURE = ['Choose a place you love — a beach, a forest, a room from childhood.', 'What do you see? Colours, light, shapes.', 'What can you hear there?', 'Feel the air on your skin. Warm or cool?', 'Walk a few steps further into it. What’s there?', 'Stay a little longer. Notice how the craving has changed.'];
+
+// Keep or let go: the craving's excuses (never a food) and, mixed in, reasons to keep.
+const EXCUSES = ['Just this once', 'I deserve it', 'Start again Monday', 'Today’s already ruined', 'One won’t hurt', 'Nobody will know', 'I can’t stand this feeling', 'I’ve earned it', 'Too tired to care', 'What’s the point', 'I’ll make up for it later', 'I always give in anyway'];
+const GENERIC_REASONS = ['More energy', 'Sleep better', 'Feel strong', 'Move freely', 'Be proud of myself', 'Feel good in my body', 'A long, healthy life', 'Keep up with the people I love', 'Confidence', 'A calm mind', 'Breathe easier', 'Feel free'];
 
 let tool = null; // running tool id
 let phase = 'pick'; // pick | run | after | done
 let timer = null;
 let endsAt = 0;
 let tiles = [];
+let soundOn = true; // the speaker button on the breathing and eyes-closed screens
+let game = null; // keep or let go: { reasons, queue, words, kept, binned, nextAt, last }
+
+/** Your reasons as short words: today's picks, your saved reasons and your "why", then common ones. */
+function gameReasons(state) {
+  const own = [];
+  const add = (label) => {
+    const l = String(label || '').trim().replace(/[.!]+$/, '');
+    if (l && l.length <= 40 && !own.some((x) => x.toLowerCase() === l.toLowerCase())) own.push(l);
+  };
+  const r = state.reasons?.date === store.today() ? state.reasons : null;
+  for (const v of r?.values || []) if (v !== 'me') add(valueInfo(v)?.label);
+  if (r?.other) add(valueInfo(r.other)?.label);
+  for (const v of state.affirm?.values || []) add(valueInfo(v)?.label);
+  add(state.affirm?.why);
+  for (const g of GENERIC_REASONS) if (own.length < 10) add(g);
+  return own;
+}
+
+const shuffle = (a) => {
+  const x = [...a];
+  for (let i = x.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [x[i], x[j]] = [x[j], x[i]];
+  }
+  return x;
+};
+
+/** The next words to fall: reasons and excuses taking turns, roughly, in a random order. */
+function refill(g) {
+  const rs = shuffle(g.reasons).map((text) => ({ text, kind: 'reason' }));
+  const ex = shuffle(EXCUSES).map((text) => ({ text, kind: 'excuse' }));
+  const out = [];
+  while (rs.length || ex.length) {
+    const first = Math.random() < 0.5 ? rs : ex;
+    const other = first === rs ? ex : rs;
+    if (first.length) out.push(first.shift());
+    if (other.length) out.push(other.shift());
+  }
+  g.queue.push(...out);
+}
 
 function stop() {
   if (timer) clearInterval(timer);
   timer = null;
+  stopWaves();
 }
 
 const mmss = (ms) => {
@@ -20071,21 +20296,197 @@ function runHtml() {
   let body = '';
   if (tool === 'puzzle') body = puzzleHtml();
   else if (tool === 'breathe') body = '<div class="sos-breath" aria-hidden="true"><span></span></div><p class="sos-step" data-breath>Breathe in…</p>';
-  else if (tool === 'eyes') body = '<div class="sos-eyes" aria-hidden="true">😌</div><p class="sos-step">Close your eyes. Let thoughts come and go. You’ll hear a soft chime.</p>';
-  else if (tool === 'surf' || tool === 'picture') body = `<p class="sos-step big" data-prompt>${esc((tool === 'surf' ? SURF : PICTURE)[0])}</p>`;
+  else if (tool === 'eyes') body = '<div class="sos-eyes" aria-hidden="true">😌</div><p class="sos-step">Close your eyes and listen to the waves. Let thoughts come and go. You’ll hear a soft chime.</p>';
+  else if (tool === 'surf') body = `<p class="sos-step big" data-prompt>${esc(SURF[0])}</p>`;
+  else if (tool === 'sort') body = gameHtml();
   else if (tool === 'walk') body = '<div class="sos-eyes" aria-hidden="true">🚶</div><p class="sos-step">Head out the door, at a pace where you can talk but not sing. Come back and tap Done.</p>';
   else if (tool === 'water') body = '<div class="sos-eyes" aria-hidden="true">💧</div><p class="sos-step">Pour a full glass. Sip it slowly, sitting down. Notice how you feel after.</p>';
-  return `<div class="sos-run"><div class="over">${t.emoji} ${esc(t.title)}</div>
+  const speaker = tool === 'breathe' || tool === 'eyes'
+    ? `<button class="sos-sound" data-action="sosSound" aria-pressed="${soundOn}" aria-label="${soundOn ? 'Sound on. Tap to mute' : 'Sound off. Tap to turn on'}">${soundOn ? '🔊' : '🔇'}</button>`
+    : '';
+  return `<div class="sos-run${tool === 'sort' ? ' game' : ''}"><div class="over">${t.emoji} ${esc(t.title)}</div>${speaker}
     <div class="sos-timer" data-timer>${mmss(left)}</div>
     ${body}
     <button class="btn block" data-action="sosDone" style="margin-top:16px">${tool === 'water' || tool === 'walk' ? 'Done' : 'I’m done'}</button></div>`;
+}
+
+// ---------- keep or let go ----------
+function gameHtml() {
+  return `<p class="muted sos-game-help">Tap the words worth keeping. Drag or flick the craving’s excuses into the bin.</p>
+    <div class="sos-arena" data-arena role="group" aria-label="Falling words. Enter keeps a word, Delete bins it.">
+      <p class="sos-hint" data-hint role="status" aria-live="polite"></p>
+      <div class="sos-zone keep" data-zone="keep"><span aria-hidden="true">💛</span> Keep <b data-kept>${game?.kept.length || 0}</b></div>
+      <div class="sos-zone bin" data-zone="bin"><span aria-hidden="true">🗑️</span> Bin <b data-binned>${game?.binned || 0}</b></div>
+    </div>`;
+}
+
+const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+/** Runs the falling words until the arena leaves the page. Survives a re-render: words are redrawn. */
+function runGame(ctx) {
+  const arena = document.querySelector('[data-arena]');
+  if (!arena || !game) return;
+  const sound = ctx.state.game?.sound !== false;
+  const haptic = ctx.state.game?.haptics !== false;
+  const hint = arena.querySelector('[data-hint]');
+  const zone = (k) => arena.querySelector(`[data-zone=${k}]`);
+  let hintTimer = null;
+  const say = (text) => {
+    hint.textContent = text;
+    hint.classList.add('on');
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(() => hint.classList.remove('on'), 2600);
+  };
+  const place = (w) => (w.el.style.transform = `translate(${w.x}px, ${w.y}px)`);
+  const draw = (w) => {
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = `sos-word ${w.kind}`;
+    el.textContent = w.text;
+    el.setAttribute('aria-label', `${w.text}. Enter to keep, Delete to bin.`);
+    arena.appendChild(el);
+    w.el = el;
+    if (w.w == null) {
+      w.w = el.offsetWidth;
+      w.x = Math.max(4, Math.random() * (arena.clientWidth - w.w - 8));
+    }
+    place(w);
+    el.addEventListener('pointerdown', (e) => grab(w, e));
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        keep(w);
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        bin(w);
+      }
+    });
+    el.addEventListener('click', (e) => e.preventDefault());
+  };
+  const remove = (w) => {
+    game.words = game.words.filter((x) => x !== w);
+  };
+  // Fly the word into a zone and drop it there.
+  const flyTo = (w, k) => {
+    remove(w);
+    const z = zone(k).getBoundingClientRect();
+    const a = arena.getBoundingClientRect();
+    const tx = z.left - a.left + z.width / 2 - w.w / 2;
+    const ty = z.top - a.top + z.height / 2 - w.el.offsetHeight / 2;
+    w.el.classList.add(k === 'keep' ? 'kept' : 'binned');
+    w.el.style.transform = `translate(${tx}px, ${ty}px) scale(.3) rotate(${k === 'bin' ? 200 : 0}deg)`;
+    w.el.disabled = true;
+    zone(k).classList.remove('pulse');
+    void zone(k).offsetWidth;
+    zone(k).classList.add('pulse');
+    setTimeout(() => w.el.remove(), reduced() ? 0 : 520);
+  };
+  const keep = (w) => {
+    if (w.kind === 'excuse') {
+      // Gently: that one belongs in the bin.
+      w.el.classList.remove('shake');
+      void w.el.offsetWidth;
+      w.el.classList.add('shake');
+      say('That’s the craving talking. Flick it into the bin.');
+      return;
+    }
+    if (!game.kept.includes(w.text)) game.kept.push(w.text);
+    arena.querySelector('[data-kept]').textContent = game.kept.length;
+    flyTo(w, 'keep');
+    if (sound) chime('tick');
+    if (haptic) buzz(10);
+  };
+  const bin = (w) => {
+    game.binned++;
+    arena.querySelector('[data-binned]').textContent = game.binned;
+    flyTo(w, 'bin');
+    if (w.kind === 'excuse' && game.binned === 1) say('Gone. A thought is just a thought.');
+    if (haptic) buzz([8, 30, 8]);
+  };
+  const grab = (w, e) => {
+    if (w.el.disabled) return;
+    e.preventDefault();
+    w.drag = { x0: e.clientX, y0: e.clientY, wx: w.x, wy: w.y, t0: performance.now(), lx: e.clientX, ly: e.clientY, lt: performance.now(), vx: 0, vy: 0 };
+    w.el.classList.add('held');
+    w.el.setPointerCapture?.(e.pointerId);
+    const move = (ev) => {
+      const d = w.drag;
+      if (!d) return;
+      const now = performance.now();
+      const dt = Math.max(1, now - d.lt);
+      d.vx = (ev.clientX - d.lx) / dt;
+      d.vy = (ev.clientY - d.ly) / dt;
+      d.lx = ev.clientX;
+      d.ly = ev.clientY;
+      d.lt = now;
+      w.x = d.wx + ev.clientX - d.x0;
+      w.y = d.wy + ev.clientY - d.y0;
+      place(w);
+    };
+    const up = (ev) => {
+      w.el.removeEventListener('pointermove', move);
+      w.el.removeEventListener('pointerup', up);
+      w.el.removeEventListener('pointercancel', up);
+      const d = w.drag;
+      w.drag = null;
+      w.el.classList.remove('held');
+      if (!d || ev.type === 'pointercancel') return;
+      const moved = Math.hypot(ev.clientX - d.x0, ev.clientY - d.y0);
+      if (moved < 10 && performance.now() - d.t0 < 600) return keep(w);
+      const over = (k) => {
+        const r = zone(k).getBoundingClientRect();
+        return ev.clientX >= r.left - 20 && ev.clientX <= r.right + 20 && ev.clientY >= r.top - 30 && ev.clientY <= r.bottom + 20;
+      };
+      if (over('bin')) return bin(w);
+      if (over('keep')) return keep(w);
+      const speed = Math.hypot(d.vx, d.vy);
+      if (speed > 0.6) return d.vx < -0.3 && w.kind === 'reason' ? keep(w) : bin(w); // a flick throws it away
+    };
+    w.el.addEventListener('pointermove', move);
+    w.el.addEventListener('pointerup', up);
+    w.el.addEventListener('pointercancel', up);
+  };
+  for (const w of game.words) draw(w);
+  const frame = (now) => {
+    if (!arena.isConnected || !game) return;
+    const dt = Math.min(0.1, (now - (game.last || now)) / 1000);
+    game.last = now;
+    const h = arena.clientHeight;
+    const speed = h / (reduced() ? 16 : 11); // px per second: a word takes ~11 s to fall
+    if (now >= game.nextAt && game.words.length < 5) {
+      if (!game.queue.length) refill(game);
+      const w = { ...game.queue.shift(), y: -40 };
+      game.words.push(w);
+      draw(w);
+      game.nextAt = now + 2200 + Math.random() * 900;
+    }
+    for (const w of [...game.words]) {
+      if (w.drag) continue;
+      w.y += speed * dt;
+      place(w);
+      // Untouched words drift past and fade: thoughts pass by themselves.
+      if (w.y > h - 70) {
+        remove(w);
+        w.el.classList.add('gone');
+        w.el.disabled = true;
+        setTimeout(() => w.el.remove(), 600);
+      }
+    }
+    requestAnimationFrame(frame);
+  };
+  game.last = 0;
+  if (!game.nextAt) game.nextAt = performance.now() + 300;
+  requestAnimationFrame(frame);
 }
 
 __m.default = {
   render(state) {
     if (phase === 'run' && tool) return `<div class="sos-page">${runHtml()}</div>`;
     if (phase === 'after') {
-      return `<div class="sos-page"><h1>How is the craving now?</h1>
+      const kept = tool === 'sort' && game?.kept.length
+        ? `<p class="sos-kicker" style="text-align:center">You kept</p><div class="sos-kept">${game.kept.map((k) => `<span class="sos-chip">💛 ${esc(k)}</span>`).join('')}</div>`
+        : '';
+      return `<div class="sos-page"><h1>How is the craving now?</h1>${kept}
         <div class="sos-after">
           <button class="btn primary large block" data-action="sosResult" data-v="gone">Gone 🎉</button>
           <button class="btn large block" data-action="sosResult" data-v="weaker">Weaker</button>
@@ -20115,18 +20516,19 @@ __m.default = {
     let i = 0;
     let breathIn = true;
     let breathAt = Date.now();
+    if (tool === 'sort') runGame(ctx);
+    if (tool === 'eyes' && soundOn && ctx.state.game?.sound !== false) startWaves(Math.max(5, (endsAt - Date.now()) / 1000) + 5);
     timer = setInterval(() => {
       const el = document.querySelector('[data-timer]');
       if (!el) return stop(); // left the screen
       const left = endsAt - Date.now();
       el.textContent = mmss(left);
-      if (tool === 'surf' || tool === 'picture') {
-        const list = tool === 'surf' ? SURF : PICTURE;
-        const step = Math.min(list.length - 1, Math.floor((TOOLS[tool].min * 60000 - left) / 20000));
+      if (tool === 'surf') {
+        const step = Math.min(SURF.length - 1, Math.floor((TOOLS[tool].min * 60000 - left) / 20000));
         if (step !== i) {
           i = step;
           const p = document.querySelector('[data-prompt]');
-          if (p) p.textContent = list[i];
+          if (p) p.textContent = SURF[i];
         }
       }
       if (tool === 'breathe') {
@@ -20137,6 +20539,7 @@ __m.default = {
           const p = document.querySelector('[data-breath]');
           if (p) p.textContent = breathIn ? 'Breathe in…' : 'And out, slowly…';
           document.querySelector('.sos-breath')?.classList.toggle('out', !breathIn);
+          if (left > 1500 && soundOn && ctx.state.game?.sound !== false) sayBreath(breathIn ? 'in' : 'out');
         }
       }
       if (left <= 0 && tool !== 'walk' && tool !== 'water') {
@@ -20154,6 +20557,12 @@ __m.default = {
       phase = 'run';
       endsAt = Date.now() + TOOLS[tool].min * 60000;
       if (tool === 'puzzle') shuffleTiles();
+      if (tool === 'sort') game = { reasons: gameReasons(ctx.state), queue: [], words: [], kept: [], binned: 0, nextAt: 0, last: 0 };
+      // Started by a tap, so the browser lets sound play now.
+      if (tool === 'breathe' && soundOn && ctx.state.game?.sound !== false) {
+        preloadVoice();
+        setTimeout(() => sayBreath('in'), 300);
+      }
       ctx.rerender();
     },
     sosTile(el, ev, ctx) {
@@ -20168,6 +20577,16 @@ __m.default = {
         phase = 'after';
       }
       ctx.rerender();
+    },
+    sosSound(el, ev, ctx) {
+      soundOn = !soundOn;
+      el.setAttribute('aria-pressed', String(soundOn));
+      el.setAttribute('aria-label', soundOn ? 'Sound on. Tap to mute' : 'Sound off. Tap to turn on');
+      el.textContent = soundOn ? '🔊' : '🔇';
+      if (tool === 'eyes') {
+        if (soundOn && ctx.state.game?.sound !== false) startWaves(Math.max(5, (endsAt - Date.now()) / 1000) + 5);
+        else stopWaves(0.6);
+      }
     },
     sosDone(el, ev, ctx) {
       stop();
@@ -20190,6 +20609,7 @@ __m.default = {
     sosAgain(el, ev, ctx) {
       phase = 'pick';
       tool = null;
+      game = null;
       ctx.rerender();
     },
   },
@@ -20200,11 +20620,12 @@ function resetSos() {
   stop();
   phase = 'pick';
   tool = null;
+  game = null;
 }
 
-Object.assign(__m, { TOOLS, resetSos });
+Object.assign(__m, { TOOLS, EXCUSES, gameReasons, resetSos });
 },
-/* js/views/inbox.js */ 76: function (__m, __req) {
+/* js/views/inbox.js */ 78: function (__m, __req) {
 // Inbox: cheers from friends, people joining your activities and new supporters, newest first.
 // Opening it marks everything as read; new ones show a dot this visit so you can see what came in.
 // Under a cheer: a row of reactions — a thumbs up, a heart, a rocket … One tap, not a reply; the
@@ -20272,7 +20693,7 @@ __m.default = {
 
 Object.assign(__m, { resetInbox });
 },
-/* js/views/you.js */ 77: function (__m, __req) {
+/* js/views/you.js */ 79: function (__m, __req) {
 // You: everything about you and how the app works for you — habits, alarms, account, settings.
 const { esc, icon } = __req(26);
 const store = __req(25);
@@ -20348,7 +20769,7 @@ __m.default = {
 
 Object.assign(__m, {  });
 },
-/* js/views/quicklog.js */ 78: function (__m, __req) {
+/* js/views/quicklog.js */ 80: function (__m, __req) {
 // The (+) in the tab bar: everything you can log, one tap away, from any screen.
 const { esc, icon } = __req(26);
 const store = __req(25);
@@ -20522,7 +20943,7 @@ function keepActForm() {
 
 Object.assign(__m, { quickLogHtml, openQuickLog, quickActions });
 },
-/* js/views/diary.js */ 79: function (__m, __req) {
+/* js/views/diary.js */ 81: function (__m, __req) {
 // Diary: your journey in your own words. Write whenever you like (＋ → Diary, or here); what you answer
 // to the three evening questions (Plan tomorrow, step 1) is kept here too, day by day, newest first.
 // Putting a day into words helps people make sense of it (expressive writing: small but reliable
@@ -20639,7 +21060,7 @@ function resetDiary() {
 
 Object.assign(__m, { diaryActions, resetDiary });
 },
-/* js/views/support.js */ 80: function (__m, __req) {
+/* js/views/support.js */ 82: function (__m, __req) {
 // Supporting someone: the people you follow, what each has chosen to show you, their open
 // activities to join, and a cheer to send. A supporter's account opens here instead of on Today;
 // someone with a plan of their own reaches it from You.
@@ -21022,7 +21443,7 @@ __m.default = {
 
 Object.assign(__m, { setCheerDraft, resetSupport });
 },
-/* js/data/supportguide.js */ 81: function (__m, __req) {
+/* js/data/supportguide.js */ 83: function (__m, __req) {
 // "How to support": a guide for the family and friends of someone who is working on their weight —
 // what to say, what to leave unsaid, and how to help them keep going. Written by the app's owner
 // from the research listed at the end (SOURCES); shown to supporters from their page
@@ -21206,7 +21627,7 @@ const SENDABLE = GUIDE.flatMap((s) => s.blocks).filter((b) => b.send && !b.note)
 
 Object.assign(__m, { GUIDE_TITLE, GUIDE_LEAD, GUIDE, SOURCES_NOTE, SOURCES, SENDABLE });
 },
-/* js/views/supportguide.js */ 82: function (__m, __req) {
+/* js/views/supportguide.js */ 84: function (__m, __req) {
 // "How to support": the guide a supporter reads — what to say, what to leave unsaid, how to help
 // someone keep going (js/data/supportguide.js). Opened with the big button on a supporter's page;
 // anyone with the address can read it, account or not. Opened from a person's page it knows who
@@ -21214,8 +21635,8 @@ Object.assign(__m, { GUIDE_TITLE, GUIDE_LEAD, GUIDE, SOURCES_NOTE, SOURCES, SEND
 const { esc, icon } = __req(26);
 const account = __req(37);
 const support = __req(38);
-const { GUIDE, GUIDE_TITLE, GUIDE_LEAD, SOURCES, SOURCES_NOTE } = __req(81);
-const { setCheerDraft } = __req(80);
+const { GUIDE, GUIDE_TITLE, GUIDE_LEAD, SOURCES, SOURCES_NOTE } = __req(83);
+const { setCheerDraft } = __req(82);
 
 const GUIDE_ROUTE = 'how-to-support';
 
@@ -21301,7 +21722,7 @@ __m.default = {
 
 Object.assign(__m, { GUIDE_ROUTE });
 },
-/* js/views/supporters.js */ 83: function (__m, __req) {
+/* js/views/supporters.js */ 85: function (__m, __req) {
 // Supporters (You → Supporters): the people who follow you with a supporter account, and what they
 // may see. You set a default — every new supporter starts with exactly that — and then change the
 // switches for one person where you like. Changing the default later doesn't change anyone who is
@@ -21484,7 +21905,7 @@ __m.default = {
 
 Object.assign(__m, { resetSupporters });
 },
-/* js/app.js */ 84: function (__m, __req) {
+/* js/app.js */ 86: function (__m, __req) {
 // Habit Lab — app shell: routing, persistence and event delegation.
 const store = __req(25);
 const { icon, formData } = __req(26);
@@ -21510,14 +21931,14 @@ const { calendarActions } = __req(50);
 const { ritualActions } = __req(57);
 const joinView = __req(74).default;
 const planView = __req(57).default;
-const sosView = __req(75).default;
-const { resetSos } = __req(75);
+const sosView = __req(77).default;
+const { resetSos } = __req(77);
 const { organActions } = __req(73);
 const { setOwnHabits } = __req(15);
 const { setOwnFoods } = __req(18);
 const accountView = __req(39).default;
-const inboxView = __req(76).default;
-const { resetInbox } = __req(76);
+const inboxView = __req(78).default;
+const { resetInbox } = __req(78);
 const { afterLogin } = __req(39);
 const account = __req(37);
 const { organById } = __req(19);
@@ -21532,16 +21953,16 @@ const notify = __req(68);
 const { closeSheet } = __req(42);
 const { sheetActions } = __req(48);
 const { daySummary, readDay } = __req(29);
-const youView = __req(77).default;
-const { openQuickLog, quickActions } = __req(78);
+const youView = __req(79).default;
+const { openQuickLog, quickActions } = __req(80);
 const { logPlannedActivity } = __req(45);
-const diaryView = __req(79).default;
-const { diaryActions, resetDiary } = __req(79);
-const supportView = __req(80).default;
-const supportGuideView = __req(82).default;
-const { resetSupport } = __req(80);
-const supportersView = __req(83).default;
-const { resetSupporters } = __req(83);
+const diaryView = __req(81).default;
+const { diaryActions, resetDiary } = __req(81);
+const supportView = __req(82).default;
+const supportGuideView = __req(84).default;
+const { resetSupport } = __req(82);
+const supportersView = __req(85).default;
+const { resetSupporters } = __req(85);
 const { enterSupporter } = __req(39);
 const support = __req(38);
 const update = __req(60);
@@ -22108,5 +22529,5 @@ function __req(id) {
   __defs[id](m, __req);
   return m;
 }
-__req(84);
+__req(86);
 })();</script>
