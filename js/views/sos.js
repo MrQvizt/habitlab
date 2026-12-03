@@ -13,10 +13,10 @@
 //   reduced craving-related eating (Mason 2018).
 // - Slow breathing and a minute with eyes closed are gentle ways to pause before deciding. A calm
 //   voice paces the breathing, so it works with eyes closed; the minute comes with the sound of waves.
-// - Keep or let go: your reasons and the craving's usual excuses ("just this once", "I deserve it")
-//   drift down; you keep the reasons and bin the excuses. Spotting permission-giving thoughts is a
-//   core step of CBT for weight loss (Beck), and physically throwing a written thought away made
-//   people rely on it less (Briñol 2013). Only words appear, never food, so it can't feed the picture.
+// - Catch your reasons: only good things drift down (your reasons, what you're gaining, kind words);
+//   you catch the ones that matter and a plant grows. Picturing the good future you're working
+//   towards (episodic future thinking) made people less impulsive and eat less when food was freely available
+//   (Daniel, Stanton & Epstein 2013). Nothing negative and no food is ever shown.
 import { esc, icon } from '../ui/dom.js';
 import * as store from '../store.js';
 import { valueInfo, reasonLine } from '../data/affirmations.js';
@@ -25,7 +25,7 @@ import { sayBreath, preloadVoice, startWaves, stopWaves } from '../ui/calm-sound
 
 export const TOOLS = {
   puzzle: { emoji: '🧩', title: 'Tile puzzle', min: 3, why: 'A visual puzzle crowds out the picture in your head that keeps the craving going.' },
-  sort: { emoji: '💛', title: 'Keep or let go', min: 2, why: 'Words drift down. Keep your reasons, throw the craving’s excuses in the bin.' },
+  sort: { emoji: '🌱', title: 'Catch your reasons', min: 2, why: 'Your reasons drift down like leaves. Catch the ones that matter to you and watch your plant grow.' },
   breathe: { emoji: '🌬️', title: 'Slow breathing', min: 1, why: 'A calm voice guides you: in for 4, out for 6. Slower breathing helps you pause before deciding.' },
   eyes: { emoji: '😌', title: 'One minute, eyes closed', min: 1, why: 'Close your eyes and listen to the waves. Let thoughts pass like clouds. A soft chime ends the minute.' },
   surf: { emoji: '🌊', title: 'Surf the urge', min: 2, why: 'Cravings rise, peak and fade like a wave. Watch it instead of obeying it.' },
@@ -35,9 +35,11 @@ export const TOOLS = {
 
 const SURF = ['Notice where you feel the craving — mouth, stomach, chest, hands.', 'Rate it from 1 to 10. Just notice the number.', 'Breathe into that spot. You don’t have to do anything about it.', 'Watch it change. Is it stronger, weaker, moving?', 'It’s a wave: it builds, peaks and falls. You’re riding it.', 'Notice: you’ve been feeling it and nothing happened. You chose.'];
 
-// Keep or let go: the craving's excuses (never a food) and, mixed in, reasons to keep.
-export const EXCUSES = ['Just this once', 'I deserve it', 'Start again Monday', 'Today’s already ruined', 'One won’t hurt', 'Nobody will know', 'I can’t stand this feeling', 'I’ve earned it', 'Too tired to care', 'What’s the point', 'I’ll make up for it later', 'I always give in anyway'];
+// Catch your reasons: only good words. Common reasons top up your own; kind words are mixed in.
 const GENERIC_REASONS = ['More energy', 'Sleep better', 'Feel strong', 'Move freely', 'Be proud of myself', 'Feel good in my body', 'A long, healthy life', 'Keep up with the people I love', 'Confidence', 'A calm mind', 'Breathe easier', 'Feel free'];
+export const KIND_WORDS = ['I can do this', 'One choice at a time', 'I’m worth it', 'I’m getting stronger', 'This feeling will pass', 'I’m proud of me', 'Future me says thanks', 'Calm and in charge'];
+const PLANT = ['🌱', '🌿', '🪴', '🌳', '🌸'];
+const plantFor = (n) => PLANT[n >= 8 ? 4 : n >= 5 ? 3 : n >= 3 ? 2 : n >= 1 ? 1 : 0];
 
 let tool = null; // running tool id
 let phase = 'pick'; // pick | run | after | done
@@ -45,7 +47,7 @@ let timer = null;
 let endsAt = 0;
 let tiles = [];
 let soundOn = true; // the speaker button on the breathing and eyes-closed screens
-let game = null; // keep or let go: { reasons, queue, words, kept, binned, nextAt, last }
+let game = null; // catch your reasons: { reasons, queue, words, kept, nextAt, last }
 
 /** Your reasons as short words: today's picks, your saved reasons and your "why", then common ones. */
 export function gameReasons(state) {
@@ -72,18 +74,13 @@ const shuffle = (a) => {
   return x;
 };
 
-/** The next words to fall: reasons and excuses taking turns, roughly, in a random order. */
+/** The next words to fall: your reasons, with a kind word after every two or three. */
 function refill(g) {
-  const rs = shuffle(g.reasons).map((text) => ({ text, kind: 'reason' }));
-  const ex = shuffle(EXCUSES).map((text) => ({ text, kind: 'excuse' }));
-  const out = [];
-  while (rs.length || ex.length) {
-    const first = Math.random() < 0.5 ? rs : ex;
-    const other = first === rs ? ex : rs;
-    if (first.length) out.push(first.shift());
-    if (other.length) out.push(other.shift());
-  }
-  g.queue.push(...out);
+  const kind = shuffle(KIND_WORDS);
+  shuffle(g.reasons).forEach((text, i) => {
+    g.queue.push({ text, kind: 'reason' });
+    if (i % 2 === 1 && kind.length) g.queue.push({ text: kind.shift(), kind: 'kind' });
+  });
 }
 
 function stop() {
@@ -150,13 +147,13 @@ function runHtml() {
     <button class="btn block" data-action="sosDone" style="margin-top:16px">${tool === 'water' || tool === 'walk' ? 'Done' : 'I’m done'}</button></div>`;
 }
 
-// ---------- keep or let go ----------
+// ---------- catch your reasons ----------
 function gameHtml() {
-  return `<p class="muted sos-game-help">Tap the words worth keeping. Drag or flick the craving’s excuses into the bin.</p>
-    <div class="sos-arena" data-arena role="group" aria-label="Falling words. Enter keeps a word, Delete bins it.">
+  const n = game?.kept.length || 0;
+  return `<p class="muted sos-game-help">Tap the words that matter to you, or drag them to your plant.</p>
+    <div class="sos-arena" data-arena role="group" aria-label="Falling words. Press Enter on a word to catch it.">
       <p class="sos-hint" data-hint role="status" aria-live="polite"></p>
-      <div class="sos-zone keep" data-zone="keep"><span aria-hidden="true">💛</span> Keep <b data-kept>${game?.kept.length || 0}</b></div>
-      <div class="sos-zone bin" data-zone="bin"><span aria-hidden="true">🗑️</span> Bin <b data-binned>${game?.binned || 0}</b></div>
+      <div class="sos-zone plant" data-zone="plant"><span data-plant aria-hidden="true">${plantFor(n)}</span> <b data-kept>${n}</b></div>
     </div>`;
 }
 
@@ -169,7 +166,7 @@ function runGame(ctx) {
   const sound = ctx.state.game?.sound !== false;
   const haptic = ctx.state.game?.haptics !== false;
   const hint = arena.querySelector('[data-hint]');
-  const zone = (k) => arena.querySelector(`[data-zone=${k}]`);
+  const plant = arena.querySelector('[data-zone=plant]');
   let hintTimer = null;
   const say = (text) => {
     hint.textContent = text;
@@ -178,12 +175,38 @@ function runGame(ctx) {
     hintTimer = setTimeout(() => hint.classList.remove('on'), 2600);
   };
   const place = (w) => (w.el.style.transform = `translate(${w.x}px, ${w.y}px)`);
+  const remove = (w) => {
+    game.words = game.words.filter((x) => x !== w);
+  };
+  const keep = (w) => {
+    if (w.el.disabled) return;
+    remove(w);
+    if (!game.kept.includes(w.text)) game.kept.push(w.text);
+    const n = game.kept.length;
+    arena.querySelector('[data-kept]').textContent = n;
+    const grew = plantFor(n) !== plantFor(n - 1);
+    arena.querySelector('[data-plant]').textContent = plantFor(n);
+    // Fly into the plant.
+    const z = plant.getBoundingClientRect();
+    const a = arena.getBoundingClientRect();
+    w.el.classList.add('kept');
+    w.el.disabled = true;
+    w.el.style.transform = `translate(${z.left - a.left + z.width / 2 - w.w / 2}px, ${z.top - a.top + z.height / 2 - w.el.offsetHeight / 2}px) scale(.3)`;
+    plant.classList.remove('pulse');
+    void plant.offsetWidth;
+    plant.classList.add('pulse');
+    setTimeout(() => w.el.remove(), reduced() ? 0 : 520);
+    // A moment to picture it: future thinking is what makes this work.
+    say(w.kind === 'reason' ? `Picture it: ${w.text.charAt(0).toLowerCase() + w.text.slice(1)}.` : `${w.text}.`);
+    if (sound) chime(grew ? 'lucky' : 'tick');
+    if (haptic) buzz(grew ? [10, 40, 10] : 10);
+  };
   const draw = (w) => {
     const el = document.createElement('button');
     el.type = 'button';
     el.className = `sos-word ${w.kind}`;
     el.textContent = w.text;
-    el.setAttribute('aria-label', `${w.text}. Enter to keep, Delete to bin.`);
+    el.setAttribute('aria-label', `${w.text}. Press Enter to catch it.`);
     arena.appendChild(el);
     w.el = el;
     if (w.w == null) {
@@ -196,69 +219,19 @@ function runGame(ctx) {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         keep(w);
-      } else if (e.key === 'Delete' || e.key === 'Backspace') {
-        e.preventDefault();
-        bin(w);
       }
     });
     el.addEventListener('click', (e) => e.preventDefault());
   };
-  const remove = (w) => {
-    game.words = game.words.filter((x) => x !== w);
-  };
-  // Fly the word into a zone and drop it there.
-  const flyTo = (w, k) => {
-    remove(w);
-    const z = zone(k).getBoundingClientRect();
-    const a = arena.getBoundingClientRect();
-    const tx = z.left - a.left + z.width / 2 - w.w / 2;
-    const ty = z.top - a.top + z.height / 2 - w.el.offsetHeight / 2;
-    w.el.classList.add(k === 'keep' ? 'kept' : 'binned');
-    w.el.style.transform = `translate(${tx}px, ${ty}px) scale(.3) rotate(${k === 'bin' ? 200 : 0}deg)`;
-    w.el.disabled = true;
-    zone(k).classList.remove('pulse');
-    void zone(k).offsetWidth;
-    zone(k).classList.add('pulse');
-    setTimeout(() => w.el.remove(), reduced() ? 0 : 520);
-  };
-  const keep = (w) => {
-    if (w.kind === 'excuse') {
-      // Gently: that one belongs in the bin.
-      w.el.classList.remove('shake');
-      void w.el.offsetWidth;
-      w.el.classList.add('shake');
-      say('That’s the craving talking. Flick it into the bin.');
-      return;
-    }
-    if (!game.kept.includes(w.text)) game.kept.push(w.text);
-    arena.querySelector('[data-kept]').textContent = game.kept.length;
-    flyTo(w, 'keep');
-    if (sound) chime('tick');
-    if (haptic) buzz(10);
-  };
-  const bin = (w) => {
-    game.binned++;
-    arena.querySelector('[data-binned]').textContent = game.binned;
-    flyTo(w, 'bin');
-    if (w.kind === 'excuse' && game.binned === 1) say('Gone. A thought is just a thought.');
-    if (haptic) buzz([8, 30, 8]);
-  };
   const grab = (w, e) => {
     if (w.el.disabled) return;
     e.preventDefault();
-    w.drag = { x0: e.clientX, y0: e.clientY, wx: w.x, wy: w.y, t0: performance.now(), lx: e.clientX, ly: e.clientY, lt: performance.now(), vx: 0, vy: 0 };
+    const d = { x0: e.clientX, y0: e.clientY, wx: w.x, wy: w.y, t0: performance.now() };
+    w.drag = d;
     w.el.classList.add('held');
     w.el.setPointerCapture?.(e.pointerId);
     const move = (ev) => {
-      const d = w.drag;
-      if (!d) return;
-      const now = performance.now();
-      const dt = Math.max(1, now - d.lt);
-      d.vx = (ev.clientX - d.lx) / dt;
-      d.vy = (ev.clientY - d.ly) / dt;
-      d.lx = ev.clientX;
-      d.ly = ev.clientY;
-      d.lt = now;
+      if (!w.drag) return;
       w.x = d.wx + ev.clientX - d.x0;
       w.y = d.wy + ev.clientY - d.y0;
       place(w);
@@ -267,20 +240,14 @@ function runGame(ctx) {
       w.el.removeEventListener('pointermove', move);
       w.el.removeEventListener('pointerup', up);
       w.el.removeEventListener('pointercancel', up);
-      const d = w.drag;
       w.drag = null;
       w.el.classList.remove('held');
-      if (!d || ev.type === 'pointercancel') return;
+      if (ev.type === 'pointercancel') return;
       const moved = Math.hypot(ev.clientX - d.x0, ev.clientY - d.y0);
-      if (moved < 10 && performance.now() - d.t0 < 600) return keep(w);
-      const over = (k) => {
-        const r = zone(k).getBoundingClientRect();
-        return ev.clientX >= r.left - 20 && ev.clientX <= r.right + 20 && ev.clientY >= r.top - 30 && ev.clientY <= r.bottom + 20;
-      };
-      if (over('bin')) return bin(w);
-      if (over('keep')) return keep(w);
-      const speed = Math.hypot(d.vx, d.vy);
-      if (speed > 0.6) return d.vx < -0.3 && w.kind === 'reason' ? keep(w) : bin(w); // a flick throws it away
+      const r = plant.getBoundingClientRect();
+      const overPlant = ev.clientX >= r.left - 30 && ev.clientX <= r.right + 30 && ev.clientY >= r.top - 40 && ev.clientY <= r.bottom + 20;
+      if ((moved < 10 && performance.now() - d.t0 < 600) || overPlant) keep(w);
+      // Dropped anywhere else: it carries on drifting.
     };
     w.el.addEventListener('pointermove', move);
     w.el.addEventListener('pointerup', up);
@@ -298,13 +265,13 @@ function runGame(ctx) {
       const w = { ...game.queue.shift(), y: -40 };
       game.words.push(w);
       draw(w);
-      game.nextAt = now + 2200 + Math.random() * 900;
+      game.nextAt = now + 2000 + Math.random() * 900;
     }
     for (const w of [...game.words]) {
       if (w.drag) continue;
       w.y += speed * dt;
       place(w);
-      // Untouched words drift past and fade: thoughts pass by themselves.
+      // Uncaught words drift gently away; they'll come round again.
       if (w.y > h - 70) {
         remove(w);
         w.el.classList.add('gone');
@@ -324,7 +291,7 @@ export default {
     if (phase === 'run' && tool) return `<div class="sos-page">${runHtml()}</div>`;
     if (phase === 'after') {
       const kept = tool === 'sort' && game?.kept.length
-        ? `<p class="sos-kicker" style="text-align:center">You kept</p><div class="sos-kept">${game.kept.map((k) => `<span class="sos-chip">💛 ${esc(k)}</span>`).join('')}</div>`
+        ? `<div class="sos-wave" aria-hidden="true">${plantFor(game.kept.length)}</div><p class="sos-kicker" style="text-align:center">You caught</p><div class="sos-kept">${game.kept.map((k) => `<span class="sos-chip">${esc(k)}</span>`).join('')}</div>`
         : '';
       return `<div class="sos-page"><h1>How is the craving now?</h1>${kept}
         <div class="sos-after">
@@ -397,7 +364,7 @@ export default {
       phase = 'run';
       endsAt = Date.now() + TOOLS[tool].min * 60000;
       if (tool === 'puzzle') shuffleTiles();
-      if (tool === 'sort') game = { reasons: gameReasons(ctx.state), queue: [], words: [], kept: [], binned: 0, nextAt: 0, last: 0 };
+      if (tool === 'sort') game = { reasons: gameReasons(ctx.state), queue: [], words: [], kept: [], nextAt: 0, last: 0 };
       // Started by a tap, so the browser lets sound play now.
       if (tool === 'breathe' && soundOn && ctx.state.game?.sound !== false) {
         preloadVoice();
