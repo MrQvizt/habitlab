@@ -1300,6 +1300,34 @@ button.pill { font: inherit; border: 0; cursor: pointer; }
 .sos-tile.t3, .sos-tile.t7 { background: var(--ring-habits); }
 .sos-tile.t4, .sos-tile.t8 { background: color-mix(in srgb, var(--accent) 80%, #000); }
 .sos-after { display: grid; gap: 10px; margin-top: 14px; }
+.quiz { text-align: center; padding-top: 4px; }
+.quiz-dots { display: flex; justify-content: center; gap: 6px; margin: 4px 0 14px; }
+.quiz-dots span { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
+.quiz-dots span.done { background: var(--ring-habits); }
+.quiz-dots span.now { background: var(--accent); width: 22px; border-radius: 999px; }
+.quiz-q { font-size: 1.45rem; line-height: 1.25; margin: 6px 0 18px; }
+.quiz-scale { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.quiz-n { min-height: 56px; border-radius: 14px; border: 1px solid var(--line); font: inherit; font-size: 1.25rem; font-weight: 800; cursor: pointer; color: var(--ink); background: color-mix(in srgb, var(--warm) calc(var(--q) * 45%), var(--surface)); }
+.quiz-n:active { transform: scale(.94); }
+.quiz-anchors { display: flex; justify-content: space-between; margin-top: 8px; font-size: var(--text-xs); color: var(--ink-3); font-weight: 700; }
+.quiz-opts { display: grid; gap: 10px; }
+.quiz-chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.quiz-chip { padding: 10px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; min-height: 44px; }
+.quiz-chip.on { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); border-color: var(--accent); }
+.quiz-res h1 { font-size: 1.4rem; }
+.quiz-bars { display: grid; gap: 6px; margin: 10px 0 14px; text-align: left; }
+.quiz-bar { display: grid; grid-template-columns: 9.5em 1fr 1.6em; align-items: center; gap: 8px; font-size: var(--text-sm); }
+.quiz-bar .lbl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.quiz-bar .track { height: 10px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.quiz-bar .track span { display: block; height: 100%; border-radius: 999px; background: var(--ink-3); }
+.quiz-bar.top .track span { background: var(--warm); }
+.quiz-bar.top { font-weight: 800; }
+.quiz-bar b { text-align: right; font-variant-numeric: tabular-nums; }
+.quiz-fact { text-align: left; padding: 12px 14px; border-radius: 16px; background: color-mix(in srgb, var(--info) 10%, var(--surface)); border: 1px solid var(--line); }
+.quiz-fact p { margin: 4px 0; }
+.quiz-res .sos-tools { text-align: left; }
+.sos-tool.idea { cursor: default; }
+a.sos-tool { text-decoration: none; }
 .sos-run { position: relative; }
 .sos-sound { position: absolute; top: 0; right: 0; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); font-size: 1.2rem; cursor: pointer; }
 .sos-run.game .sos-timer { font-size: 1.6rem; margin: 2px 0 4px; }
@@ -7895,7 +7923,7 @@ function sanitize(s) {
   const rs = s.reasons;
   if (rs && typeof rs === 'object' && ISO.test(rs.date)) s.reasons = { date: rs.date, values: (Array.isArray(rs.values) ? rs.values : []).filter((v) => typeof v === 'string' && v).map((v) => v.slice(0, 40)).slice(0, 20), other: typeof rs.other === 'string' ? rs.other.slice(0, 40) : '' };
   else delete s.reasons;
-  s.cravings = dateMap(s.cravings, (v) => (Array.isArray(v) ? v.filter((c) => c && typeof c === 'object').slice(-30).map((c) => ({ at: typeof c.at === 'string' && /^\d{2}:\d{2}$/.test(c.at) ? c.at : '', tool: typeof c.tool === 'string' ? c.tool.slice(0, 20) : '', result: ['gone', 'weaker', 'still'].includes(c.result) ? c.result : 'weaker' })) : null));
+  s.cravings = dateMap(s.cravings, (v) => (Array.isArray(v) ? v.filter((c) => c && typeof c === 'object').slice(-30).map((c) => ({ at: typeof c.at === 'string' && /^\d{2}:\d{2}$/.test(c.at) ? c.at : '', tool: typeof c.tool === 'string' ? c.tool.slice(0, 20) : '', result: ['gone', 'weaker', 'still'].includes(c.result) ? c.result : 'weaker', ...(typeof c.cause === 'string' && /^[a-z]{2,12}$/.test(c.cause) ? { cause: c.cause } : {}) })) : null));
   // Your calendar events, and your shared-calendar link (id + secret key stay on this device).
   const KINDS = ['walk', 'workout', 'sport', 'outdoors', 'cooking', 'shopping', 'habit', 'work', 'appointment', 'social', 'family', 'errand', 'me', 'other'];
   s.events = (Array.isArray(s.events) ? s.events : []).filter((e) => e && typeof e.id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(e.id) && ISO.test(e.date) && typeof e.title === 'string' && e.title.trim()).slice(-500).map((e) => ({
@@ -16253,6 +16281,18 @@ const S = {
   kemps: ['Kemps & Tiggemann 2014 — mental imagery in food cravings and how to reduce them', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC4284995/'],
   walkcrave: ['Taylor & Oliver 2009 — a brisk walk reduces chocolate urges', 'https://pubmed.ncbi.nlm.nih.gov/18835411/'],
   defusion: ['Jenkins & Tapper 2014 — a brief mindfulness strategy for resisting chocolate', 'https://pubmed.ncbi.nlm.nih.gov/23678870/'],
+  hillcrave: ['Hill 2007 — the psychology of food craving', 'https://doi.org/10.1017/S0029665107005502'],
+  leidy: ['Leidy et al. 2015 — the role of protein in weight loss and maintenance', 'https://doi.org/10.3945/ajcn.114.084038'],
+  water: ['Dennis et al. 2010 — water before meals and weight loss in middle-aged and older adults', 'https://doi.org/10.1038/oby.2009.235'],
+  stress: ['Adam & Epel 2007 — stress, eating and the reward system', 'https://doi.org/10.1016/j.physbeh.2007.04.011'],
+  emotions: ['Macht 2008 — how emotions affect eating: a five-way model', 'https://doi.org/10.1016/j.appet.2007.07.002'],
+  labeling: ['Lieberman et al. 2007 — putting feelings into words', 'https://doi.org/10.1111/j.1467-9280.2007.01916.x'],
+  boredom: ['Moynihan et al. 2015 — eating to escape the bored self', 'https://doi.org/10.3389/fpsyg.2015.00369'],
+  sleepbrain: ['Greer, Goldstein & Walker 2013 — sleep deprivation and food desire in the brain', 'https://doi.org/10.1038/ncomms3259'],
+  sleephormones: ['Spiegel et al. 2004 — short sleep lowers leptin, raises ghrelin and appetite', 'https://doi.org/10.7326/0003-4819-141-11-200412070-00008'],
+  cues: ['Boswell & Kober 2016 — cue reactivity and craving predict eating: meta-analysis', 'https://doi.org/10.1111/obr.12354'],
+  habits: ['Adriaanse et al. 2011 — breaking habits with implementation intentions', 'https://doi.org/10.1177/0146167211399102'],
+  cycle: ['Davidsen, Vistisen & Astrup 2007 — the menstrual cycle and energy balance', 'https://doi.org/10.1038/sj.ijo.0803699'],
   futurethink: ['Daniel, Stanton & Epstein 2013 — episodic future thinking reduces impulsivity and energy intake', 'https://doi.org/10.1177/0956797613488780'],
   gollwitzer: ['Gollwitzer & Sheeran 2006 — implementation intentions', 'https://www.socmot.uni-konstanz.de/publications/implementation-intentions-and-goal-achievement-meta-analysis-effects-and-processes'],
   adriaanse: ['Adriaanse et al. 2011 — if-then plans for diet', 'https://www.socmot.uni-konstanz.de/sites/default/files/adriaanse2011.pdf'],
@@ -16409,9 +16449,10 @@ const LEARN = [
       'A brisk 15-minute walk lowered urges for chocolate during the walk and for a while afterwards.',
       'Stepping back from the thought (“I’m having the thought that I want…”) and watching the urge like a wave reduced how much people ate, even when the craving itself stayed.',
       'Reminding yourself why you’re doing this — your own reasons — is the bridge between the feeling and the choice.',
+      'A craving usually has a cause, and the best fix depends on it. Hunger builds slowly and any food would do; a craving arrives fast and wants one thing. Stress, low mood and strong feelings are the commonest triggers for eating without hunger. Boredom, a short night’s sleep, seeing or smelling food, a time of day you usually snack and, for many women, the days before a period all make cravings stronger.',
       'Picturing the good future you’re working towards helps too. In an experiment, women with overweight who vividly imagined good events in their own future were less impulsive and ate less in a free-eating session than women who recalled recent past events.'],
-    ['skorka', 'kemps', 'walkcrave', 'defusion', 'futurethink'],
-    'The 🌊 Craving button on Today shows this morning’s reasons, then offers a few minutes of a tile puzzle, Catch your reasons (catch the reasons that matter to you as they drift down, and watch a plant grow), slow breathing with a calm voice, a minute with eyes closed to the sound of waves, urge surfing, a walk or a glass of water. No food is ever shown, and eating anyway is met without blame.'),
+    ['skorka', 'kemps', 'walkcrave', 'defusion', 'futurethink', 'hillcrave', 'stress', 'emotions', 'labeling', 'boredom', 'sleepbrain', 'cues', 'habits', 'cycle', 'water', 'leidy', 'sleephormones'],
+    'The 🌊 Craving button on Today shows this morning’s reasons, then offers a Craving check-in (a few quick questions, different each time, that rank what’s most likely behind the craving and suggest what fits), or a few minutes of a tile puzzle, Catch your reasons (catch the reasons that matter to you as they drift down, and watch a plant grow), slow breathing with a calm voice, a minute with eyes closed to the sound of waves, urge surfing, a walk or a glass of water. No food is ever shown, and eating anyway is met without blame.'),
   C('plan_ahead', 'Habits & mindset', 'Plan tomorrow tonight',
     'Deciding when, where and how you’ll do something makes it far more likely to happen.',
     ['“If it’s 7:30 and I’m at the lake, I’ll walk the loop” is an implementation intention. Across 94 studies, making plans like this had a medium-to-large effect on actually following through (d ≈ 0.65).',
@@ -20037,7 +20078,276 @@ __m.default = {
 
 Object.assign(__m, { icsFor });
 },
-/* js/data/voice-clips.js */ 75: function (__m, __req) {
+/* js/data/craving-quiz.js */ 75: function (__m, __req) {
+// Craving check-in: a short quiz that looks for what's really behind a craving, then suggests
+// something that fits. Each driver below is one with good evidence that it sets off cravings or
+// eating without hunger; the suggestion for each is what the research says helps.
+//
+// - Hunger vs craving: hunger builds slowly and any food would do; a craving comes on fast and
+//   wants something specific (Hill 2007). Protein and fibre keep you full longest (Leidy 2015).
+// - Thirst: drinking water before meals helped people eat less and lose more weight (Dennis 2010).
+// - Stress: raises cortisol and pushes people towards high-fat, high-sugar food (Adam & Epel 2007).
+// - Low mood and strong feelings: the commonest reason for eating without hunger (Macht 2008);
+//   putting a feeling into words calms the brain's alarm response (Lieberman 2007).
+// - Boredom: people eat more when bored, to escape the feeling (Moynihan 2015).
+// - Short sleep: shifts hunger hormones (Spiegel 2004) and makes the brain's reward areas react
+//   more to high-calorie food (Greer 2013).
+// - Cues: seeing or smelling food, or an ad, sets off cravings that predict eating
+//   (Boswell & Kober 2016).
+// - Habit: a time or place you usually snack becomes the cue; if-then plans break the link
+//   (Adriaanse 2011).
+// - Menstrual cycle: appetite and intake rise a little before a period (Davidsen 2007).
+//
+// To feel fresh each time, every question has several wordings, only some drivers are asked
+// (the rest are offered as quick taps at the end), the order changes, a high answer can lead
+// to a follow-up question, and the facts and suggestions are drawn from several of each.
+// No food is ever named.
+
+/** Suggestions. `tool` starts that SOS tool; `href` opens a screen; otherwise it's a plain idea. */
+const A = {
+  breathe: { tool: 'breathe', text: 'Slow breathing with a calm voice, 1 minute' },
+  eyes: { tool: 'eyes', text: 'One minute, eyes closed, with the sound of waves' },
+  walk: { tool: 'walk', text: 'A brisk 10-minute walk' },
+  water: { tool: 'water', text: 'Drink a full glass of water, slowly' },
+  puzzle: { tool: 'puzzle', text: 'A 3-minute tile puzzle to fill your mind’s eye' },
+  game: { tool: 'sort', text: 'Catch your reasons, the 2-minute game' },
+  surf: { tool: 'surf', text: 'Surf the urge: watch it rise and fall' },
+  meals: { href: '#/meals', text: 'Have the next snack or meal from your plan' },
+};
+
+const DRIVERS = {
+  hunger: {
+    label: 'Hunger',
+    emoji: '🍽️',
+    ask: ['How hungry is your stomach right now?', 'If any plain, filling food were in front of you, how much would you want it?', 'How empty does your stomach feel?'],
+    low: 'Not at all',
+    high: 'Very',
+    core: true,
+    follow: {
+      ask: 'When did you last eat a proper meal?',
+      options: [['Under 2 hours ago', -3], ['2–4 hours ago', 0], ['More than 4 hours ago', 3], ['I’ve barely eaten today', 4]],
+    },
+    headline: ['It looks like your body actually needs food.', 'This might be real hunger, not just a craving.', 'Your tank looks low.'],
+    facts: ['Real hunger builds slowly and almost any food would do. A craving arrives fast and wants one particular thing.', 'Protein and fibre keep you full the longest, so a snack with both settles hunger better than something quick.', 'Going long without eating makes the pull towards quick, rich food stronger. Eating on time is a craving-prevention tool.'],
+    actions: [A.meals, A.water],
+    src: ['hillcrave', 'leidy'],
+  },
+  thirst: {
+    label: 'Thirst',
+    emoji: '💧',
+    ask: ['How long since you last drank something?'],
+    choice: [['Within the last hour', 1], ['A couple of hours', 5], ['Can’t remember', 8]],
+    headline: ['You might be thirsty.', 'Your body could do with some water.'],
+    facts: ['Thirst and hunger can feel alike. In a 12-week trial, people who drank water before meals ate less and lost more weight.'],
+    actions: [A.water, A.walk],
+    src: ['water'],
+  },
+  stress: {
+    label: 'Stress',
+    emoji: '😣',
+    ask: ['How stressed or tense do you feel?', 'How much pressure are you under right now?', 'How wound up does your body feel?'],
+    low: 'Calm',
+    high: 'Very stressed',
+    core: true,
+    follow: {
+      ask: 'Is the stress about something you can do something about today?',
+      options: [['Yes, there’s a next step', 0], ['Not really', 1], ['I don’t know', 0]],
+      key: 'actionable',
+    },
+    headline: ['Stress seems to be the loudest thing right now.', 'You sound under pressure.', 'Your stress level is high.'],
+    facts: ['Stress raises cortisol, and stressed people reach for richer, sweeter food. It’s your brain looking for quick comfort, not your body needing fuel.', 'A craving under stress is often a request for relief. Breathing slowly or moving gives relief without the after-effects.', 'A short brisk walk lowers both stress and cravings, during the walk and for a while after.'],
+    actions: [A.breathe, A.walk, { text: 'Write down the one thing stressing you most, and the smallest next step' }],
+    src: ['stress', 'walkcrave'],
+  },
+  sad: {
+    label: 'Low mood',
+    emoji: '😔',
+    ask: ['How low or sad do you feel?', 'How heavy does your mood feel right now?', 'How down are you today?'],
+    low: 'Fine',
+    high: 'Very low',
+    follow: {
+      ask: 'Do you feel lonely, too?',
+      options: [['Yes', 2], ['A bit', 1], ['No', 0]],
+    },
+    headline: ['Your mood seems low right now.', 'It sounds like you’re feeling down.', 'Something is weighing on you.'],
+    facts: ['Low mood is one of the commonest reasons people eat when they aren’t hungry. Food gives a short lift, then the feeling comes back.', 'Being kind to yourself after a hard moment, the way you would to a friend, helps you get back on track faster than being strict.', 'Connection is one of the strongest mood lifters there is. Even a short message counts.'],
+    actions: [{ text: 'Message or call someone you like, even just to say hi' }, A.eyes, { text: 'Step outside for some daylight for five minutes' }],
+    src: ['emotions'],
+  },
+  stirred: {
+    label: 'Stirred-up feelings',
+    emoji: '🌪️',
+    ask: ['Did someone or something stir up a strong feeling in you today?', 'How much is a feeling like anger, hurt or worry buzzing in you?', 'How churned up do you feel inside?'],
+    low: 'Not at all',
+    high: 'Very much',
+    follow: {
+      ask: 'Which word fits best?',
+      options: [['Angry', 0], ['Hurt', 0], ['Worried', 0], ['Embarrassed', 0], ['Something else', 0]],
+      key: 'feeling',
+    },
+    headline: ['A strong feeling seems to be driving this.', 'Something stirred you up.', 'There’s a big feeling in the way.'],
+    facts: ['Putting a feeling into words (“I feel angry”) calms the brain’s alarm centre. Naming it really does take some of the heat out.', 'Eating to calm a feeling works for a few minutes. Naming the feeling and letting it move through works for longer.'],
+    actions: [{ text: 'Say it or write it: “I feel ___ because ___.”' }, A.breathe, A.surf],
+    src: ['labeling', 'emotions'],
+  },
+  bored: {
+    label: 'Boredom',
+    emoji: '🥱',
+    ask: ['How bored are you right now?', 'How restless or under-occupied do you feel?', 'Is there a “nothing to do” feeling?'],
+    low: 'Busy',
+    high: 'Very bored',
+    headline: ['Boredom looks like the main trigger.', 'You might just be under-stimulated.', 'This one smells like boredom.'],
+    facts: ['People eat more when they’re bored, partly to escape the empty feeling. Something absorbing works better than food.', 'Tasks that use your mind’s eye, like a visual puzzle, crowd out the pictures a craving runs on.'],
+    actions: [A.puzzle, A.game, { text: 'Pick one 10-minute task you’ve been putting off and start it' }],
+    src: ['boredom', 'skorka'],
+  },
+  tired: {
+    label: 'Tiredness',
+    emoji: '😴',
+    ask: ['How tired are you?', 'How much energy do you have right now? (10 = none at all)', 'How heavy are your eyelids?'],
+    low: 'Wide awake',
+    high: 'Exhausted',
+    follow: {
+      ask: 'How did you sleep last night?',
+      options: [['Well', -2], ['Okay', 0], ['Badly or too little', 3]],
+    },
+    headline: ['Tiredness could be behind this.', 'Your body may want rest, not food.', 'Low energy is talking.'],
+    facts: ['After a short night, the brain’s reward areas react more strongly to high-calorie foods, and hunger hormones shift towards wanting more.', 'When you’re tired, the craving is often for energy. A rest, fresh air or water can give some of that back.'],
+    actions: [{ text: 'Rest for 10 minutes: lie down or close your eyes' }, A.eyes, { text: 'Plan an early night tonight' }],
+    src: ['sleepbrain', 'sleephormones'],
+  },
+  cue: {
+    label: 'Something you saw',
+    emoji: '👀',
+    ask: ['Did you just see, smell or hear about something tasty?', 'How much did something around you (an ad, a smell, someone eating) set this off?'],
+    low: 'No',
+    high: 'Yes, clearly',
+    headline: ['Something around you probably set this off.', 'This craving likely came from a cue.', 'Your surroundings started this one.'],
+    facts: ['Seeing or smelling food, or even an ad, sets off a real craving. It’s a reflex, not a sign you need anything.', 'Cue cravings fade fastest when the cue is gone. Out of sight really helps.'],
+    actions: [{ text: 'Move away from it: another room, or put it out of sight' }, A.puzzle, A.walk],
+    src: ['cues'],
+  },
+  habit: {
+    label: 'Habit',
+    emoji: '🔁',
+    ask: ['Is this a time or place where you usually snack?', 'How much does this feel like routine rather than a need?'],
+    low: 'Not at all',
+    high: 'Totally',
+    headline: ['This looks like a habit more than a need.', 'Your routine may be talking.', 'It’s “that time” again, it seems.'],
+    facts: ['If you often snack at a certain time or place, your brain learns to expect it, and the craving shows up on cue.', 'An if-then plan (“If it’s 3 pm, then I go for a short walk”) breaks the habit link better than willpower.'],
+    actions: [A.surf, { text: 'Make an if-then plan: “If it’s this time again, then I’ll ___.”' }, A.walk],
+    src: ['habits'],
+  },
+  cycle: {
+    label: 'Your cycle',
+    emoji: '🌙',
+    ask: ['Is your period due in the next week or so?'],
+    choice: [['Yes', 7], ['Not sure', 3], ['No, or not relevant', 0]],
+    female: true,
+    headline: ['Your cycle may be part of this.', 'It could be that time of the month.'],
+    facts: ['Many women get stronger cravings in the days before their period, and appetite rises a little then. It’s physiology, not weakness.'],
+    actions: [A.meals, A.eyes, { text: 'Be extra kind to yourself today' }],
+    src: ['cycle'],
+  },
+};
+
+const pick = (arr, rnd) => arr[Math.floor(rnd() * arr.length) % arr.length];
+const shuffle = (arr, rnd) => {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+};
+
+/**
+ * This time's questions: the core ones (hunger, stress), three or four others in a random order,
+ * then quick taps for the rest. Each question gets one of its wordings.
+ */
+function buildQuiz(state = {}, rnd = Math.random) {
+  const female = state.profile?.sex !== 'male';
+  const ids = Object.keys(DRIVERS).filter((id) => !DRIVERS[id].female || female);
+  const core = ids.filter((id) => DRIVERS[id].core);
+  const rest = shuffle(ids.filter((id) => !DRIVERS[id].core), rnd);
+  const n = 3 + Math.floor(rnd() * 2);
+  const asked = shuffle([...core, ...rest.slice(0, n)], rnd);
+  // Hunger first or second: it's the one to rule in or out early.
+  const h = asked.indexOf('hunger');
+  if (h > 1) [asked[h], asked[1]] = [asked[1], asked[h]];
+  const steps = asked.map((id) => ({ id, kind: DRIVERS[id].choice ? 'choice' : 'scale', text: pick(DRIVERS[id].ask, rnd) }));
+  const extra = rest.slice(n);
+  if (extra.length) steps.push({ kind: 'chips', ids: extra, text: pick(['Anything else going on?', 'Any of these, too?', 'Last one: do any of these fit?'], rnd) });
+  return steps;
+}
+
+/** The follow-up for a driver, if its answer is high enough to ask it. */
+function followUp(id, value) {
+  const f = DRIVERS[id]?.follow;
+  return f && value >= 6 ? { id, kind: 'follow', text: f.ask, options: f.options } : null;
+}
+
+/**
+ * Scores 0–10 per driver from the answers: { [id]: { value, follow?: index, chip?: true } }.
+ * A follow-up nudges the score; a chip ticked at the end counts as a 6.
+ */
+function score(answers = {}) {
+  const out = [];
+  for (const [id, a] of Object.entries(answers)) {
+    const d = DRIVERS[id];
+    if (!d) continue;
+    let v = a.chip ? 6 : Number(a.value) || 0;
+    if (a.follow != null && d.follow?.options[a.follow]) v += d.follow.options[a.follow][1];
+    out.push({ id, v: Math.max(0, Math.min(10, v)) });
+  }
+  return out.sort((a, b) => b.v - a.v);
+}
+
+/**
+ * What to tell you: the top driver (and a close second), one fact for each, and two or three
+ * suggestions. Nothing high → it's probably a passing craving; surf it or play.
+ */
+function result(answers, rnd = Math.random) {
+  const ranked = score(answers);
+  const top = ranked.filter((r) => r.v >= 6);
+  if (!top.length) {
+    return {
+      ranked,
+      main: null,
+      headline: pick(['Nothing big stands out.', 'No clear trigger this time.', 'Your body and mood look fairly steady.'], rnd),
+      fact: pick(['That usually means a passing craving. Cravings rise, peak and fade within minutes, even if you do nothing.', 'A craving with no clear cause is like a wave: it builds, peaks and falls. You only have to ride it out.'], rnd),
+      actions: [A.surf, A.game, A.water],
+    };
+  }
+  const main = top[0];
+  const second = top[1] && main.v - top[1].v <= 2 ? top[1] : null;
+  const d = DRIVERS[main.id];
+  const seen = new Set();
+  const actions = [];
+  for (const x of [...shuffle(d.actions, rnd), ...(second ? shuffle(DRIVERS[second.id].actions, rnd) : [])]) {
+    const k = x.tool || x.href || x.text;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    actions.push(x);
+    if (actions.length === 3) break;
+  }
+  // Recent meal + hungry feeling: say plainly it's probably a craving.
+  const ateRecently = main.id === 'hunger' && answers.hunger?.follow === 0;
+  return {
+    ranked,
+    main: main.id,
+    second: second?.id || null,
+    headline: ateRecently ? 'You ate recently, so this is more likely a craving than hunger.' : pick(d.headline, rnd),
+    fact: pick(d.facts, rnd),
+    secondFact: second ? pick(DRIVERS[second.id].facts, rnd) : null,
+    actions,
+    src: [...d.src, ...(second ? DRIVERS[second.id].src : [])],
+  };
+}
+
+Object.assign(__m, { DRIVERS, buildQuiz, followUp, score, result });
+},
+/* js/data/voice-clips.js */ 76: function (__m, __req) {
 // Spoken cues for the slow-breathing exercise ("Breathe in…", "Breathe out…"), as small MP3s.
 // Recorded once with the Piper text-to-speech engine and its LJSpeech voice (public domain), so they
 // play the same in the browser and inside the Android app, offline, with no speech engine needed.
@@ -20050,12 +20360,12 @@ const VOICE = {
 
 Object.assign(__m, { VOICE });
 },
-/* js/ui/calm-sounds.js */ 76: function (__m, __req) {
+/* js/ui/calm-sounds.js */ 77: function (__m, __req) {
 // Sounds for the craving exercises: a calm voice for slow breathing and the sound of waves for the
 // minute with eyes closed. Both are made on the device (the voice clips are embedded, the waves are
 // synthesized from filtered noise), so they work offline, on the web and in the Android app.
 const { audioContext } = __req(44);
-const { VOICE } = __req(75);
+const { VOICE } = __req(76);
 
 const decoded = {};
 
@@ -20211,7 +20521,7 @@ function stopWaves(fade = 1.5) {
 
 Object.assign(__m, { preloadVoice, sayBreath, pling, startWaves, stopWaves });
 },
-/* js/views/sos.js */ 77: function (__m, __req) {
+/* js/views/sos.js */ 78: function (__m, __req) {
 // Craving SOS (#/sos): first a reminder of why you're doing this (this morning's reasons), then
 // a 1–4 minute exercise to ride the craving out, then "how is it now?". No food is ever named
 // or shown, and eating anyway is met without blame.
@@ -20238,9 +20548,11 @@ const { esc, icon } = __req(26);
 const store = __req(25);
 const { valueInfo, reasonLine } = __req(52);
 const { chime, confetti, buzz } = __req(44);
-const { sayBreath, preloadVoice, startWaves, stopWaves, pling } = __req(76);
+const { DRIVERS, buildQuiz, followUp, result: quizResult } = __req(75);
+const { sayBreath, preloadVoice, startWaves, stopWaves, pling } = __req(77);
 
 const TOOLS = {
+  quiz: { emoji: '🧭', title: 'Craving check-in', min: 1, why: 'A few quick questions to find what’s really behind the craving, and what will help most.' },
   puzzle: { emoji: '🧩', title: 'Tile puzzle', min: 3, why: 'A visual puzzle crowds out the picture in your head that keeps the craving going.' },
   sort: { emoji: '🌱', title: 'Catch your reasons', min: 2, why: 'A game: catch your reasons as they fall, build combos, chase golden words and grow your plant.' },
   breathe: { emoji: '🌬️', title: 'Slow breathing', min: 1, why: 'A calm voice guides you: in for 4, out for 6. Slower breathing helps you pause before deciding.' },
@@ -20268,6 +20580,7 @@ let timer = null;
 let endsAt = 0;
 let tiles = [];
 let soundOn = true; // the speaker button on the breathing and eyes-closed screens
+let quiz = null; // craving check-in: { steps, i, answers, chips, res, cause }
 let game = null; // catch your reasons: { reasons, queue, words, kept, score, combo, lastCatch, spawned, startedAt, nextAt, last, best, newBest }
 
 /** Your reasons as short words: today's picks, your saved reasons and your "why", then common ones. */
@@ -20582,8 +20895,62 @@ function runGame(ctx) {
   requestAnimationFrame(frame);
 }
 
+// ---------- craving check-in ----------
+function quizStepHtml() {
+  const st = quiz.steps[quiz.i];
+  const total = quiz.steps.length;
+  const dots = `<div class="quiz-dots" aria-label="Question ${quiz.i + 1} of ${total}">${quiz.steps.map((_, j) => `<span class="${j < quiz.i ? 'done' : j === quiz.i ? 'now' : ''}"></span>`).join('')}</div>`;
+  let body = '';
+  if (st.kind === 'scale') {
+    const d = DRIVERS[st.id];
+    body = `<div class="quiz-scale" role="group" aria-label="${esc(st.text)} 1 to 10">${Array.from({ length: 10 }, (_, k) => `<button class="quiz-n" data-action="quizAnswer" data-v="${k + 1}" style="--q:${k / 9}">${k + 1}</button>`).join('')}</div>
+      <div class="quiz-anchors"><span>1 · ${esc(d.low)}</span><span>${esc(d.high)} · 10</span></div>`;
+  } else if (st.kind === 'choice' || st.kind === 'follow') {
+    const opts = st.kind === 'choice' ? DRIVERS[st.id].choice : st.options;
+    body = `<div class="quiz-opts">${opts.map(([label], k) => `<button class="btn large block" data-action="quizAnswer" data-o="${k}">${esc(label)}</button>`).join('')}</div>`;
+  } else if (st.kind === 'chips') {
+    body = `<div class="quiz-chips">${st.ids.map((id) => `<button class="quiz-chip${quiz.chips.has(id) ? ' on' : ''}" data-action="quizChip" data-id="${id}" aria-pressed="${quiz.chips.has(id)}"><span aria-hidden="true">${DRIVERS[id].emoji}</span> ${esc(DRIVERS[id].label)}</button>`).join('')}</div>
+      <button class="btn primary large block" data-action="quizFinish" style="margin-top:14px">${quiz.chips.size ? 'See what’s behind it' : 'None of these. Show me'}</button>`;
+  }
+  return `<div class="quiz">${dots}
+    <p class="sos-kicker">${st.kind === 'follow' ? 'One more on that' : `${DRIVERS[st.id]?.emoji || '🧭'} Craving check-in`}</p>
+    <h1 class="quiz-q">${esc(st.text)}</h1>
+    ${body}
+    ${quiz.i > 0 ? '<button class="btn ghost block" data-action="quizBack" style="margin-top:10px">Back</button>' : ''}</div>`;
+}
+
+function quizResultHtml() {
+  const res = quiz.res;
+  const bars = res.ranked.filter((r) => r.v > 0).slice(0, 5);
+  const action = (a) => (a.tool
+    ? `<button class="sos-tool" data-action="sosStart" data-tool="${a.tool}"><span class="sos-emoji" aria-hidden="true">${TOOLS[a.tool].emoji}</span><span class="grow"><strong>${esc(a.text)}</strong></span></button>`
+    : a.href
+      ? `<a class="sos-tool" href="${a.href}"><span class="sos-emoji" aria-hidden="true">➡️</span><span class="grow"><strong>${esc(a.text)}</strong></span></a>`
+      : `<div class="sos-tool idea"><span class="sos-emoji" aria-hidden="true">💡</span><span class="grow"><strong>${esc(a.text)}</strong></span></div>`);
+  return `<div class="quiz quiz-res">
+    <div class="sos-wave" aria-hidden="true">${res.main ? DRIVERS[res.main].emoji : '🌊'}</div>
+    <h1>${esc(res.headline)}</h1>
+    ${bars.length ? `<div class="quiz-bars">${bars.map((b) => `<div class="quiz-bar${b.id === res.main ? ' top' : ''}"><span class="lbl">${DRIVERS[b.id].emoji} ${esc(DRIVERS[b.id].label)}</span><span class="track"><span style="width:${b.v * 10}%"></span></span><b>${b.v}</b></div>`).join('')}</div>` : ''}
+    <div class="quiz-fact"><p class="sos-kicker">Did you know?</p><p>${esc(res.fact)}</p>${res.secondFact ? `<p><strong>${DRIVERS[res.second].emoji} ${esc(DRIVERS[res.second].label)} counts too:</strong> ${esc(res.secondFact)}</p>` : ''}</div>
+    <p class="sos-kicker" style="margin-top:14px">Try one of these</p>
+    <div class="sos-tools">${res.actions.map(action).join('')}</div>
+    <button class="btn block" data-action="quizDone" style="margin-top:12px">Done. How’s the craving?</button>
+    <p class="muted" style="font-size:var(--text-xs);margin-top:10px">Based on research on what sets off cravings: <a href="#/learn/cravings">the evidence</a></p></div>`;
+}
+
+function quizNext(ctx) {
+  quiz.i++;
+  if (quiz.i >= quiz.steps.length) {
+    quiz.res = quizResult(quiz.answers);
+    quiz.cause = quiz.res.main;
+  }
+  ctx.rerender();
+  window.scrollTo?.(0, 0);
+}
+
 __m.default = {
   render(state) {
+    if (phase === 'quiz' && quiz) return `<div class="sos-page">${quiz.res ? quizResultHtml() : quizStepHtml()}</div>`;
     if (phase === 'run' && tool) return `<div class="sos-page">${runHtml()}</div>`;
     if (phase === 'after') {
       const kept = tool === 'sort' && game
@@ -20660,6 +21027,12 @@ __m.default = {
   actions: {
     sosStart(el, ev, ctx) {
       tool = el.dataset.tool;
+      if (tool === 'quiz') {
+        phase = 'quiz';
+        quiz = { steps: buildQuiz(ctx.state), i: 0, answers: {}, chips: new Set(), res: null, cause: null };
+        ctx.rerender();
+        return;
+      }
       phase = 'run';
       endsAt = Date.now() + TOOLS[tool].min * 60000;
       if (tool === 'puzzle') shuffleTiles();
@@ -20669,6 +21042,49 @@ __m.default = {
         preloadVoice();
         setTimeout(() => sayBreath('in'), 300);
       }
+      ctx.rerender();
+    },
+    quizAnswer(el, ev, ctx) {
+      const st = quiz?.steps[quiz.i];
+      if (!st) return;
+      if (st.kind === 'scale') {
+        const v = Number(el.dataset.v);
+        quiz.answers[st.id] = { value: v };
+        // A high answer can lead to one more question about it.
+        const f = followUp(st.id, v);
+        if (f && quiz.steps[quiz.i + 1]?.kind !== 'follow') quiz.steps.splice(quiz.i + 1, 0, f);
+      } else if (st.kind === 'choice') {
+        quiz.answers[st.id] = { value: DRIVERS[st.id].choice[Number(el.dataset.o)][1] };
+      } else if (st.kind === 'follow') {
+        quiz.answers[st.id] = { ...(quiz.answers[st.id] || {}), follow: Number(el.dataset.o) };
+      }
+      if (ctx.state.game?.haptics !== false) buzz(8);
+      quizNext(ctx);
+    },
+    quizChip(el, ev, ctx) {
+      const id = el.dataset.id;
+      if (quiz.chips.has(id)) quiz.chips.delete(id);
+      else quiz.chips.add(id);
+      ctx.rerender();
+    },
+    quizFinish(el, ev, ctx) {
+      for (const id of quiz.chips) quiz.answers[id] = { chip: true };
+      quizNext(ctx);
+    },
+    quizBack(el, ev, ctx) {
+      if (!quiz || quiz.i === 0) return;
+      // Going back past a follow-up drops it; it's asked again if the answer is still high.
+      if (quiz.steps[quiz.i]?.kind === 'follow') quiz.steps.splice(quiz.i, 1);
+      quiz.i--;
+      if (quiz.steps[quiz.i]?.kind === 'follow') {
+        quiz.steps.splice(quiz.i, 1);
+        quiz.i--;
+      }
+      ctx.rerender();
+    },
+    quizDone(el, ev, ctx) {
+      tool = 'quiz';
+      phase = 'after';
       ctx.rerender();
     },
     sosTile(el, ev, ctx) {
@@ -20706,7 +21122,7 @@ __m.default = {
       const today = store.today();
       const result = el.dataset.v;
       ctx.update((st) => {
-        st.cravings = { ...(st.cravings || {}), [today]: [...(st.cravings?.[today] || []), { at, tool, result }] };
+        st.cravings = { ...(st.cravings || {}), [today]: [...(st.cravings?.[today] || []), { at, tool, result, ...(quiz?.cause ? { cause: quiz.cause } : {}) }] };
         return st;
       }, { quiet: true, render: false });
       if (result !== 'still') confetti(result === 'gone' ? 1 : 0.5);
@@ -20716,6 +21132,7 @@ __m.default = {
     sosAgain(el, ev, ctx) {
       phase = 'pick';
       tool = null;
+      quiz = null;
       game = null;
       ctx.rerender();
     },
@@ -20728,11 +21145,12 @@ function resetSos() {
   phase = 'pick';
   tool = null;
   game = null;
+  quiz = null;
 }
 
 Object.assign(__m, { TOOLS, KIND_WORDS, PLANT, plantFor, POINTS, COMBO_MS, MAX_COMBO, gameReasons, resetSos });
 },
-/* js/views/inbox.js */ 78: function (__m, __req) {
+/* js/views/inbox.js */ 79: function (__m, __req) {
 // Inbox: cheers from friends, people joining your activities and new supporters, newest first.
 // Opening it marks everything as read; new ones show a dot this visit so you can see what came in.
 // Under a cheer: a row of reactions — a thumbs up, a heart, a rocket … One tap, not a reply; the
@@ -20800,7 +21218,7 @@ __m.default = {
 
 Object.assign(__m, { resetInbox });
 },
-/* js/views/you.js */ 79: function (__m, __req) {
+/* js/views/you.js */ 80: function (__m, __req) {
 // You: everything about you and how the app works for you — habits, alarms, account, settings.
 const { esc, icon } = __req(26);
 const store = __req(25);
@@ -20876,7 +21294,7 @@ __m.default = {
 
 Object.assign(__m, {  });
 },
-/* js/views/quicklog.js */ 80: function (__m, __req) {
+/* js/views/quicklog.js */ 81: function (__m, __req) {
 // The (+) in the tab bar: everything you can log, one tap away, from any screen.
 const { esc, icon } = __req(26);
 const store = __req(25);
@@ -21050,7 +21468,7 @@ function keepActForm() {
 
 Object.assign(__m, { quickLogHtml, openQuickLog, quickActions });
 },
-/* js/views/diary.js */ 81: function (__m, __req) {
+/* js/views/diary.js */ 82: function (__m, __req) {
 // Diary: your journey in your own words. Write whenever you like (＋ → Diary, or here); what you answer
 // to the three evening questions (Plan tomorrow, step 1) is kept here too, day by day, newest first.
 // Putting a day into words helps people make sense of it (expressive writing: small but reliable
@@ -21167,7 +21585,7 @@ function resetDiary() {
 
 Object.assign(__m, { diaryActions, resetDiary });
 },
-/* js/views/support.js */ 82: function (__m, __req) {
+/* js/views/support.js */ 83: function (__m, __req) {
 // Supporting someone: the people you follow, what each has chosen to show you, their open
 // activities to join, and a cheer to send. A supporter's account opens here instead of on Today;
 // someone with a plan of their own reaches it from You.
@@ -21550,7 +21968,7 @@ __m.default = {
 
 Object.assign(__m, { setCheerDraft, resetSupport });
 },
-/* js/data/supportguide.js */ 83: function (__m, __req) {
+/* js/data/supportguide.js */ 84: function (__m, __req) {
 // "How to support": a guide for the family and friends of someone who is working on their weight —
 // what to say, what to leave unsaid, and how to help them keep going. Written by the app's owner
 // from the research listed at the end (SOURCES); shown to supporters from their page
@@ -21734,7 +22152,7 @@ const SENDABLE = GUIDE.flatMap((s) => s.blocks).filter((b) => b.send && !b.note)
 
 Object.assign(__m, { GUIDE_TITLE, GUIDE_LEAD, GUIDE, SOURCES_NOTE, SOURCES, SENDABLE });
 },
-/* js/views/supportguide.js */ 84: function (__m, __req) {
+/* js/views/supportguide.js */ 85: function (__m, __req) {
 // "How to support": the guide a supporter reads — what to say, what to leave unsaid, how to help
 // someone keep going (js/data/supportguide.js). Opened with the big button on a supporter's page;
 // anyone with the address can read it, account or not. Opened from a person's page it knows who
@@ -21742,8 +22160,8 @@ Object.assign(__m, { GUIDE_TITLE, GUIDE_LEAD, GUIDE, SOURCES_NOTE, SOURCES, SEND
 const { esc, icon } = __req(26);
 const account = __req(37);
 const support = __req(38);
-const { GUIDE, GUIDE_TITLE, GUIDE_LEAD, SOURCES, SOURCES_NOTE } = __req(83);
-const { setCheerDraft } = __req(82);
+const { GUIDE, GUIDE_TITLE, GUIDE_LEAD, SOURCES, SOURCES_NOTE } = __req(84);
+const { setCheerDraft } = __req(83);
 
 const GUIDE_ROUTE = 'how-to-support';
 
@@ -21829,7 +22247,7 @@ __m.default = {
 
 Object.assign(__m, { GUIDE_ROUTE });
 },
-/* js/views/supporters.js */ 85: function (__m, __req) {
+/* js/views/supporters.js */ 86: function (__m, __req) {
 // Supporters (You → Supporters): the people who follow you with a supporter account, and what they
 // may see. You set a default — every new supporter starts with exactly that — and then change the
 // switches for one person where you like. Changing the default later doesn't change anyone who is
@@ -22012,7 +22430,7 @@ __m.default = {
 
 Object.assign(__m, { resetSupporters });
 },
-/* js/app.js */ 86: function (__m, __req) {
+/* js/app.js */ 87: function (__m, __req) {
 // Habit Lab — app shell: routing, persistence and event delegation.
 const store = __req(25);
 const { icon, formData } = __req(26);
@@ -22038,14 +22456,14 @@ const { calendarActions } = __req(50);
 const { ritualActions } = __req(57);
 const joinView = __req(74).default;
 const planView = __req(57).default;
-const sosView = __req(77).default;
-const { resetSos } = __req(77);
+const sosView = __req(78).default;
+const { resetSos } = __req(78);
 const { organActions } = __req(73);
 const { setOwnHabits } = __req(15);
 const { setOwnFoods } = __req(18);
 const accountView = __req(39).default;
-const inboxView = __req(78).default;
-const { resetInbox } = __req(78);
+const inboxView = __req(79).default;
+const { resetInbox } = __req(79);
 const { afterLogin } = __req(39);
 const account = __req(37);
 const { organById } = __req(19);
@@ -22060,16 +22478,16 @@ const notify = __req(68);
 const { closeSheet } = __req(42);
 const { sheetActions } = __req(48);
 const { daySummary, readDay } = __req(29);
-const youView = __req(79).default;
-const { openQuickLog, quickActions } = __req(80);
+const youView = __req(80).default;
+const { openQuickLog, quickActions } = __req(81);
 const { logPlannedActivity } = __req(45);
-const diaryView = __req(81).default;
-const { diaryActions, resetDiary } = __req(81);
-const supportView = __req(82).default;
-const supportGuideView = __req(84).default;
-const { resetSupport } = __req(82);
-const supportersView = __req(85).default;
-const { resetSupporters } = __req(85);
+const diaryView = __req(82).default;
+const { diaryActions, resetDiary } = __req(82);
+const supportView = __req(83).default;
+const supportGuideView = __req(85).default;
+const { resetSupport } = __req(83);
+const supportersView = __req(86).default;
+const { resetSupporters } = __req(86);
 const { enterSupporter } = __req(39);
 const support = __req(38);
 const update = __req(60);
@@ -22636,7 +23054,7 @@ function __req(id) {
   __defs[id](m, __req);
   return m;
 }
-__req(86);
+__req(87);
 })();</script>
 </body>
 </html>

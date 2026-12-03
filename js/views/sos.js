@@ -24,9 +24,11 @@ import { esc, icon } from '../ui/dom.js';
 import * as store from '../store.js';
 import { valueInfo, reasonLine } from '../data/affirmations.js';
 import { chime, confetti, buzz } from '../ui/celebrate.js';
+import { DRIVERS, buildQuiz, followUp, result as quizResult } from '../data/craving-quiz.js';
 import { sayBreath, preloadVoice, startWaves, stopWaves, pling } from '../ui/calm-sounds.js';
 
 export const TOOLS = {
+  quiz: { emoji: '🧭', title: 'Craving check-in', min: 1, why: 'A few quick questions to find what’s really behind the craving, and what will help most.' },
   puzzle: { emoji: '🧩', title: 'Tile puzzle', min: 3, why: 'A visual puzzle crowds out the picture in your head that keeps the craving going.' },
   sort: { emoji: '🌱', title: 'Catch your reasons', min: 2, why: 'A game: catch your reasons as they fall, build combos, chase golden words and grow your plant.' },
   breathe: { emoji: '🌬️', title: 'Slow breathing', min: 1, why: 'A calm voice guides you: in for 4, out for 6. Slower breathing helps you pause before deciding.' },
@@ -54,6 +56,7 @@ let timer = null;
 let endsAt = 0;
 let tiles = [];
 let soundOn = true; // the speaker button on the breathing and eyes-closed screens
+let quiz = null; // craving check-in: { steps, i, answers, chips, res, cause }
 let game = null; // catch your reasons: { reasons, queue, words, kept, score, combo, lastCatch, spawned, startedAt, nextAt, last, best, newBest }
 
 /** Your reasons as short words: today's picks, your saved reasons and your "why", then common ones. */
@@ -368,8 +371,62 @@ function runGame(ctx) {
   requestAnimationFrame(frame);
 }
 
+// ---------- craving check-in ----------
+function quizStepHtml() {
+  const st = quiz.steps[quiz.i];
+  const total = quiz.steps.length;
+  const dots = `<div class="quiz-dots" aria-label="Question ${quiz.i + 1} of ${total}">${quiz.steps.map((_, j) => `<span class="${j < quiz.i ? 'done' : j === quiz.i ? 'now' : ''}"></span>`).join('')}</div>`;
+  let body = '';
+  if (st.kind === 'scale') {
+    const d = DRIVERS[st.id];
+    body = `<div class="quiz-scale" role="group" aria-label="${esc(st.text)} 1 to 10">${Array.from({ length: 10 }, (_, k) => `<button class="quiz-n" data-action="quizAnswer" data-v="${k + 1}" style="--q:${k / 9}">${k + 1}</button>`).join('')}</div>
+      <div class="quiz-anchors"><span>1 · ${esc(d.low)}</span><span>${esc(d.high)} · 10</span></div>`;
+  } else if (st.kind === 'choice' || st.kind === 'follow') {
+    const opts = st.kind === 'choice' ? DRIVERS[st.id].choice : st.options;
+    body = `<div class="quiz-opts">${opts.map(([label], k) => `<button class="btn large block" data-action="quizAnswer" data-o="${k}">${esc(label)}</button>`).join('')}</div>`;
+  } else if (st.kind === 'chips') {
+    body = `<div class="quiz-chips">${st.ids.map((id) => `<button class="quiz-chip${quiz.chips.has(id) ? ' on' : ''}" data-action="quizChip" data-id="${id}" aria-pressed="${quiz.chips.has(id)}"><span aria-hidden="true">${DRIVERS[id].emoji}</span> ${esc(DRIVERS[id].label)}</button>`).join('')}</div>
+      <button class="btn primary large block" data-action="quizFinish" style="margin-top:14px">${quiz.chips.size ? 'See what’s behind it' : 'None of these. Show me'}</button>`;
+  }
+  return `<div class="quiz">${dots}
+    <p class="sos-kicker">${st.kind === 'follow' ? 'One more on that' : `${DRIVERS[st.id]?.emoji || '🧭'} Craving check-in`}</p>
+    <h1 class="quiz-q">${esc(st.text)}</h1>
+    ${body}
+    ${quiz.i > 0 ? '<button class="btn ghost block" data-action="quizBack" style="margin-top:10px">Back</button>' : ''}</div>`;
+}
+
+function quizResultHtml() {
+  const res = quiz.res;
+  const bars = res.ranked.filter((r) => r.v > 0).slice(0, 5);
+  const action = (a) => (a.tool
+    ? `<button class="sos-tool" data-action="sosStart" data-tool="${a.tool}"><span class="sos-emoji" aria-hidden="true">${TOOLS[a.tool].emoji}</span><span class="grow"><strong>${esc(a.text)}</strong></span></button>`
+    : a.href
+      ? `<a class="sos-tool" href="${a.href}"><span class="sos-emoji" aria-hidden="true">➡️</span><span class="grow"><strong>${esc(a.text)}</strong></span></a>`
+      : `<div class="sos-tool idea"><span class="sos-emoji" aria-hidden="true">💡</span><span class="grow"><strong>${esc(a.text)}</strong></span></div>`);
+  return `<div class="quiz quiz-res">
+    <div class="sos-wave" aria-hidden="true">${res.main ? DRIVERS[res.main].emoji : '🌊'}</div>
+    <h1>${esc(res.headline)}</h1>
+    ${bars.length ? `<div class="quiz-bars">${bars.map((b) => `<div class="quiz-bar${b.id === res.main ? ' top' : ''}"><span class="lbl">${DRIVERS[b.id].emoji} ${esc(DRIVERS[b.id].label)}</span><span class="track"><span style="width:${b.v * 10}%"></span></span><b>${b.v}</b></div>`).join('')}</div>` : ''}
+    <div class="quiz-fact"><p class="sos-kicker">Did you know?</p><p>${esc(res.fact)}</p>${res.secondFact ? `<p><strong>${DRIVERS[res.second].emoji} ${esc(DRIVERS[res.second].label)} counts too:</strong> ${esc(res.secondFact)}</p>` : ''}</div>
+    <p class="sos-kicker" style="margin-top:14px">Try one of these</p>
+    <div class="sos-tools">${res.actions.map(action).join('')}</div>
+    <button class="btn block" data-action="quizDone" style="margin-top:12px">Done. How’s the craving?</button>
+    <p class="muted" style="font-size:var(--text-xs);margin-top:10px">Based on research on what sets off cravings: <a href="#/learn/cravings">the evidence</a></p></div>`;
+}
+
+function quizNext(ctx) {
+  quiz.i++;
+  if (quiz.i >= quiz.steps.length) {
+    quiz.res = quizResult(quiz.answers);
+    quiz.cause = quiz.res.main;
+  }
+  ctx.rerender();
+  window.scrollTo?.(0, 0);
+}
+
 export default {
   render(state) {
+    if (phase === 'quiz' && quiz) return `<div class="sos-page">${quiz.res ? quizResultHtml() : quizStepHtml()}</div>`;
     if (phase === 'run' && tool) return `<div class="sos-page">${runHtml()}</div>`;
     if (phase === 'after') {
       const kept = tool === 'sort' && game
@@ -446,6 +503,12 @@ export default {
   actions: {
     sosStart(el, ev, ctx) {
       tool = el.dataset.tool;
+      if (tool === 'quiz') {
+        phase = 'quiz';
+        quiz = { steps: buildQuiz(ctx.state), i: 0, answers: {}, chips: new Set(), res: null, cause: null };
+        ctx.rerender();
+        return;
+      }
       phase = 'run';
       endsAt = Date.now() + TOOLS[tool].min * 60000;
       if (tool === 'puzzle') shuffleTiles();
@@ -455,6 +518,49 @@ export default {
         preloadVoice();
         setTimeout(() => sayBreath('in'), 300);
       }
+      ctx.rerender();
+    },
+    quizAnswer(el, ev, ctx) {
+      const st = quiz?.steps[quiz.i];
+      if (!st) return;
+      if (st.kind === 'scale') {
+        const v = Number(el.dataset.v);
+        quiz.answers[st.id] = { value: v };
+        // A high answer can lead to one more question about it.
+        const f = followUp(st.id, v);
+        if (f && quiz.steps[quiz.i + 1]?.kind !== 'follow') quiz.steps.splice(quiz.i + 1, 0, f);
+      } else if (st.kind === 'choice') {
+        quiz.answers[st.id] = { value: DRIVERS[st.id].choice[Number(el.dataset.o)][1] };
+      } else if (st.kind === 'follow') {
+        quiz.answers[st.id] = { ...(quiz.answers[st.id] || {}), follow: Number(el.dataset.o) };
+      }
+      if (ctx.state.game?.haptics !== false) buzz(8);
+      quizNext(ctx);
+    },
+    quizChip(el, ev, ctx) {
+      const id = el.dataset.id;
+      if (quiz.chips.has(id)) quiz.chips.delete(id);
+      else quiz.chips.add(id);
+      ctx.rerender();
+    },
+    quizFinish(el, ev, ctx) {
+      for (const id of quiz.chips) quiz.answers[id] = { chip: true };
+      quizNext(ctx);
+    },
+    quizBack(el, ev, ctx) {
+      if (!quiz || quiz.i === 0) return;
+      // Going back past a follow-up drops it; it's asked again if the answer is still high.
+      if (quiz.steps[quiz.i]?.kind === 'follow') quiz.steps.splice(quiz.i, 1);
+      quiz.i--;
+      if (quiz.steps[quiz.i]?.kind === 'follow') {
+        quiz.steps.splice(quiz.i, 1);
+        quiz.i--;
+      }
+      ctx.rerender();
+    },
+    quizDone(el, ev, ctx) {
+      tool = 'quiz';
+      phase = 'after';
       ctx.rerender();
     },
     sosTile(el, ev, ctx) {
@@ -492,7 +598,7 @@ export default {
       const today = store.today();
       const result = el.dataset.v;
       ctx.update((st) => {
-        st.cravings = { ...(st.cravings || {}), [today]: [...(st.cravings?.[today] || []), { at, tool, result }] };
+        st.cravings = { ...(st.cravings || {}), [today]: [...(st.cravings?.[today] || []), { at, tool, result, ...(quiz?.cause ? { cause: quiz.cause } : {}) }] };
         return st;
       }, { quiet: true, render: false });
       if (result !== 'still') confetti(result === 'gone' ? 1 : 0.5);
@@ -502,6 +608,7 @@ export default {
     sosAgain(el, ev, ctx) {
       phase = 'pick';
       tool = null;
+      quiz = null;
       game = null;
       ctx.rerender();
     },
@@ -514,4 +621,5 @@ export function resetSos() {
   phase = 'pick';
   tool = null;
   game = null;
+  quiz = null;
 }

@@ -300,7 +300,7 @@ export function sanitize(s) {
   const rs = s.reasons;
   if (rs && typeof rs === 'object' && ISO.test(rs.date)) s.reasons = { date: rs.date, values: (Array.isArray(rs.values) ? rs.values : []).filter((v) => typeof v === 'string' && v).map((v) => v.slice(0, 40)).slice(0, 20), other: typeof rs.other === 'string' ? rs.other.slice(0, 40) : '' };
   else delete s.reasons;
-  s.cravings = dateMap(s.cravings, (v) => (Array.isArray(v) ? v.filter((c) => c && typeof c === 'object').slice(-30).map((c) => ({ at: typeof c.at === 'string' && /^\d{2}:\d{2}$/.test(c.at) ? c.at : '', tool: typeof c.tool === 'string' ? c.tool.slice(0, 20) : '', result: ['gone', 'weaker', 'still'].includes(c.result) ? c.result : 'weaker' })) : null));
+  s.cravings = dateMap(s.cravings, (v) => (Array.isArray(v) ? v.filter((c) => c && typeof c === 'object').slice(-30).map((c) => ({ at: typeof c.at === 'string' && /^\d{2}:\d{2}$/.test(c.at) ? c.at : '', tool: typeof c.tool === 'string' ? c.tool.slice(0, 20) : '', result: ['gone', 'weaker', 'still'].includes(c.result) ? c.result : 'weaker', ...(typeof c.cause === 'string' && /^[a-z]{2,12}$/.test(c.cause) ? { cause: c.cause } : {}) })) : null));
   // Your calendar events, and your shared-calendar link (id + secret key stay on this device).
   const KINDS = ['walk', 'workout', 'sport', 'outdoors', 'cooking', 'shopping', 'habit', 'work', 'appointment', 'social', 'family', 'errand', 'me', 'other'];
   s.events = (Array.isArray(s.events) ? s.events : []).filter((e) => e && typeof e.id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(e.id) && ISO.test(e.date) && typeof e.title === 'string' && e.title.trim()).slice(-500).map((e) => ({

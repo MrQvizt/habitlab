@@ -197,6 +197,31 @@ const shots = process.argv[3] || null;
   await page.goto(base + '#/sos');
   await page.waitForSelector('.sos-tools');
   if (await page.locator('.sos-tool[data-tool=picture]').count()) errors.push('Picture a place should be gone');
+  // Craving check-in: answer every question (high), get a ranked result with a fact and suggestions
+  await page.click('.sos-tool[data-tool=quiz]');
+  for (let k = 0; k < 15 && !(await page.locator('.quiz-res').count()); k++) {
+    if (await page.locator('.quiz-n').count()) await page.click('.quiz-n[data-v="8"]');
+    else if (await page.locator('.quiz-opts button').count()) await page.click('.quiz-opts button >> nth=-1');
+    else if (await page.locator('.quiz-chip').count()) {
+      await page.click('.quiz-chip >> nth=0');
+      await page.click('button[data-action=quizFinish]');
+    }
+  }
+  if (!(await page.locator('.quiz-res').count())) errors.push('check-in never reached a result');
+  else {
+    const qt = await page.textContent('.quiz-res');
+    if (!/Did you know/.test(qt)) errors.push('check-in result has no fact');
+    if ((await page.locator('.quiz-res .sos-tools > *').count()) < 2) errors.push('check-in should suggest at least two things');
+    if ((await page.locator('.quiz-bar').count()) < 3) errors.push('check-in should rank what it found');
+    for (const w of ['chocolate', 'pizza', 'sweets', 'crisps', 'soda', 'cake', 'burger']) if (qt.toLowerCase().includes(w)) errors.push(`check-in mentions "${w}"`);
+    await page.click('button[data-action=quizDone]');
+    await page.click('button[data-action=sosResult][data-v=weaker]');
+    const q = await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('habitlab.v1')).cravings || {}).flat().find((c) => c.tool === 'quiz'));
+    if (!q || !q.cause) errors.push('check-in not logged with its cause: ' + JSON.stringify(q));
+  }
+  await page.goto(base + '#/today');
+  await page.goto(base + '#/sos');
+  await page.waitForSelector('.sos-tools');
   // Catch your reasons: only positive words fall; tapping or dragging one to the plant catches it
   await page.click('.sos-tool[data-tool=sort]');
   // Words keep moving, so act on the highest one, wherever it is right now.

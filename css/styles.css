@@ -1280,6 +1280,34 @@ button.pill { font: inherit; border: 0; cursor: pointer; }
 .sos-tile.t3, .sos-tile.t7 { background: var(--ring-habits); }
 .sos-tile.t4, .sos-tile.t8 { background: color-mix(in srgb, var(--accent) 80%, #000); }
 .sos-after { display: grid; gap: 10px; margin-top: 14px; }
+.quiz { text-align: center; padding-top: 4px; }
+.quiz-dots { display: flex; justify-content: center; gap: 6px; margin: 4px 0 14px; }
+.quiz-dots span { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
+.quiz-dots span.done { background: var(--ring-habits); }
+.quiz-dots span.now { background: var(--accent); width: 22px; border-radius: 999px; }
+.quiz-q { font-size: 1.45rem; line-height: 1.25; margin: 6px 0 18px; }
+.quiz-scale { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.quiz-n { min-height: 56px; border-radius: 14px; border: 1px solid var(--line); font: inherit; font-size: 1.25rem; font-weight: 800; cursor: pointer; color: var(--ink); background: color-mix(in srgb, var(--warm) calc(var(--q) * 45%), var(--surface)); }
+.quiz-n:active { transform: scale(.94); }
+.quiz-anchors { display: flex; justify-content: space-between; margin-top: 8px; font-size: var(--text-xs); color: var(--ink-3); font-weight: 700; }
+.quiz-opts { display: grid; gap: 10px; }
+.quiz-chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.quiz-chip { padding: 10px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; min-height: 44px; }
+.quiz-chip.on { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); border-color: var(--accent); }
+.quiz-res h1 { font-size: 1.4rem; }
+.quiz-bars { display: grid; gap: 6px; margin: 10px 0 14px; text-align: left; }
+.quiz-bar { display: grid; grid-template-columns: 9.5em 1fr 1.6em; align-items: center; gap: 8px; font-size: var(--text-sm); }
+.quiz-bar .lbl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.quiz-bar .track { height: 10px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.quiz-bar .track span { display: block; height: 100%; border-radius: 999px; background: var(--ink-3); }
+.quiz-bar.top .track span { background: var(--warm); }
+.quiz-bar.top { font-weight: 800; }
+.quiz-bar b { text-align: right; font-variant-numeric: tabular-nums; }
+.quiz-fact { text-align: left; padding: 12px 14px; border-radius: 16px; background: color-mix(in srgb, var(--info) 10%, var(--surface)); border: 1px solid var(--line); }
+.quiz-fact p { margin: 4px 0; }
+.quiz-res .sos-tools { text-align: left; }
+.sos-tool.idea { cursor: default; }
+a.sos-tool { text-decoration: none; }
 .sos-run { position: relative; }
 .sos-sound { position: absolute; top: 0; right: 0; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); font-size: 1.2rem; cursor: pointer; }
 .sos-run.game .sos-timer { font-size: 1.6rem; margin: 2px 0 4px; }
