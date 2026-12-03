@@ -43,6 +43,36 @@ export async function sayBreath(which) {
   }
 }
 
+// A pentatonic scale, so every combo climbs and every note sounds good together.
+const SCALE = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51];
+
+/** A bright note for catching a word: higher with each step of the combo; golden adds a sparkle. */
+export function pling(step = 1, gold = false) {
+  try {
+    const ac = audioContext();
+    const now = ac.currentTime;
+    const i = Math.max(0, Math.min(SCALE.length - 1, step - 1 + (gold ? 2 : 0)));
+    const notes = gold ? [SCALE[i], SCALE[i] * 1.5, SCALE[i] * 2] : [SCALE[i]];
+    notes.forEach((f, k) => {
+      const t = now + k * 0.07;
+      for (const [type, mult, vol] of [['sine', 1, 0.11], ['triangle', 2, 0.03]]) {
+        const o = ac.createOscillator();
+        const g = ac.createGain();
+        o.type = type;
+        o.frequency.value = f * mult;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+        o.connect(g).connect(ac.destination);
+        o.start(t);
+        o.stop(t + 0.4);
+      }
+    });
+  } catch (e) {
+    /* audio unavailable */
+  }
+}
+
 let waves = null;
 
 /**
