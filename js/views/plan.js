@@ -426,7 +426,7 @@ function wakeStep(state, date, n, total) {
   const s = has ? sleepBefore(state.profile, date, w.time) : null;
   const sleep = !s ? 'No alarm: sleep until you wake. Meal chimes stay quiet until you’re up.'
     : s.minutes >= 7 * 60 ? `${s.past ? 'Lights out now' : `In bed by ${s.bed}`} and that’s ${hm(s.minutes)} of sleep. A rested you makes tomorrow’s choices easier.`
-      : `${s.past ? 'Lights out now' : `Bed at ${s.bed}`} gives you ${hm(s.minutes)}. Could tonight start a little earlier? Even 30 minutes helps tomorrow.`;
+      : `${s.past ? 'Lights out now' : `Bed at ${s.bed}`} gives you ${hm(s.minutes)} of sleep. Could tonight start a little earlier? Even 30 minutes helps tomorrow.`;
   return `${lead(n, total, 'When will you wake up?', 'Last step. Set tomorrow’s alarm, then put the phone down.')}
     <section class="pm-night" aria-label="Your alarm for tomorrow">
       <div class="pm-stars" aria-hidden="true"></div>
