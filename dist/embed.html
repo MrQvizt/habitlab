@@ -1302,22 +1302,20 @@ button.pill { font: inherit; border: 0; cursor: pointer; }
 .sos-arena { position: relative; height: max(340px, calc(100dvh - 330px)); overflow: hidden; border-radius: 20px; border: 1px solid var(--line); background: linear-gradient(180deg, color-mix(in srgb, var(--ring-habits) 10%, var(--surface)), var(--surface)); touch-action: none; user-select: none; -webkit-user-select: none; }
 .sos-word { position: absolute; left: 0; top: 0; max-width: 72%; padding: 9px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-weight: 700; font-size: var(--text-sm); line-height: 1.2; box-shadow: 0 3px 10px rgb(0 0 0 / .08); cursor: grab; touch-action: none; will-change: transform; z-index: 2; }
 .sos-word.held { cursor: grabbing; box-shadow: 0 8px 22px rgb(0 0 0 / .18); z-index: 3; }
-.sos-word.kept, .sos-word.binned { transition: transform .5s cubic-bezier(.5, 0, .4, 1), opacity .5s; opacity: 0; }
-.sos-word.kept { background: color-mix(in srgb, var(--warm) 30%, var(--surface)); }
+.sos-word.kind { background: color-mix(in srgb, var(--ring-habits) 14%, var(--surface)); }
+.sos-word.kept { transition: transform .5s cubic-bezier(.5, 0, .4, 1), opacity .5s; opacity: 0; }
 .sos-word.gone { transition: opacity .6s; opacity: 0; }
-.sos-word.shake { animation: sos-shake .4s; }
-@keyframes sos-shake { 25% { margin-left: -6px; } 75% { margin-left: 6px; } }
 .sos-zone { position: absolute; bottom: 10px; display: flex; align-items: center; gap: 6px; padding: 10px 14px; border-radius: 16px; border: 2px dashed var(--line); background: var(--surface); font-weight: 800; font-size: var(--text-sm); z-index: 1; }
 .sos-zone span { font-size: 1.4rem; }
-.sos-zone.keep { left: 10px; }
-.sos-zone.bin { right: 10px; }
+.sos-zone.plant { left: 50%; translate: -50% 0; padding: 8px 18px; }
+.sos-zone.plant span { font-size: 2rem; }
 .sos-zone.pulse { animation: sos-pulse .45s; }
 @keyframes sos-pulse { 50% { transform: scale(1.12); } }
 .sos-hint { position: absolute; left: 10px; right: 10px; top: 8px; margin: 0; padding: 8px 12px; border-radius: 12px; background: var(--ink); color: var(--surface); font-size: var(--text-sm); font-weight: 600; opacity: 0; transition: opacity .3s; pointer-events: none; z-index: 4; }
 .sos-hint.on { opacity: .92; }
 .sos-kept { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 4px 0 10px; }
 .sos-chip { padding: 6px 12px; border-radius: 999px; background: color-mix(in srgb, var(--warm) 18%, var(--surface)); border: 1px solid var(--line); font-weight: 700; font-size: var(--text-sm); }
-@media (prefers-reduced-motion: reduce) { .sos-breath span { transition: none; } .sos-word.kept, .sos-word.binned, .sos-word.shake, .sos-zone.pulse { transition: none; animation: none; } }
+@media (prefers-reduced-motion: reduce) { .sos-breath span { transition: none; } .sos-word.kept, .sos-zone.pulse { transition: none; animation: none; } }
 
 /* ---------- Calendar views (Day / 3 days / Week / Month / Schedule) ---------- */
 .cal-views { display: flex; width: 100%; margin: 4px 0 8px; }
@@ -16229,7 +16227,7 @@ const S = {
   kemps: ['Kemps & Tiggemann 2014 — mental imagery in food cravings and how to reduce them', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC4284995/'],
   walkcrave: ['Taylor & Oliver 2009 — a brisk walk reduces chocolate urges', 'https://pubmed.ncbi.nlm.nih.gov/18835411/'],
   defusion: ['Jenkins & Tapper 2014 — a brief mindfulness strategy for resisting chocolate', 'https://pubmed.ncbi.nlm.nih.gov/23678870/'],
-  binthought: ['Briñol et al. 2013 — throwing away a written thought reduces its impact', 'https://doi.org/10.1177/0956797612449176'],
+  futurethink: ['Daniel, Stanton & Epstein 2013 — episodic future thinking reduces impulsivity and energy intake', 'https://doi.org/10.1177/0956797613488780'],
   gollwitzer: ['Gollwitzer & Sheeran 2006 — implementation intentions', 'https://www.socmot.uni-konstanz.de/publications/implementation-intentions-and-goal-achievement-meta-analysis-effects-and-processes'],
   adriaanse: ['Adriaanse et al. 2011 — if-then plans for diet', 'https://www.socmot.uni-konstanz.de/sites/default/files/adriaanse2011.pdf'],
   lally: ['Lally et al. 2010 — how long habits take (UCL)', 'https://www.ucl.ac.uk/news/2009/aug/how-long-does-it-take-form-habit'],
@@ -16385,9 +16383,9 @@ const LEARN = [
       'A brisk 15-minute walk lowered urges for chocolate during the walk and for a while afterwards.',
       'Stepping back from the thought (“I’m having the thought that I want…”) and watching the urge like a wave reduced how much people ate, even when the craving itself stayed.',
       'Reminding yourself why you’re doing this — your own reasons — is the bridge between the feeling and the choice.',
-      'Cravings come with excuses: “just this once”, “I deserve it”, “start again Monday”. Learning to spot these permission-giving thoughts is a core step of cognitive behavioural therapy for weight loss. In one experiment, people who wrote a thought down and threw the paper away relied on that thought less afterwards than people who kept it.'],
-    ['skorka', 'kemps', 'walkcrave', 'defusion', 'binthought'],
-    'The 🌊 Craving button on Today shows this morning’s reasons, then offers a few minutes of a tile puzzle, Keep or let go (keep your reasons as they drift down, bin the craving’s excuses), slow breathing with a calm voice, a minute with eyes closed to the sound of waves, urge surfing, a walk or a glass of water. No food is ever shown, and eating anyway is met without blame.'),
+      'Picturing the good future you’re working towards helps too. In an experiment, women with overweight who vividly imagined good events in their own future were less impulsive and ate less in a free-eating session than women who recalled recent past events.'],
+    ['skorka', 'kemps', 'walkcrave', 'defusion', 'futurethink'],
+    'The 🌊 Craving button on Today shows this morning’s reasons, then offers a few minutes of a tile puzzle, Catch your reasons (catch the reasons that matter to you as they drift down, and watch a plant grow), slow breathing with a calm voice, a minute with eyes closed to the sound of waves, urge surfing, a walk or a glass of water. No food is ever shown, and eating anyway is met without blame.'),
   C('plan_ahead', 'Habits & mindset', 'Plan tomorrow tonight',
     'Deciding when, where and how you’ll do something makes it far more likely to happen.',
     ['“If it’s 7:30 and I’m at the lake, I’ll walk the loop” is an implementation intention. Across 94 studies, making plans like this had a medium-to-large effect on actually following through (d ≈ 0.65).',
@@ -20173,10 +20171,10 @@ Object.assign(__m, { preloadVoice, sayBreath, startWaves, stopWaves });
 //   reduced craving-related eating (Mason 2018).
 // - Slow breathing and a minute with eyes closed are gentle ways to pause before deciding. A calm
 //   voice paces the breathing, so it works with eyes closed; the minute comes with the sound of waves.
-// - Keep or let go: your reasons and the craving's usual excuses ("just this once", "I deserve it")
-//   drift down; you keep the reasons and bin the excuses. Spotting permission-giving thoughts is a
-//   core step of CBT for weight loss (Beck), and physically throwing a written thought away made
-//   people rely on it less (Briñol 2013). Only words appear, never food, so it can't feed the picture.
+// - Catch your reasons: only good things drift down (your reasons, what you're gaining, kind words);
+//   you catch the ones that matter and a plant grows. Picturing the good future you're working
+//   towards (episodic future thinking) made people less impulsive and eat less when food was freely available
+//   (Daniel, Stanton & Epstein 2013). Nothing negative and no food is ever shown.
 const { esc, icon } = __req(26);
 const store = __req(25);
 const { valueInfo, reasonLine } = __req(52);
@@ -20185,7 +20183,7 @@ const { sayBreath, preloadVoice, startWaves, stopWaves } = __req(76);
 
 const TOOLS = {
   puzzle: { emoji: '🧩', title: 'Tile puzzle', min: 3, why: 'A visual puzzle crowds out the picture in your head that keeps the craving going.' },
-  sort: { emoji: '💛', title: 'Keep or let go', min: 2, why: 'Words drift down. Keep your reasons, throw the craving’s excuses in the bin.' },
+  sort: { emoji: '🌱', title: 'Catch your reasons', min: 2, why: 'Your reasons drift down like leaves. Catch the ones that matter to you and watch your plant grow.' },
   breathe: { emoji: '🌬️', title: 'Slow breathing', min: 1, why: 'A calm voice guides you: in for 4, out for 6. Slower breathing helps you pause before deciding.' },
   eyes: { emoji: '😌', title: 'One minute, eyes closed', min: 1, why: 'Close your eyes and listen to the waves. Let thoughts pass like clouds. A soft chime ends the minute.' },
   surf: { emoji: '🌊', title: 'Surf the urge', min: 2, why: 'Cravings rise, peak and fade like a wave. Watch it instead of obeying it.' },
@@ -20195,9 +20193,11 @@ const TOOLS = {
 
 const SURF = ['Notice where you feel the craving — mouth, stomach, chest, hands.', 'Rate it from 1 to 10. Just notice the number.', 'Breathe into that spot. You don’t have to do anything about it.', 'Watch it change. Is it stronger, weaker, moving?', 'It’s a wave: it builds, peaks and falls. You’re riding it.', 'Notice: you’ve been feeling it and nothing happened. You chose.'];
 
-// Keep or let go: the craving's excuses (never a food) and, mixed in, reasons to keep.
-const EXCUSES = ['Just this once', 'I deserve it', 'Start again Monday', 'Today’s already ruined', 'One won’t hurt', 'Nobody will know', 'I can’t stand this feeling', 'I’ve earned it', 'Too tired to care', 'What’s the point', 'I’ll make up for it later', 'I always give in anyway'];
+// Catch your reasons: only good words. Common reasons top up your own; kind words are mixed in.
 const GENERIC_REASONS = ['More energy', 'Sleep better', 'Feel strong', 'Move freely', 'Be proud of myself', 'Feel good in my body', 'A long, healthy life', 'Keep up with the people I love', 'Confidence', 'A calm mind', 'Breathe easier', 'Feel free'];
+const KIND_WORDS = ['I can do this', 'One choice at a time', 'I’m worth it', 'I’m getting stronger', 'This feeling will pass', 'I’m proud of me', 'Future me says thanks', 'Calm and in charge'];
+const PLANT = ['🌱', '🌿', '🪴', '🌳', '🌸'];
+const plantFor = (n) => PLANT[n >= 8 ? 4 : n >= 5 ? 3 : n >= 3 ? 2 : n >= 1 ? 1 : 0];
 
 let tool = null; // running tool id
 let phase = 'pick'; // pick | run | after | done
@@ -20205,7 +20205,7 @@ let timer = null;
 let endsAt = 0;
 let tiles = [];
 let soundOn = true; // the speaker button on the breathing and eyes-closed screens
-let game = null; // keep or let go: { reasons, queue, words, kept, binned, nextAt, last }
+let game = null; // catch your reasons: { reasons, queue, words, kept, nextAt, last }
 
 /** Your reasons as short words: today's picks, your saved reasons and your "why", then common ones. */
 function gameReasons(state) {
@@ -20232,18 +20232,13 @@ const shuffle = (a) => {
   return x;
 };
 
-/** The next words to fall: reasons and excuses taking turns, roughly, in a random order. */
+/** The next words to fall: your reasons, with a kind word after every two or three. */
 function refill(g) {
-  const rs = shuffle(g.reasons).map((text) => ({ text, kind: 'reason' }));
-  const ex = shuffle(EXCUSES).map((text) => ({ text, kind: 'excuse' }));
-  const out = [];
-  while (rs.length || ex.length) {
-    const first = Math.random() < 0.5 ? rs : ex;
-    const other = first === rs ? ex : rs;
-    if (first.length) out.push(first.shift());
-    if (other.length) out.push(other.shift());
-  }
-  g.queue.push(...out);
+  const kind = shuffle(KIND_WORDS);
+  shuffle(g.reasons).forEach((text, i) => {
+    g.queue.push({ text, kind: 'reason' });
+    if (i % 2 === 1 && kind.length) g.queue.push({ text: kind.shift(), kind: 'kind' });
+  });
 }
 
 function stop() {
@@ -20310,13 +20305,13 @@ function runHtml() {
     <button class="btn block" data-action="sosDone" style="margin-top:16px">${tool === 'water' || tool === 'walk' ? 'Done' : 'I’m done'}</button></div>`;
 }
 
-// ---------- keep or let go ----------
+// ---------- catch your reasons ----------
 function gameHtml() {
-  return `<p class="muted sos-game-help">Tap the words worth keeping. Drag or flick the craving’s excuses into the bin.</p>
-    <div class="sos-arena" data-arena role="group" aria-label="Falling words. Enter keeps a word, Delete bins it.">
+  const n = game?.kept.length || 0;
+  return `<p class="muted sos-game-help">Tap the words that matter to you, or drag them to your plant.</p>
+    <div class="sos-arena" data-arena role="group" aria-label="Falling words. Press Enter on a word to catch it.">
       <p class="sos-hint" data-hint role="status" aria-live="polite"></p>
-      <div class="sos-zone keep" data-zone="keep"><span aria-hidden="true">💛</span> Keep <b data-kept>${game?.kept.length || 0}</b></div>
-      <div class="sos-zone bin" data-zone="bin"><span aria-hidden="true">🗑️</span> Bin <b data-binned>${game?.binned || 0}</b></div>
+      <div class="sos-zone plant" data-zone="plant"><span data-plant aria-hidden="true">${plantFor(n)}</span> <b data-kept>${n}</b></div>
     </div>`;
 }
 
@@ -20329,7 +20324,7 @@ function runGame(ctx) {
   const sound = ctx.state.game?.sound !== false;
   const haptic = ctx.state.game?.haptics !== false;
   const hint = arena.querySelector('[data-hint]');
-  const zone = (k) => arena.querySelector(`[data-zone=${k}]`);
+  const plant = arena.querySelector('[data-zone=plant]');
   let hintTimer = null;
   const say = (text) => {
     hint.textContent = text;
@@ -20338,12 +20333,38 @@ function runGame(ctx) {
     hintTimer = setTimeout(() => hint.classList.remove('on'), 2600);
   };
   const place = (w) => (w.el.style.transform = `translate(${w.x}px, ${w.y}px)`);
+  const remove = (w) => {
+    game.words = game.words.filter((x) => x !== w);
+  };
+  const keep = (w) => {
+    if (w.el.disabled) return;
+    remove(w);
+    if (!game.kept.includes(w.text)) game.kept.push(w.text);
+    const n = game.kept.length;
+    arena.querySelector('[data-kept]').textContent = n;
+    const grew = plantFor(n) !== plantFor(n - 1);
+    arena.querySelector('[data-plant]').textContent = plantFor(n);
+    // Fly into the plant.
+    const z = plant.getBoundingClientRect();
+    const a = arena.getBoundingClientRect();
+    w.el.classList.add('kept');
+    w.el.disabled = true;
+    w.el.style.transform = `translate(${z.left - a.left + z.width / 2 - w.w / 2}px, ${z.top - a.top + z.height / 2 - w.el.offsetHeight / 2}px) scale(.3)`;
+    plant.classList.remove('pulse');
+    void plant.offsetWidth;
+    plant.classList.add('pulse');
+    setTimeout(() => w.el.remove(), reduced() ? 0 : 520);
+    // A moment to picture it: future thinking is what makes this work.
+    say(w.kind === 'reason' ? `Picture it: ${w.text.charAt(0).toLowerCase() + w.text.slice(1)}.` : `${w.text}.`);
+    if (sound) chime(grew ? 'lucky' : 'tick');
+    if (haptic) buzz(grew ? [10, 40, 10] : 10);
+  };
   const draw = (w) => {
     const el = document.createElement('button');
     el.type = 'button';
     el.className = `sos-word ${w.kind}`;
     el.textContent = w.text;
-    el.setAttribute('aria-label', `${w.text}. Enter to keep, Delete to bin.`);
+    el.setAttribute('aria-label', `${w.text}. Press Enter to catch it.`);
     arena.appendChild(el);
     w.el = el;
     if (w.w == null) {
@@ -20356,69 +20377,19 @@ function runGame(ctx) {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         keep(w);
-      } else if (e.key === 'Delete' || e.key === 'Backspace') {
-        e.preventDefault();
-        bin(w);
       }
     });
     el.addEventListener('click', (e) => e.preventDefault());
   };
-  const remove = (w) => {
-    game.words = game.words.filter((x) => x !== w);
-  };
-  // Fly the word into a zone and drop it there.
-  const flyTo = (w, k) => {
-    remove(w);
-    const z = zone(k).getBoundingClientRect();
-    const a = arena.getBoundingClientRect();
-    const tx = z.left - a.left + z.width / 2 - w.w / 2;
-    const ty = z.top - a.top + z.height / 2 - w.el.offsetHeight / 2;
-    w.el.classList.add(k === 'keep' ? 'kept' : 'binned');
-    w.el.style.transform = `translate(${tx}px, ${ty}px) scale(.3) rotate(${k === 'bin' ? 200 : 0}deg)`;
-    w.el.disabled = true;
-    zone(k).classList.remove('pulse');
-    void zone(k).offsetWidth;
-    zone(k).classList.add('pulse');
-    setTimeout(() => w.el.remove(), reduced() ? 0 : 520);
-  };
-  const keep = (w) => {
-    if (w.kind === 'excuse') {
-      // Gently: that one belongs in the bin.
-      w.el.classList.remove('shake');
-      void w.el.offsetWidth;
-      w.el.classList.add('shake');
-      say('That’s the craving talking. Flick it into the bin.');
-      return;
-    }
-    if (!game.kept.includes(w.text)) game.kept.push(w.text);
-    arena.querySelector('[data-kept]').textContent = game.kept.length;
-    flyTo(w, 'keep');
-    if (sound) chime('tick');
-    if (haptic) buzz(10);
-  };
-  const bin = (w) => {
-    game.binned++;
-    arena.querySelector('[data-binned]').textContent = game.binned;
-    flyTo(w, 'bin');
-    if (w.kind === 'excuse' && game.binned === 1) say('Gone. A thought is just a thought.');
-    if (haptic) buzz([8, 30, 8]);
-  };
   const grab = (w, e) => {
     if (w.el.disabled) return;
     e.preventDefault();
-    w.drag = { x0: e.clientX, y0: e.clientY, wx: w.x, wy: w.y, t0: performance.now(), lx: e.clientX, ly: e.clientY, lt: performance.now(), vx: 0, vy: 0 };
+    const d = { x0: e.clientX, y0: e.clientY, wx: w.x, wy: w.y, t0: performance.now() };
+    w.drag = d;
     w.el.classList.add('held');
     w.el.setPointerCapture?.(e.pointerId);
     const move = (ev) => {
-      const d = w.drag;
-      if (!d) return;
-      const now = performance.now();
-      const dt = Math.max(1, now - d.lt);
-      d.vx = (ev.clientX - d.lx) / dt;
-      d.vy = (ev.clientY - d.ly) / dt;
-      d.lx = ev.clientX;
-      d.ly = ev.clientY;
-      d.lt = now;
+      if (!w.drag) return;
       w.x = d.wx + ev.clientX - d.x0;
       w.y = d.wy + ev.clientY - d.y0;
       place(w);
@@ -20427,20 +20398,14 @@ function runGame(ctx) {
       w.el.removeEventListener('pointermove', move);
       w.el.removeEventListener('pointerup', up);
       w.el.removeEventListener('pointercancel', up);
-      const d = w.drag;
       w.drag = null;
       w.el.classList.remove('held');
-      if (!d || ev.type === 'pointercancel') return;
+      if (ev.type === 'pointercancel') return;
       const moved = Math.hypot(ev.clientX - d.x0, ev.clientY - d.y0);
-      if (moved < 10 && performance.now() - d.t0 < 600) return keep(w);
-      const over = (k) => {
-        const r = zone(k).getBoundingClientRect();
-        return ev.clientX >= r.left - 20 && ev.clientX <= r.right + 20 && ev.clientY >= r.top - 30 && ev.clientY <= r.bottom + 20;
-      };
-      if (over('bin')) return bin(w);
-      if (over('keep')) return keep(w);
-      const speed = Math.hypot(d.vx, d.vy);
-      if (speed > 0.6) return d.vx < -0.3 && w.kind === 'reason' ? keep(w) : bin(w); // a flick throws it away
+      const r = plant.getBoundingClientRect();
+      const overPlant = ev.clientX >= r.left - 30 && ev.clientX <= r.right + 30 && ev.clientY >= r.top - 40 && ev.clientY <= r.bottom + 20;
+      if ((moved < 10 && performance.now() - d.t0 < 600) || overPlant) keep(w);
+      // Dropped anywhere else: it carries on drifting.
     };
     w.el.addEventListener('pointermove', move);
     w.el.addEventListener('pointerup', up);
@@ -20458,13 +20423,13 @@ function runGame(ctx) {
       const w = { ...game.queue.shift(), y: -40 };
       game.words.push(w);
       draw(w);
-      game.nextAt = now + 2200 + Math.random() * 900;
+      game.nextAt = now + 2000 + Math.random() * 900;
     }
     for (const w of [...game.words]) {
       if (w.drag) continue;
       w.y += speed * dt;
       place(w);
-      // Untouched words drift past and fade: thoughts pass by themselves.
+      // Uncaught words drift gently away; they'll come round again.
       if (w.y > h - 70) {
         remove(w);
         w.el.classList.add('gone');
@@ -20484,7 +20449,7 @@ __m.default = {
     if (phase === 'run' && tool) return `<div class="sos-page">${runHtml()}</div>`;
     if (phase === 'after') {
       const kept = tool === 'sort' && game?.kept.length
-        ? `<p class="sos-kicker" style="text-align:center">You kept</p><div class="sos-kept">${game.kept.map((k) => `<span class="sos-chip">💛 ${esc(k)}</span>`).join('')}</div>`
+        ? `<div class="sos-wave" aria-hidden="true">${plantFor(game.kept.length)}</div><p class="sos-kicker" style="text-align:center">You caught</p><div class="sos-kept">${game.kept.map((k) => `<span class="sos-chip">${esc(k)}</span>`).join('')}</div>`
         : '';
       return `<div class="sos-page"><h1>How is the craving now?</h1>${kept}
         <div class="sos-after">
@@ -20557,7 +20522,7 @@ __m.default = {
       phase = 'run';
       endsAt = Date.now() + TOOLS[tool].min * 60000;
       if (tool === 'puzzle') shuffleTiles();
-      if (tool === 'sort') game = { reasons: gameReasons(ctx.state), queue: [], words: [], kept: [], binned: 0, nextAt: 0, last: 0 };
+      if (tool === 'sort') game = { reasons: gameReasons(ctx.state), queue: [], words: [], kept: [], nextAt: 0, last: 0 };
       // Started by a tap, so the browser lets sound play now.
       if (tool === 'breathe' && soundOn && ctx.state.game?.sound !== false) {
         preloadVoice();
@@ -20623,7 +20588,7 @@ function resetSos() {
   game = null;
 }
 
-Object.assign(__m, { TOOLS, EXCUSES, gameReasons, resetSos });
+Object.assign(__m, { TOOLS, KIND_WORDS, gameReasons, resetSos });
 },
 /* js/views/inbox.js */ 78: function (__m, __req) {
 // Inbox: cheers from friends, people joining your activities and new supporters, newest first.
