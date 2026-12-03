@@ -83,11 +83,17 @@ export function confetti(power = 1) {
 }
 
 let audio = null;
+/** The page's one Web Audio context (created on first use, resumed if the browser paused it). */
+export function audioContext() {
+  audio ||= new (window.AudioContext || window.webkitAudioContext)();
+  if (audio.state === 'suspended') audio.resume();
+  return audio;
+}
+
 /** Short synthesized chime. kind: 'tick' | 'quest' | 'level' | 'badge' | 'lucky'. */
 export function chime(kind = 'tick') {
   try {
-    audio ||= new (window.AudioContext || window.webkitAudioContext)();
-    if (audio.state === 'suspended') audio.resume();
+    audioContext();
     const notes = { tick: [880], lucky: [988, 1319], quest: [784, 988, 1175], badge: [659, 880, 1109, 1319], level: [523, 659, 784, 1047, 1319] }[kind] || [880];
     const now = audio.currentTime;
     notes.forEach((f, i) => {
