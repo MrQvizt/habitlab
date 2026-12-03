@@ -1304,9 +1304,27 @@ button.pill { font: inherit; border: 0; cursor: pointer; }
 .sos-sound { position: absolute; top: 0; right: 0; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); font-size: 1.2rem; cursor: pointer; }
 .sos-run.game .sos-timer { font-size: 1.6rem; margin: 2px 0 4px; }
 .sos-game-help { font-size: var(--text-sm); margin: 0 0 8px; }
-.sos-arena { position: relative; height: max(340px, calc(100dvh - 330px)); overflow: hidden; border-radius: 20px; border: 1px solid var(--line); background: linear-gradient(180deg, color-mix(in srgb, var(--ring-habits) 10%, var(--surface)), var(--surface)); touch-action: none; user-select: none; -webkit-user-select: none; }
+.sos-arena { position: relative; height: max(320px, calc(100dvh - 370px)); overflow: hidden; border-radius: 20px; border: 1px solid var(--line); background: linear-gradient(180deg, color-mix(in srgb, var(--ring-habits) 10%, var(--surface)), var(--surface)); touch-action: none; user-select: none; -webkit-user-select: none; }
 .sos-word { position: absolute; left: 0; top: 0; max-width: 72%; padding: 9px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-weight: 700; font-size: var(--text-sm); line-height: 1.2; box-shadow: 0 3px 10px rgb(0 0 0 / .08); cursor: grab; touch-action: none; will-change: transform; z-index: 2; }
 .sos-word.held { cursor: grabbing; box-shadow: 0 8px 22px rgb(0 0 0 / .18); z-index: 3; }
+.sos-word.gold { background: linear-gradient(135deg, #ffe48a, #f2c14e); border-color: #e0a91f; color: #4a3500; box-shadow: 0 0 0 3px rgb(242 193 78 / .35), 0 4px 16px rgb(242 193 78 / .55); animation: sos-glow 1s ease-in-out infinite alternate; }
+@keyframes sos-glow { to { box-shadow: 0 0 0 6px rgb(242 193 78 / .2), 0 4px 22px rgb(242 193 78 / .8); } }
+.sos-hud { display: flex; justify-content: space-between; align-items: center; min-height: 34px; margin: 0 2px 6px; }
+.sos-score { padding: 5px 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); font-weight: 800; font-variant-numeric: tabular-nums; }
+.sos-combo { padding: 5px 12px; border-radius: 999px; background: var(--warm); color: #fff; font-weight: 800; opacity: 0; transition: opacity .2s; }
+.sos-combo.on { opacity: 1; }
+.sos-combo.pop { animation: sos-pop .35s; }
+@keyframes sos-pop { 40% { transform: scale(1.35); } }
+.sos-pts { position: absolute; transform: translate(-50%, 0); font-weight: 900; font-size: 1.2rem; color: var(--accent); pointer-events: none; z-index: 5; animation: sos-rise .9s ease-out forwards; }
+.sos-pts.gold { color: #d39b00; font-size: 1.6rem; }
+@keyframes sos-rise { to { transform: translate(-50%, -60px); opacity: 0; } }
+.sos-spark { position: absolute; pointer-events: none; z-index: 5; font-size: .9rem; animation: sos-spark .7s ease-out forwards; }
+@keyframes sos-spark { to { transform: translate(var(--dx), var(--dy)) scale(.4); opacity: 0; } }
+.sos-zone.plant.grow { animation: sos-grow .6s; }
+@keyframes sos-grow { 30% { transform: scale(1.5) rotate(-8deg); } 60% { transform: scale(1.3) rotate(6deg); } }
+.sos-hint.big { font-size: 1.1rem; text-align: center; background: var(--accent); }
+.sos-final { text-align: center; font-size: 1.4rem; margin: 0 0 8px; }
+.sos-best { display: inline-block; margin-left: 6px; padding: 3px 10px; border-radius: 999px; background: var(--warm); color: #fff; font-size: var(--text-sm); font-weight: 800; animation: sos-pop .5s 2; }
 .sos-word.kind { background: color-mix(in srgb, var(--ring-habits) 14%, var(--surface)); }
 .sos-word.kept { transition: transform .5s cubic-bezier(.5, 0, .4, 1), opacity .5s; opacity: 0; }
 .sos-word.gone { transition: opacity .6s; opacity: 0; }
@@ -1316,11 +1334,11 @@ button.pill { font: inherit; border: 0; cursor: pointer; }
 .sos-zone.plant span { font-size: 2rem; }
 .sos-zone.pulse { animation: sos-pulse .45s; }
 @keyframes sos-pulse { 50% { transform: scale(1.12); } }
-.sos-hint { position: absolute; left: 10px; right: 10px; top: 8px; margin: 0; padding: 8px 12px; border-radius: 12px; background: var(--ink); color: var(--surface); font-size: var(--text-sm); font-weight: 600; opacity: 0; transition: opacity .3s; pointer-events: none; z-index: 4; }
+.sos-hint { position: absolute; left: 50%; bottom: 92px; translate: -50% 0; width: max-content; max-width: calc(100% - 20px); text-align: center; margin: 0; padding: 7px 14px; border-radius: 12px; background: var(--ink); color: var(--surface); font-size: var(--text-sm); font-weight: 600; opacity: 0; transition: opacity .3s; pointer-events: none; z-index: 4; }
 .sos-hint.on { opacity: .92; }
 .sos-kept { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 4px 0 10px; }
 .sos-chip { padding: 6px 12px; border-radius: 999px; background: color-mix(in srgb, var(--warm) 18%, var(--surface)); border: 1px solid var(--line); font-weight: 700; font-size: var(--text-sm); }
-@media (prefers-reduced-motion: reduce) { .sos-breath span { transition: none; } .sos-word.kept, .sos-zone.pulse { transition: none; animation: none; } }
+@media (prefers-reduced-motion: reduce) { .sos-breath span { transition: none; } .sos-word.kept, .sos-zone.pulse, .sos-zone.plant.grow, .sos-word.gold, .sos-combo.pop, .sos-best { transition: none; animation: none; } }
 
 /* ---------- Calendar views (Day / 3 days / Week / Month / Schedule) ---------- */
 .cal-views { display: flex; width: 100%; margin: 4px 0 8px; }
@@ -7912,6 +7930,7 @@ function sanitize(s) {
     sound: g.sound !== false,
     haptics: g.haptics !== false,
     lastLevel: num(g.lastLevel, 1, 1000, 1),
+    ...(num(g.sosBest, 0, 1e6, 0) ? { sosBest: num(g.sosBest, 0, 1e6, 0) } : {}), // best score in Catch your reasons
   };
   const rm = s.reminders && typeof s.reminders === 'object' ? s.reminders : {};
   const hhmm = (v, d) => (typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : d);
@@ -20077,6 +20096,36 @@ async function sayBreath(which) {
   }
 }
 
+// A pentatonic scale, so every combo climbs and every note sounds good together.
+const SCALE = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51];
+
+/** A bright note for catching a word: higher with each step of the combo; golden adds a sparkle. */
+function pling(step = 1, gold = false) {
+  try {
+    const ac = audioContext();
+    const now = ac.currentTime;
+    const i = Math.max(0, Math.min(SCALE.length - 1, step - 1 + (gold ? 2 : 0)));
+    const notes = gold ? [SCALE[i], SCALE[i] * 1.5, SCALE[i] * 2] : [SCALE[i]];
+    notes.forEach((f, k) => {
+      const t = now + k * 0.07;
+      for (const [type, mult, vol] of [['sine', 1, 0.11], ['triangle', 2, 0.03]]) {
+        const o = ac.createOscillator();
+        const g = ac.createGain();
+        o.type = type;
+        o.frequency.value = f * mult;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+        o.connect(g).connect(ac.destination);
+        o.start(t);
+        o.stop(t + 0.4);
+      }
+    });
+  } catch (e) {
+    /* audio unavailable */
+  }
+}
+
 let waves = null;
 
 /**
@@ -20160,7 +20209,7 @@ function stopWaves(fade = 1.5) {
   }
 }
 
-Object.assign(__m, { preloadVoice, sayBreath, startWaves, stopWaves });
+Object.assign(__m, { preloadVoice, sayBreath, pling, startWaves, stopWaves });
 },
 /* js/views/sos.js */ 77: function (__m, __req) {
 // Craving SOS (#/sos): first a reminder of why you're doing this (this morning's reasons), then
@@ -20181,16 +20230,19 @@ Object.assign(__m, { preloadVoice, sayBreath, startWaves, stopWaves });
 // - Catch your reasons: only good things drift down (your reasons, what you're gaining, kind words);
 //   you catch the ones that matter and a plant grows. Picturing the good future you're working
 //   towards (episodic future thinking) made people less impulsive and eat less when food was freely available
-//   (Daniel, Stanton & Epstein 2013). Nothing negative and no food is ever shown.
+//   (Daniel, Stanton & Epstein 2013). Nothing negative and no food is ever shown. To hold
+//   attention (the visual task is what crowds out the craving) it plays like a game: points,
+//   combos with rising notes, rare golden words, a pace that builds, and a best score to beat.
+//   You can't lose: a word you miss just drifts away and comes round again.
 const { esc, icon } = __req(26);
 const store = __req(25);
 const { valueInfo, reasonLine } = __req(52);
 const { chime, confetti, buzz } = __req(44);
-const { sayBreath, preloadVoice, startWaves, stopWaves } = __req(76);
+const { sayBreath, preloadVoice, startWaves, stopWaves, pling } = __req(76);
 
 const TOOLS = {
   puzzle: { emoji: '🧩', title: 'Tile puzzle', min: 3, why: 'A visual puzzle crowds out the picture in your head that keeps the craving going.' },
-  sort: { emoji: '🌱', title: 'Catch your reasons', min: 2, why: 'Your reasons drift down like leaves. Catch the ones that matter to you and watch your plant grow.' },
+  sort: { emoji: '🌱', title: 'Catch your reasons', min: 2, why: 'A game: catch your reasons as they fall, build combos, chase golden words and grow your plant.' },
   breathe: { emoji: '🌬️', title: 'Slow breathing', min: 1, why: 'A calm voice guides you: in for 4, out for 6. Slower breathing helps you pause before deciding.' },
   eyes: { emoji: '😌', title: 'One minute, eyes closed', min: 1, why: 'Close your eyes and listen to the waves. Let thoughts pass like clouds. A soft chime ends the minute.' },
   surf: { emoji: '🌊', title: 'Surf the urge', min: 2, why: 'Cravings rise, peak and fade like a wave. Watch it instead of obeying it.' },
@@ -20203,8 +20255,12 @@ const SURF = ['Notice where you feel the craving — mouth, stomach, chest, hand
 // Catch your reasons: only good words. Common reasons top up your own; kind words are mixed in.
 const GENERIC_REASONS = ['More energy', 'Sleep better', 'Feel strong', 'Move freely', 'Be proud of myself', 'Feel good in my body', 'A long, healthy life', 'Keep up with the people I love', 'Confidence', 'A calm mind', 'Breathe easier', 'Feel free'];
 const KIND_WORDS = ['I can do this', 'One choice at a time', 'I’m worth it', 'I’m getting stronger', 'This feeling will pass', 'I’m proud of me', 'Future me says thanks', 'Calm and in charge'];
-const PLANT = ['🌱', '🌿', '🪴', '🌳', '🌸'];
-const plantFor = (n) => PLANT[n >= 8 ? 4 : n >= 5 ? 3 : n >= 3 ? 2 : n >= 1 ? 1 : 0];
+// The plant grows with your points.
+const PLANT = [[0, '🌱'], [50, '🌿'], [200, '🪴'], [450, '🌳'], [800, '🌸'], [1200, '🌟']];
+const plantFor = (score) => PLANT.filter(([min]) => score >= min).at(-1)[1];
+const POINTS = { reason: 10, kind: 10, gold: 50 };
+const COMBO_MS = 3000; // catch the next word within this to keep the combo going
+const MAX_COMBO = 5;
 
 let tool = null; // running tool id
 let phase = 'pick'; // pick | run | after | done
@@ -20212,7 +20268,7 @@ let timer = null;
 let endsAt = 0;
 let tiles = [];
 let soundOn = true; // the speaker button on the breathing and eyes-closed screens
-let game = null; // catch your reasons: { reasons, queue, words, kept, nextAt, last }
+let game = null; // catch your reasons: { reasons, queue, words, kept, score, combo, lastCatch, spawned, startedAt, nextAt, last, best, newBest }
 
 /** Your reasons as short words: today's picks, your saved reasons and your "why", then common ones. */
 function gameReasons(state) {
@@ -20246,6 +20302,21 @@ function refill(g) {
     g.queue.push({ text, kind: 'reason' });
     if (i % 2 === 1 && kind.length) g.queue.push({ text: kind.shift(), kind: 'kind' });
   });
+}
+
+/** End of a round: remember the best score. */
+function finishGame(ctx) {
+  if (tool !== 'sort' || !game || game.finished) return;
+  game.finished = true;
+  game.best = ctx.state.game?.sosBest || 0;
+  game.newBest = game.score > game.best && game.score > 0;
+  if (game.newBest) {
+    const score = game.score;
+    ctx.update((st) => {
+      st.game = { ...(st.game || {}), sosBest: score };
+      return st;
+    }, { quiet: true, render: false });
+  }
 }
 
 function stop() {
@@ -20314,11 +20385,12 @@ function runHtml() {
 
 // ---------- catch your reasons ----------
 function gameHtml() {
-  const n = game?.kept.length || 0;
-  return `<p class="muted sos-game-help">Tap the words that matter to you, or drag them to your plant.</p>
+  const score = game?.score || 0;
+  return `<p class="muted sos-game-help">Tap the words as they fall. Quick catches build a combo; golden words are worth 5×.</p>
+    <div class="sos-hud" aria-hidden="true"><span class="sos-score">⭐ <b data-score>${score}</b></span><span class="sos-combo" data-combo></span></div>
     <div class="sos-arena" data-arena role="group" aria-label="Falling words. Press Enter on a word to catch it.">
       <p class="sos-hint" data-hint role="status" aria-live="polite"></p>
-      <div class="sos-zone plant" data-zone="plant"><span data-plant aria-hidden="true">${plantFor(n)}</span> <b data-kept>${n}</b></div>
+      <div class="sos-zone plant" data-zone="plant"><span data-plant aria-hidden="true">${plantFor(score)}</span></div>
     </div>`;
 }
 
@@ -20332,46 +20404,94 @@ function runGame(ctx) {
   const haptic = ctx.state.game?.haptics !== false;
   const hint = arena.querySelector('[data-hint]');
   const plant = arena.querySelector('[data-zone=plant]');
+  const comboEl = document.querySelector('[data-combo]');
+  const total = TOOLS.sort.min * 60000;
   let hintTimer = null;
-  const say = (text) => {
+  const say = (text, big = false) => {
     hint.textContent = text;
+    hint.classList.toggle('big', big);
     hint.classList.add('on');
     clearTimeout(hintTimer);
-    hintTimer = setTimeout(() => hint.classList.remove('on'), 2600);
+    hintTimer = setTimeout(() => hint.classList.remove('on'), big ? 2200 : 1800);
   };
-  const place = (w) => (w.el.style.transform = `translate(${w.x}px, ${w.y}px)`);
+  const showCombo = () => {
+    comboEl.textContent = game.combo > 1 ? `×${game.combo} combo` : '';
+    comboEl.classList.toggle('on', game.combo > 1);
+    comboEl.classList.remove('pop');
+    void comboEl.offsetWidth;
+    if (game.combo > 1) comboEl.classList.add('pop');
+  };
+  const place = (w) => (w.el.style.transform = `translate(${w.x}px, ${w.y}px)${w.kind === 'gold' ? ` rotate(${Math.sin(w.y / 30) * 4}deg)` : ''}`);
   const remove = (w) => {
     game.words = game.words.filter((x) => x !== w);
+  };
+  // "+30" rising from the word, and a little burst of sparkles.
+  const pop = (x, y, pts, gold) => {
+    const f = document.createElement('span');
+    f.className = `sos-pts${gold ? ' gold' : ''}`;
+    f.textContent = `+${pts}`;
+    f.style.left = `${x}px`;
+    f.style.top = `${y}px`;
+    arena.appendChild(f);
+    setTimeout(() => f.remove(), 900);
+    if (reduced()) return;
+    const n = gold ? 10 : 6;
+    for (let i = 0; i < n; i++) {
+      const sp = document.createElement('span');
+      sp.className = 'sos-spark';
+      sp.textContent = gold ? (i % 2 ? '✨' : '⭐') : i % 2 ? '✨' : '💛';
+      const a = (i / n) * Math.PI * 2 + Math.random() * 0.5;
+      const d = 30 + Math.random() * (gold ? 50 : 30);
+      sp.style.left = `${x}px`;
+      sp.style.top = `${y}px`;
+      sp.style.setProperty('--dx', `${Math.cos(a) * d}px`);
+      sp.style.setProperty('--dy', `${Math.sin(a) * d}px`);
+      arena.appendChild(sp);
+      setTimeout(() => sp.remove(), 700);
+    }
   };
   const keep = (w) => {
     if (w.el.disabled) return;
     remove(w);
-    if (!game.kept.includes(w.text)) game.kept.push(w.text);
-    const n = game.kept.length;
-    arena.querySelector('[data-kept]').textContent = n;
-    const grew = plantFor(n) !== plantFor(n - 1);
-    arena.querySelector('[data-plant]').textContent = plantFor(n);
+    const now = performance.now();
+    game.combo = now - game.lastCatch < COMBO_MS ? Math.min(MAX_COMBO, game.combo + 1) : 1;
+    game.lastCatch = now;
+    const pts = POINTS[w.kind] * game.combo;
+    const before = plantFor(game.score);
+    game.score += pts;
+    if (w.kind !== 'kind' && !game.kept.includes(w.text)) game.kept.push(w.text);
+    const grew = plantFor(game.score) !== before;
+    document.querySelector('[data-score]').textContent = game.score;
+    arena.querySelector('[data-plant]').textContent = plantFor(game.score);
+    showCombo();
+    const a = arena.getBoundingClientRect();
+    const r = w.el.getBoundingClientRect();
+    pop(r.left - a.left + r.width / 2, r.top - a.top, pts, w.kind === 'gold');
     // Fly into the plant.
     const z = plant.getBoundingClientRect();
-    const a = arena.getBoundingClientRect();
     w.el.classList.add('kept');
     w.el.disabled = true;
     w.el.style.transform = `translate(${z.left - a.left + z.width / 2 - w.w / 2}px, ${z.top - a.top + z.height / 2 - w.el.offsetHeight / 2}px) scale(.3)`;
-    plant.classList.remove('pulse');
+    plant.classList.remove('pulse', 'grow');
     void plant.offsetWidth;
-    plant.classList.add('pulse');
+    plant.classList.add(grew ? 'grow' : 'pulse');
     setTimeout(() => w.el.remove(), reduced() ? 0 : 520);
-    // A moment to picture it: future thinking is what makes this work.
-    say(w.kind === 'reason' ? `Picture it: ${w.text.charAt(0).toLowerCase() + w.text.slice(1)}.` : `${w.text}.`);
-    if (sound) chime(grew ? 'lucky' : 'tick');
-    if (haptic) buzz(grew ? [10, 40, 10] : 10);
+    if (grew) {
+      say(`Your plant grew! ${plantFor(game.score)}`, true);
+      confetti(0.5);
+    } else if (w.kind === 'gold') say(`✨ Golden! Picture it — ${w.text}`);
+    else if (game.combo >= 3) say(['Nice!', 'Great!', 'On fire! 🔥'][Math.min(2, game.combo - 3)]);
+    else if (w.kind === 'reason') say(`✨ Picture it — ${w.text}`);
+    else say(`✨ ${w.text}`);
+    if (sound) (grew ? chime('level') : pling(game.combo, w.kind === 'gold'));
+    if (haptic) buzz(grew ? [12, 40, 12, 40, 20] : w.kind === 'gold' ? [10, 30, 10] : 10);
   };
   const draw = (w) => {
     const el = document.createElement('button');
     el.type = 'button';
     el.className = `sos-word ${w.kind}`;
-    el.textContent = w.text;
-    el.setAttribute('aria-label', `${w.text}. Press Enter to catch it.`);
+    el.textContent = w.kind === 'gold' ? `✨ ${w.text}` : w.text;
+    el.setAttribute('aria-label', `${w.text}${w.kind === 'gold' ? ', golden' : ''}. Press Enter to catch it.`);
     arena.appendChild(el);
     w.el = el;
     if (w.w == null) {
@@ -20419,29 +20539,40 @@ function runGame(ctx) {
     w.el.addEventListener('pointercancel', up);
   };
   for (const w of game.words) draw(w);
+  showCombo();
   const frame = (now) => {
     if (!arena.isConnected || !game) return;
     const dt = Math.min(0.1, (now - (game.last || now)) / 1000);
     game.last = now;
+    // The pace builds over the round: faster words, more of them, closer together.
+    const p = Math.min(1, (Date.now() - game.startedAt) / total);
     const h = arena.clientHeight;
-    const speed = h / (reduced() ? 16 : 11); // px per second: a word takes ~11 s to fall
-    if (now >= game.nextAt && game.words.length < 5) {
+    const speed = (h / (reduced() ? 16 : 11)) * (1 + 1.1 * p);
+    if (now >= game.nextAt && game.words.length < 4 + Math.round(p * 4)) {
       if (!game.queue.length) refill(game);
-      const w = { ...game.queue.shift(), y: -40 };
+      const next = game.queue.shift();
+      game.spawned++;
+      // About one word in seven is golden: worth 5×, a little faster.
+      const gold = next.kind === 'reason' && game.spawned > 2 && Math.random() < 0.16;
+      const w = { ...next, kind: gold ? 'gold' : next.kind, y: -40 };
       game.words.push(w);
       draw(w);
-      game.nextAt = now + 2000 + Math.random() * 900;
+      game.nextAt = now + (2000 - 1100 * p) * (0.8 + Math.random() * 0.4);
     }
     for (const w of [...game.words]) {
       if (w.drag) continue;
-      w.y += speed * dt;
+      w.y += speed * (w.kind === 'gold' ? 1.5 : 1) * dt;
       place(w);
-      // Uncaught words drift gently away; they'll come round again.
+      // A missed word drifts gently away and the combo starts again. No penalty.
       if (w.y > h - 70) {
         remove(w);
         w.el.classList.add('gone');
         w.el.disabled = true;
         setTimeout(() => w.el.remove(), 600);
+        if (game.combo > 1) {
+          game.combo = 1;
+          showCombo();
+        }
       }
     }
     requestAnimationFrame(frame);
@@ -20455,8 +20586,10 @@ __m.default = {
   render(state) {
     if (phase === 'run' && tool) return `<div class="sos-page">${runHtml()}</div>`;
     if (phase === 'after') {
-      const kept = tool === 'sort' && game?.kept.length
-        ? `<div class="sos-wave" aria-hidden="true">${plantFor(game.kept.length)}</div><p class="sos-kicker" style="text-align:center">You caught</p><div class="sos-kept">${game.kept.map((k) => `<span class="sos-chip">${esc(k)}</span>`).join('')}</div>`
+      const kept = tool === 'sort' && game
+        ? `<div class="sos-wave" aria-hidden="true">${plantFor(game.score)}</div>
+          <p class="sos-final"><strong>⭐ ${game.score}</strong> ${game.newBest ? '<span class="sos-best">New best!</span>' : game.best ? `<span class="muted">Best: ${game.best}</span>` : ''}</p>
+          ${game.kept.length ? `<p class="sos-kicker" style="text-align:center">You caught</p><div class="sos-kept">${game.kept.map((k) => `<span class="sos-chip">${esc(k)}</span>`).join('')}</div>` : ''}`
         : '';
       return `<div class="sos-page"><h1>How is the craving now?</h1>${kept}
         <div class="sos-after">
@@ -20516,6 +20649,7 @@ __m.default = {
       }
       if (left <= 0 && tool !== 'walk' && tool !== 'water') {
         stop();
+        finishGame(ctx);
         if (ctx.state.game?.sound !== false) chime('quest');
         if (ctx.state.game?.haptics !== false) buzz([10, 40, 10]);
         phase = 'after';
@@ -20529,7 +20663,7 @@ __m.default = {
       phase = 'run';
       endsAt = Date.now() + TOOLS[tool].min * 60000;
       if (tool === 'puzzle') shuffleTiles();
-      if (tool === 'sort') game = { reasons: gameReasons(ctx.state), queue: [], words: [], kept: [], nextAt: 0, last: 0 };
+      if (tool === 'sort') game = { reasons: gameReasons(ctx.state), queue: [], words: [], kept: [], score: 0, combo: 0, lastCatch: 0, spawned: 0, startedAt: Date.now(), nextAt: 0, last: 0 };
       // Started by a tap, so the browser lets sound play now.
       if (tool === 'breathe' && soundOn && ctx.state.game?.sound !== false) {
         preloadVoice();
@@ -20562,6 +20696,7 @@ __m.default = {
     },
     sosDone(el, ev, ctx) {
       stop();
+      finishGame(ctx);
       phase = 'after';
       ctx.rerender();
     },
@@ -20595,7 +20730,7 @@ function resetSos() {
   game = null;
 }
 
-Object.assign(__m, { TOOLS, KIND_WORDS, gameReasons, resetSos });
+Object.assign(__m, { TOOLS, KIND_WORDS, PLANT, plantFor, POINTS, COMBO_MS, MAX_COMBO, gameReasons, resetSos });
 },
 /* js/views/inbox.js */ 78: function (__m, __req) {
 // Inbox: cheers from friends, people joining your activities and new supporters, newest first.

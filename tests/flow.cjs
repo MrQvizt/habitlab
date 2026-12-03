@@ -216,7 +216,8 @@ const shots = process.argv[3] || null;
     await page.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2);
   }
   await page.waitForTimeout(300);
-  if ((await page.textContent('[data-kept]')) !== '1') errors.push('tapping a word should catch it: ' + (await page.textContent('[data-kept]')));
+  const score1 = Number(await page.textContent('[data-score]'));
+  if (!(score1 >= 10)) errors.push('tapping a word should score points: ' + score1);
   {
     const bb = await topBox('.sos-word:not([disabled])');
     const plant = await page.locator('[data-zone=plant]').boundingBox();
@@ -225,12 +226,16 @@ const shots = process.argv[3] || null;
     await page.mouse.move(plant.x + plant.width / 2, plant.y + 10, { steps: 6 });
     await page.mouse.up();
   }
-  if ((await page.textContent('[data-kept]')) !== '2') errors.push('dragging a word to the plant should catch it');
+  const score2 = Number(await page.textContent('[data-score]'));
+  if (!(score2 > score1)) errors.push(`dragging a word to the plant should score points: ${score1} → ${score2}`);
   if (await page.locator('[data-zone=bin], .sos-word.excuse').count()) errors.push('the game should have no bin and no negative words');
   const gameText = (await page.textContent('main')).toLowerCase();
   for (const w of ['chocolate', 'pizza', 'sweets', 'crisps', 'soda', 'cake', 'burger', 'just this once', 'deserve it']) if (gameText.includes(w)) errors.push(`Catch your reasons mentions "${w}"`);
   await page.click('button[data-action=sosDone]');
-  if (!/You caught/.test(await page.textContent('main'))) errors.push('the caught reasons should be shown afterwards');
+  if (!/⭐ \d+/.test(await page.textContent('main'))) errors.push('the score should be shown afterwards');
+  if (!/New best!/.test(await page.textContent('main'))) errors.push('a first round should be a new best');
+  const best = await page.evaluate(() => JSON.parse(localStorage.getItem('habitlab.v1')).game.sosBest);
+  if (best !== score2 && !(best > score2)) errors.push('best score not saved: ' + best);
   // Slow breathing and eyes closed have a speaker button
   await page.goto(base + '#/today');
   await page.goto(base + '#/sos');

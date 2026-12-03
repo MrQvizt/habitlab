@@ -1284,9 +1284,27 @@ button.pill { font: inherit; border: 0; cursor: pointer; }
 .sos-sound { position: absolute; top: 0; right: 0; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); font-size: 1.2rem; cursor: pointer; }
 .sos-run.game .sos-timer { font-size: 1.6rem; margin: 2px 0 4px; }
 .sos-game-help { font-size: var(--text-sm); margin: 0 0 8px; }
-.sos-arena { position: relative; height: max(340px, calc(100dvh - 330px)); overflow: hidden; border-radius: 20px; border: 1px solid var(--line); background: linear-gradient(180deg, color-mix(in srgb, var(--ring-habits) 10%, var(--surface)), var(--surface)); touch-action: none; user-select: none; -webkit-user-select: none; }
+.sos-arena { position: relative; height: max(320px, calc(100dvh - 370px)); overflow: hidden; border-radius: 20px; border: 1px solid var(--line); background: linear-gradient(180deg, color-mix(in srgb, var(--ring-habits) 10%, var(--surface)), var(--surface)); touch-action: none; user-select: none; -webkit-user-select: none; }
 .sos-word { position: absolute; left: 0; top: 0; max-width: 72%; padding: 9px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-weight: 700; font-size: var(--text-sm); line-height: 1.2; box-shadow: 0 3px 10px rgb(0 0 0 / .08); cursor: grab; touch-action: none; will-change: transform; z-index: 2; }
 .sos-word.held { cursor: grabbing; box-shadow: 0 8px 22px rgb(0 0 0 / .18); z-index: 3; }
+.sos-word.gold { background: linear-gradient(135deg, #ffe48a, #f2c14e); border-color: #e0a91f; color: #4a3500; box-shadow: 0 0 0 3px rgb(242 193 78 / .35), 0 4px 16px rgb(242 193 78 / .55); animation: sos-glow 1s ease-in-out infinite alternate; }
+@keyframes sos-glow { to { box-shadow: 0 0 0 6px rgb(242 193 78 / .2), 0 4px 22px rgb(242 193 78 / .8); } }
+.sos-hud { display: flex; justify-content: space-between; align-items: center; min-height: 34px; margin: 0 2px 6px; }
+.sos-score { padding: 5px 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); font-weight: 800; font-variant-numeric: tabular-nums; }
+.sos-combo { padding: 5px 12px; border-radius: 999px; background: var(--warm); color: #fff; font-weight: 800; opacity: 0; transition: opacity .2s; }
+.sos-combo.on { opacity: 1; }
+.sos-combo.pop { animation: sos-pop .35s; }
+@keyframes sos-pop { 40% { transform: scale(1.35); } }
+.sos-pts { position: absolute; transform: translate(-50%, 0); font-weight: 900; font-size: 1.2rem; color: var(--accent); pointer-events: none; z-index: 5; animation: sos-rise .9s ease-out forwards; }
+.sos-pts.gold { color: #d39b00; font-size: 1.6rem; }
+@keyframes sos-rise { to { transform: translate(-50%, -60px); opacity: 0; } }
+.sos-spark { position: absolute; pointer-events: none; z-index: 5; font-size: .9rem; animation: sos-spark .7s ease-out forwards; }
+@keyframes sos-spark { to { transform: translate(var(--dx), var(--dy)) scale(.4); opacity: 0; } }
+.sos-zone.plant.grow { animation: sos-grow .6s; }
+@keyframes sos-grow { 30% { transform: scale(1.5) rotate(-8deg); } 60% { transform: scale(1.3) rotate(6deg); } }
+.sos-hint.big { font-size: 1.1rem; text-align: center; background: var(--accent); }
+.sos-final { text-align: center; font-size: 1.4rem; margin: 0 0 8px; }
+.sos-best { display: inline-block; margin-left: 6px; padding: 3px 10px; border-radius: 999px; background: var(--warm); color: #fff; font-size: var(--text-sm); font-weight: 800; animation: sos-pop .5s 2; }
 .sos-word.kind { background: color-mix(in srgb, var(--ring-habits) 14%, var(--surface)); }
 .sos-word.kept { transition: transform .5s cubic-bezier(.5, 0, .4, 1), opacity .5s; opacity: 0; }
 .sos-word.gone { transition: opacity .6s; opacity: 0; }
@@ -1296,11 +1314,11 @@ button.pill { font: inherit; border: 0; cursor: pointer; }
 .sos-zone.plant span { font-size: 2rem; }
 .sos-zone.pulse { animation: sos-pulse .45s; }
 @keyframes sos-pulse { 50% { transform: scale(1.12); } }
-.sos-hint { position: absolute; left: 10px; right: 10px; top: 8px; margin: 0; padding: 8px 12px; border-radius: 12px; background: var(--ink); color: var(--surface); font-size: var(--text-sm); font-weight: 600; opacity: 0; transition: opacity .3s; pointer-events: none; z-index: 4; }
+.sos-hint { position: absolute; left: 50%; bottom: 92px; translate: -50% 0; width: max-content; max-width: calc(100% - 20px); text-align: center; margin: 0; padding: 7px 14px; border-radius: 12px; background: var(--ink); color: var(--surface); font-size: var(--text-sm); font-weight: 600; opacity: 0; transition: opacity .3s; pointer-events: none; z-index: 4; }
 .sos-hint.on { opacity: .92; }
 .sos-kept { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 4px 0 10px; }
 .sos-chip { padding: 6px 12px; border-radius: 999px; background: color-mix(in srgb, var(--warm) 18%, var(--surface)); border: 1px solid var(--line); font-weight: 700; font-size: var(--text-sm); }
-@media (prefers-reduced-motion: reduce) { .sos-breath span { transition: none; } .sos-word.kept, .sos-zone.pulse { transition: none; animation: none; } }
+@media (prefers-reduced-motion: reduce) { .sos-breath span { transition: none; } .sos-word.kept, .sos-zone.pulse, .sos-zone.plant.grow, .sos-word.gold, .sos-combo.pop, .sos-best { transition: none; animation: none; } }
 
 /* ---------- Calendar views (Day / 3 days / Week / Month / Schedule) ---------- */
 .cal-views { display: flex; width: 100%; margin: 4px 0 8px; }

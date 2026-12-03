@@ -335,6 +335,7 @@ export function sanitize(s) {
     sound: g.sound !== false,
     haptics: g.haptics !== false,
     lastLevel: num(g.lastLevel, 1, 1000, 1),
+    ...(num(g.sosBest, 0, 1e6, 0) ? { sosBest: num(g.sosBest, 0, 1e6, 0) } : {}), // best score in Catch your reasons
   };
   const rm = s.reminders && typeof s.reminders === 'object' ? s.reminders : {};
   const hhmm = (v, d) => (typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : d);
