@@ -45,6 +45,10 @@ jobs:
       - name: Decide whether to sign and upload
         id: mode
         run: |
+          # Which signing secrets this run can see (names only, never values).
+          for s in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 APPLE_TEAM_ID; do
+            if [ -n "${!s}" ]; then echo "$s: set"; else echo "$s: missing"; fi | tee -a "$GITHUB_STEP_SUMMARY"
+          done
           if [ "$PUBLISH" = true ] && [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_KEY_P8" ] && [ -n "$APPLE_TEAM_ID" ]; then
             echo "sign=true" >> "$GITHUB_OUTPUT"
           else
