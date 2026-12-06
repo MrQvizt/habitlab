@@ -1,10 +1,17 @@
 // Notification delivery.
-// - Android app (Capacitor): native scheduled local notifications, delivered even when the app is closed.
+// - Android and iPhone app (Capacitor): native scheduled local notifications, delivered even when the app is closed.
 // - Browser: best effort — notifications fire only while the page is open (browsers can't schedule
 //   reliably without a server), so the Settings screen explains that the app is better for reminders.
 import { buildReminders, doneReminderIds } from './engine/reminders.js';
 
 const MAX_WEB_DELAY = 24 * 3600 * 1000;
+// iOS keeps at most 64 scheduled notifications per app. The soonest are kept, with room for the test one;
+// the rest are scheduled at a later sync (every time the app opens or your plan changes).
+export const IOS_MAX_PENDING = 60;
+
+function isIOS() {
+  return window.Capacitor?.getPlatform?.() === 'ios';
+}
 let webTimers = [];
 let listening = false;
 
@@ -66,8 +73,9 @@ export function listen() {
  * @param ctx passed through to buildReminders ({habitsOnly, weighing, habits, schedule, streak})
  */
 export async function sync(state, ctx) {
-  const list = buildReminders(state, new Date(), ctx);
+  let list = buildReminders(state, new Date(), ctx);
   const p = platform();
+  if (p === 'native' && isIOS()) list = list.slice(0, IOS_MAX_PENDING); // already sorted by time
   if (p === 'native') {
     const ln = plugin();
     try {
