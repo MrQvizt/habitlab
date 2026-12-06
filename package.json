@@ -9,11 +9,13 @@
     "android:sync": "node tools/build.mjs && npx cap sync android",
     "android:apk": "node tools/build.mjs && npx cap sync android && cd android && ./gradlew assembleDebug",
     "test:browser": "node tools/browser-tests.mjs",
-    "serve": "node tools/serve.mjs"
+    "serve": "node tools/serve.mjs",
+    "ios:sync": "node tools/build.mjs && npx cap sync ios"
   },
   "dependencies": {
     "@capacitor/android": "^7.0.0",
     "@capacitor/core": "^7.0.0",
+    "@capacitor/ios": "^7.6.10",
     "@capacitor/local-notifications": "^7.0.0",
     "@capacitor/preferences": "^7.0.4"
   },

@@ -6,6 +6,9 @@
     "backgroundColor": "#f6f4ef",
     "adjustMarginsForEdgeToEdge": "auto"
   },
+  "ios": {
+    "backgroundColor": "#f6f4ef"
+  },
   "plugins": {
     "LocalNotifications": {
       "smallIcon": "ic_stat_notify",

@@ -1,0 +1,94 @@
+name: Build iPhone app
+
+# The iPhone app is the same screens as the website and the Android app, in Capacitor's iOS shell
+# (ios/), with reminders as native notifications. It is installed through TestFlight, not the App Store.
+#
+# - Every pull request and push: the app is built without signing, to show that it still compiles.
+# - A push to `main` (or a manual run on `main`): the app is signed with the App Store Connect API key
+#   and uploaded to App Store Connect, where it appears in TestFlight after Apple has processed it.
+#   This needs the repository secrets ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 and APPLE_TEAM_ID
+#   (see README → iPhone app). Without them the job builds unsigned and says so; it does not fail.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    runs-on: macos-15
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      PUBLISH: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build web bundle and sync iOS project
+        run: npm run build && npx cap sync ios
+      - name: Version
+        id: version
+        run: |
+          # Build number: minutes from 1 Jan 2025 to the commit, as for the Android versionCode. It only grows.
+          echo "build=$(( ($(git log -1 --format=%ct) - 1735689600) / 60 ))" >> "$GITHUB_OUTPUT"
+          echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Decide whether to sign and upload
+        id: mode
+        run: |
+          # Which signing secrets this run can see (names only, never values).
+          for s in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 APPLE_TEAM_ID; do
+            if [ -n "${!s}" ]; then echo "$s: set"; else echo "$s: missing"; fi | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          if [ "$PUBLISH" = true ] && [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_KEY_P8" ] && [ -n "$APPLE_TEAM_ID" ]; then
+            echo "sign=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "sign=false" >> "$GITHUB_OUTPUT"
+            if [ "$PUBLISH" = true ]; then
+              echo "::warning::Built without signing: add the secrets ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 and APPLE_TEAM_ID to upload to TestFlight."
+            fi
+          fi
+      - name: Build without signing (checks that it compiles)
+        if: steps.mode.outputs.sign != 'true'
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/dd \
+            MARKETING_VERSION=${{ steps.version.outputs.version }} CURRENT_PROJECT_VERSION=${{ steps.version.outputs.build }} \
+            CODE_SIGNING_ALLOWED=NO build
+      - name: Archive, sign and upload to TestFlight
+        if: steps.mode.outputs.sign == 'true'
+        run: |
+          KEY="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$KEY"
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath build/App.xcarchive \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
+            MARKETING_VERSION=${{ steps.version.outputs.version }} CURRENT_PROJECT_VERSION=${{ steps.version.outputs.build }} \
+            "${AUTH[@]}" archive
+          cat > build/ExportOptions.plist <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>teamID</key><string>$APPLE_TEAM_ID</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict>
+          </plist>
+          EOF
+          xcodebuild -exportArchive -archivePath build/App.xcarchive -exportOptionsPlist build/ExportOptions.plist \
+            -exportPath build/export "${AUTH[@]}"
+          rm -f "$KEY"
+          echo "Uploaded build ${{ steps.version.outputs.build }} (version ${{ steps.version.outputs.version }}). It shows in TestFlight once Apple has processed it (usually 5–30 minutes)." >> "$GITHUB_STEP_SUMMARY"

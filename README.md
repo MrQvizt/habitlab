@@ -90,6 +90,41 @@ The Android app is the same web app wrapped with [Capacitor](https://capacitorjs
 notifications, so they arrive even when the app is closed. The shared debug key is `android/app/debug-shared.keystore`.
 It is fine for sideloading, but publishing to the Play Store would need a private release key.
 
+## iPhone app
+
+The iPhone app is the same screens in Capacitor's iOS shell (`ios/`), installed through **TestFlight**, not the
+App Store. Reminders are real notifications that arrive with the app closed. Not in it (yet): the alarm clock
+and the self-updater, which are Android-only — on iPhone a new version arrives through TestFlight instead.
+iOS keeps at most 64 scheduled notifications per app, so the app schedules the 60 soonest and tops them up each
+time it opens.
+
+GitHub Actions (`.github/workflows/ios.yml`) builds it on every push. A build of `main` is signed and uploaded to
+App Store Connect, and shows up in TestFlight after Apple has processed it. Pull requests are only compiled.
+
+### One-time setup (needs the paid Apple Developer Program)
+
+1. **App ID:** developer.apple.com → Certificates, Identifiers & Profiles → Identifiers → **+** → App IDs → App:
+   description `Habit Lab`, Bundle ID **Explicit** `com.mrqvizt.habitlab`. No capabilities needed.
+2. **The app in App Store Connect:** appstoreconnect.apple.com → Apps → **+** → New App: iOS, name `Habit Lab`
+   (any free name), the bundle ID above, SKU `habitlab`. It is never submitted to the App Store.
+3. **API key:** App Store Connect → Users and Access → Integrations → App Store Connect API → Team Keys → **+**,
+   access **Admin**. Download the `.p8` (only possible once); note the Key ID and the Issuer ID.
+4. **Team ID:** developer.apple.com → Account → Membership details.
+5. **GitHub secrets** (repo → Settings → Secrets and variables → Actions): `ASC_KEY_ID`, `ASC_ISSUER_ID`,
+   `ASC_KEY_P8` (the whole text of the `.p8`), `APPLE_TEAM_ID`.
+6. Run the workflow on `main` (Actions → Build iPhone app → Run workflow), or merge anything.
+
+### Installing on your iPhone
+
+1. App Store Connect → Habit Lab → **TestFlight** → Internal Testing → **+** to make a group, and add yourself
+   (your Apple account must be a user of the team, which the account holder is).
+2. Install **TestFlight** from the App Store on the iPhone, open the invite email (or the TestFlight app), and
+   tap **Install**. Later builds appear there as updates; your data stays.
+3. Open Habit Lab → **Settings → Reminders & encouragement** and allow notifications.
+
+A TestFlight build works for 90 days; every build of `main` starts a new 90 days. Internal testing (up to 100
+people on the team) needs no review from Apple.
+
 ## Design
 
 The app works like a native app:
@@ -265,6 +300,7 @@ js/account.js, sync.js, share.js, support.js   your account, merging two copies 
 api/         invite.js: the page behind a shared link (/j/<id>) — its preview in chat apps, then on to the app
 supabase/    the server side: locked tables and the functions the app may call
 android/     Capacitor shell + native alarm clock (app/src/main/java/.../alarm)
+ios/         Capacitor shell for iPhone (TestFlight); tools/ios-assets.py draws its icon
 tests/       unit tests (*.test.mjs), browser suites (*.cjs) and database checks (*.sql)
 tools/       build.mjs (bundler + security headers), serve.mjs, browser-tests.mjs, heavy-state.mjs
 ```
