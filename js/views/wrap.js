@@ -154,13 +154,21 @@ export function wrapReadyCard(state, today) {
     <span class="gift">🎁</span><span class="grow"><b>Your Body Wrap is ready</b><span>${n ? `${n} thank-you note${n === 1 ? '' : 's'} from your body` : 'See what last week did for you'} · +${XP.wrap} XP</span></span>${icon('chevron')}</a>`;
 }
 
-/** Today: live rings for this week, one per body part. */
+/** Today: live rings for this week, one per body part. The ring fills with this week's progress;
+ * the purple bar underneath is the body part's long-term level (points towards the next level). */
 export function bodyRingsCard(state, today) {
   const ws = weekStart(today);
   const w = weekBody(state, ws, { asOf: today, weighing: store.weighing(state) });
   const lv = store.game(state)?.stats?.body?.levels || {};
+  const cell = (o) => {
+    const l = lv[o.id];
+    const lp = l ? Math.max(0, Math.min(1, l.into / l.need)) : 0;
+    const label = `${o.name}: ${Math.round(o.pct * 100)}% this week${l ? `, level ${l.level}, ${Math.round(lp * 100)}% to level ${l.level + 1}` : ''}`;
+    return `<button type="button" class="br" data-action="openOrgan" data-organ="${o.id}" aria-label="${esc(label)}">${ring(o.pct, o.color, { size: 44, stroke: 5.5, label: o.emoji })}<small>${esc(o.short || o.name)}</small>${l ? `<b>Lv ${l.level}</b><span class="br-lvl" aria-hidden="true"><span style="width:${(lp * 100).toFixed(1)}%"></span></span>` : ''}</button>`;
+  };
   return `<div class="section-head"><h2>Your body this week</h2><a href="#/body">Levels →</a></div>
-    <div class="card body-rings" style="grid-template-columns:repeat(${w.organs.length},1fr)">${w.organs.map((o) => `<button type="button" class="br" data-action="openOrgan" data-organ="${o.id}" aria-label="${esc(o.name)}: ${Math.round(o.pct * 100)}% this week">${ring(o.pct, o.color, { size: 44, stroke: 5.5, label: o.emoji })}<small>${esc(o.name)}</small>${lv[o.id] ? `<b>Lv ${lv[o.id].level}</b>` : ''}</button>`).join('')}
+    <div class="card body-rings" style="grid-template-columns:repeat(${w.organs.length},1fr)">${w.organs.map(cell).join('')}
+      <p class="br-key"><span><i class="k-week" aria-hidden="true"></i>Ring: this week</span><span><i class="k-lvl" aria-hidden="true"></i>Bar: level</span></p>
       <a class="br-foot" href="#/wrap/${ws}">${w.closed}/${w.organs.length} rings closed · see this week’s wrap →</a></div>`;
 }
 
