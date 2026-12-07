@@ -94,7 +94,6 @@ function hero(state, date) {
     <div class="hero-pills">
       <a class="pill-stat streak" href="#/rewards">${icon('flame')}${g.streak}-day streak</a>
       <a class="pill-stat xp" href="#/rewards">${icon('star')}${g.todayXp} XP today</a>
-      <a class="pill-stat" href="#/rewards">Level ${g.level}</a>
     </div>
   </section>`;
 }

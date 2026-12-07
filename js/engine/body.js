@@ -36,7 +36,7 @@ export const ORGANS = [
     heads: ['Your gut noticed', 'Your gut says thanks', 'Your gut microbes are partying'],
     fact: '25–29 g of fibre a day is linked to 15–30% less heart disease, stroke, type 2 diabetes and bowel cancer.', src: 'reynolds',
     tip: 'Half a plate of veg at dinner, or beans in one meal, adds 5–10 g of fibre.' },
-  { id: 'sugar', name: 'Blood sugar', emoji: '🩸', color: '#ff2d55', color2: '#bf5af2',
+  { id: 'sugar', name: 'Blood sugar', short: 'Sugar', emoji: '🩸', color: '#ff2d55', color2: '#bf5af2',
     heads: ['Your blood sugar noticed', 'Your blood sugar says thanks', 'Your blood sugar is cruising'],
     fact: 'Moving 150 minutes a week and losing 7% cut new type 2 diabetes by 58% in the DPP trial.', src: 'dpp',
     tip: 'A 10-minute walk after your biggest meal, or one sugary drink swapped for water.' },
@@ -114,7 +114,7 @@ export function weekBody(state, ws, { asOf = addDays(ws, 6), habitsOnly = false,
     if (ate && !partialToday) {
       s.fibre += fib;
       s.fibreDays++;
-    }
+    } else if (ate) s.fibreToday = fib;
     for (const id of Object.keys(state.habits?.log?.[d] || {})) {
       s.habit[id] = (s.habit[id] || 0) + 1;
       s.habitTicks++;
@@ -140,7 +140,10 @@ export function weekBody(state, ws, { asOf = addDays(ws, 6), habitsOnly = false,
     muscle: s.strength / 2,
     brain: (s.activeDays + s.wind * 0.5) / 5,
     knees: s.activeDays / 5,
-    gut: (s.fibreAvg / FIBRE_TARGET) * (s.fibreDays ? Math.min(1, s.fibreDays / 4) : 0) + s.vegDays * 0.05,
+    // Until a whole day is logged, today's meals so far fill the ring, so it moves from the first meal of the week.
+    gut: s.fibreDays
+      ? (s.fibreAvg / FIBRE_TARGET) * Math.min(1, s.fibreDays / 4) + s.vegDays * 0.05
+      : Math.min(1, (s.fibreToday || 0) / FIBRE_TARGET) / 4 + s.vegDays * 0.05,
     sugar: (s.activeDays + s.swaps + s.mealWalks) / 7,
     kidneys: (s.activeDays + s.swaps + h('alcohol_limit')) / 7 + (s.lostPct >= 5 ? 0.25 : 0),
   };
