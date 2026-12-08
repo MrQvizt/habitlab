@@ -1832,6 +1832,11 @@ input[type=time].pm-night-time:focus { box-shadow: 0 0 0 3px rgba(255, 255, 255,
 .w-ranges button { flex: 1; border: 0; background: none; padding: 6px 0; border-radius: 10px; font: inherit; font-size: var(--text-xs); font-weight: 700; color: var(--ink-3); cursor: pointer; }
 .w-ranges button.on { background: var(--surface-2); color: var(--ink); }
 .w-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+/* The weight chart folds away under the numbers: one row to open it. */
+.w-chart { margin-top: 14px; border-top: 1px solid var(--line); }
+.w-chart > summary { display: flex; align-items: center; gap: 8px; min-height: 48px; cursor: pointer; list-style: none; font-size: var(--text-sm); font-weight: 700; color: var(--ink-2); }
+.w-chart > summary > .icon:first-child { color: var(--accent); }
+.w-chart .w-ranges { margin-top: 2px; }
 .w-tile { background: var(--surface-2); border-radius: 14px; padding: 10px; min-width: 0; }
 .w-tile b { display: block; font-size: var(--text-lg); font-weight: 750; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .w-tile span { display: block; font-size: 11px; color: var(--ink-3); font-weight: 600; line-height: 1.3; }
@@ -10192,8 +10197,8 @@ function loggedOut(state) {
         <button type="button" class="btn ghost block" data-action="accountMode" data-m="login" style="margin-top:6px">Back to log in</button></form>`;
   }
   const signup = mode === 'signup';
-  return `${head}<header class="page-head"><div><div class="eyebrow">Your account</div><h1>${signup ? 'Create an account' : 'Log in'}</h1></div></header>
-    <p class="muted" style="margin:-8px 0 14px">${signup ? 'Save your progress online so it’s safe if you lose or change your phone.' : 'Log in to get your progress back, or to keep it saved.'}${state.profile && !state.profile.demo ? ' What’s on this phone now is kept and added to your account.' : ''}</p>
+  return `${head}<header class="page-head"><div><div class="eyebrow">Habit Network account</div><h1>${signup ? 'Create an account' : 'Log in'}</h1></div></header>
+    <p class="muted" style="margin:-8px 0 14px">${signup ? 'One Habit Network account for Habit Lab and Lastly. Your progress is saved online, so it’s safe if you lose or change your phone.' : 'Log in with your Habit Network login to get your progress back, or to keep it saved.'}${state.profile && !state.profile.demo ? ' What’s on this phone now is kept and added to your account.' : ''}</p>
     <div class="segmented" role="tablist" aria-label="Log in or create an account" style="margin-bottom:12px"><button role="tab" class="${signup ? '' : 'on'}" aria-selected="${!signup}" data-action="accountMode" data-m="login">Log in</button><button role="tab" class="${signup ? 'on' : ''}" aria-selected="${signup}" data-action="accountMode" data-m="signup">Create account</button></div>
     <form class="card" data-form="accountSubmit">
       <label class="field"><span>Email</span><input type="email" name="email" required autocomplete="email" inputmode="email" value="${esc(typedEmail)}"></label>
@@ -10217,7 +10222,7 @@ function supporterForm(state, step) {
   // Came here from someone's link: say that it connects by itself once they're in.
   const invited = support.pending() ? `<div class="notice ok" style="margin-bottom:14px">${icon('check')}<div>You’ll be connected to <strong>${esc(support.pendingName() || 'the person who invited you')}</strong> as soon as ${signup ? 'your account is ready' : 'you’re logged in'} — nothing to paste.</div></div>` : '';
   return `<header class="page-head"><div><div class="eyebrow">Support someone</div><h1>${signup ? 'Create a supporter account' : 'Log in'}</h1></div></header>
-    <p class="muted" style="margin:-8px 0 14px">${signup ? 'An account for cheering someone on: follow how it’s going — the parts they choose to show you — join their walks and send a cheer. No plan to fill in.' : 'Log in to see the people you support.'}${state.profile && !state.profile.demo ? ' Your own progress on this phone is kept, and saved to the account too.' : ''}</p>
+    <p class="muted" style="margin:-8px 0 14px">${signup ? 'An account for cheering someone on: follow how it’s going — the parts they choose to show you — join their walks and send a cheer. No plan to fill in.' : 'Log in with your Habit Network login to see the people you support.'}${state.profile && !state.profile.demo ? ' Your own progress on this phone is kept, and saved to the account too.' : ''}</p>
     ${invited}
     <div class="segmented" role="tablist" aria-label="Create a supporter account or log in" style="margin-bottom:12px"><button role="tab" class="${signup ? 'on' : ''}" aria-selected="${signup}" data-action="accountMode" data-m="signup">Create account</button><button role="tab" class="${signup ? '' : 'on'}" aria-selected="${!signup}" data-action="accountMode" data-m="login">Log in</button></div>
     <form class="card" data-form="accountSubmit">
@@ -10233,7 +10238,7 @@ function supporterForm(state, step) {
 /** Logged in with a supporter's account and no plan of your own. */
 function supporterAccount(state, me) {
   return `<a class="btn ghost small" href="#/support" style="margin:0 0 6px -10px">${icon('back')}People you support</a>
-    <header class="page-head"><div><div class="eyebrow">Your account</div><h1>Supporter account</h1></div></header>
+    <header class="page-head"><div><div class="eyebrow">Habit Network account</div><h1>Supporter account</h1></div></header>
     <div class="card"><div class="row between nowrap"><div style="min-width:0"><strong style="overflow-wrap:anywhere">${esc(me.email || 'Logged in')}</strong><small class="muted" style="display:block">For supporting someone — no plan of your own</small></div><span class="tag green">${icon('check')}Logged in</span></div>
       <form data-form="accountName" style="margin-top:14px"><label class="field"><span>Your first name <span class="hint">What the people you support see when you join or cheer</span></span><input type="text" name="name" required maxlength="40" autocomplete="given-name" value="${esc(state.supporter?.name || me.name || '')}"></label>
         <div class="row" style="flex-wrap:wrap;gap:8px"><button class="btn" ${busy ? 'disabled' : ''}>Save name</button><button type="button" class="btn ghost" data-action="accountLogout">Log out</button></div></form></div>
@@ -10244,14 +10249,14 @@ function loggedIn(state, me) {
   if (me.arriving) return '<p class="muted" style="padding:28px 4px">One moment…</p>'; // from an email link: finding out whose account it is
   if (!state.profile && (state.supporter || me.role === 'supporter')) return supporterAccount(state, me);
   if (me.confirmed && !state.profile) {
-    return `<header class="page-head"><div><div class="eyebrow">Your account</div><h1>Email confirmed ✓</h1></div></header>
+    return `<header class="page-head"><div><div class="eyebrow">Habit Network account</div><h1>Email confirmed ✓</h1></div></header>
       <div class="card"><p style="margin-top:0"><strong>${esc(me.email || 'Your account')}</strong> is ready.</p>
         <p><strong>Using the Habit Lab app on your phone?</strong> Open it and go to <em>Settings → Save your progress → Log in</em> with this email. Everything on your phone is then saved to your account.</p>
         <p class="muted" style="font-size:var(--text-sm)">Want to use Habit Lab here in the browser instead? Start below — once your phone has saved its progress, logging in here brings it all in.</p>
         <div class="row" style="gap:8px;flex-wrap:wrap"><a class="btn primary" href="#/start">Start here</a><button class="btn ghost" data-action="accountSync">Check for saved progress</button></div></div>`;
   }
   return `<a class="btn ghost small" href="#/settings" style="margin:0 0 6px -10px">${icon('back')}Settings</a>
-    <header class="page-head"><div><div class="eyebrow">Your account</div><h1>Saved online</h1></div></header>
+    <header class="page-head"><div><div class="eyebrow">Habit Network account</div><h1>Saved online</h1></div></header>
     <div class="card"><div class="row between nowrap"><div><strong>${esc(me.email || 'Logged in')}</strong><small class="muted" style="display:block">Last saved ${esc(ago(me.lastSync))}${me.pending ? ' · saving…' : ''}</small></div><span class="tag green">${icon('check')}On</span></div>
       <p class="muted" style="font-size:var(--text-sm)">Everything you log is saved to your account a few seconds later. Log in on a new phone to get it all back.</p>
       ${state.profile?.demo ? '<div class="notice info">Demo data isn’t saved to your account. Start your own plan and it will be.</div>' : ''}
@@ -10262,7 +10267,7 @@ function loggedIn(state, me) {
 }
 
 function newPassword() {
-  return `<header class="page-head"><div><div class="eyebrow">Your account</div><h1>Choose a new password</h1></div></header>
+  return `<header class="page-head"><div><div class="eyebrow">Habit Network account</div><h1>Choose a new password</h1></div></header>
     <form class="card" data-form="accountNewPassword"><label class="field"><span>New password <span class="hint">at least 8 characters</span></span><input type="password" name="password" required minlength="8" autocomplete="new-password"></label>
       <button class="btn primary block">Save password</button></form>`;
 }
@@ -17691,6 +17696,13 @@ function wrapsCard(state, date, weigh) {
 }
 
 let range = '3m';
+// The chart is folded away until you ask for it; once opened it stays open while you look around (changing the range redraws the card).
+let chartOpen = false;
+if (typeof document !== 'undefined') {
+  document.addEventListener('toggle', (ev) => {
+    if (ev.target.classList?.contains('w-chart')) chartOpen = ev.target.open;
+  }, true);
+}
 const RANGES = [['1m', '1M', 30], ['3m', '3M', 91], ['6m', '6M', 182], ['all', 'All', 0]];
 
 /** Where you are on the 5 → 7 → 10 → 15% road (from your starting weight). */
@@ -17721,7 +17733,7 @@ function changeChips(state, date, { trend, conv, unit }) {
   return chips.join('');
 }
 
-/** Your weight, at the bottom of Progress: trend weight, change, the chart, one-tap weigh-in and milestones. */
+/** Your weight, at the bottom of Progress: trend weight, change, one-tap weigh-in and milestones, with the chart folded away under them. */
 function weightHero(state, date) {
   const p = state.profile;
   const u = p.units === 'imperial' ? 'imperial' : 'metric';
@@ -17764,8 +17776,6 @@ function weightHero(state, date) {
       <div class="w-sub">${changeChips(state, date, { trend, conv, unit })}${maintain ? `<span class="w-chip">Keeping within ${conv(state.maintainKg - 2).toFixed(0)}–${conv(state.maintainKg + 2).toFixed(0)}</span>` : ''}</div>
     </div>
     <button class="w-weigh ${todays ? 'done' : ''}" data-action="openWeigh">${icon(todays ? 'check' : 'scale')}<span>${todays ? conv(todays.kg).toFixed(1) : 'Weigh in'}</span></button></div>
-    <div class="w-ranges" role="tablist" aria-label="Chart range">${RANGES.map(([k, l]) => `<button role="tab" class="${range === k ? 'on' : ''}" aria-selected="${range === k}" data-action="range" data-value="${k}">${l}</button>`).join('')}</div>
-    ${trendChart(shown, { target, projection, band, conv, unitLabel: unit, width: narrow ? 360 : 640, height: narrow ? 210 : 240 })}
     <div class="w-tiles">
       <div class="w-tile"><b>${rateText}</b><span>${rate == null ? 'a week (need more weigh-ins)' : `${unit} a week, ${rateSpanText(pace.weeks)}`}</span></div>
       <div class="w-tile"><b>${next ? `${conv(Math.max(0, trend - next.weightKg)).toFixed(1)} ${unit}` : '🎉'}</b><span>${next ? `to −${next.pct}%${eta ? ` · ~${eta}` : ''}` : 'every milestone reached'}</span></div>
@@ -17773,7 +17783,12 @@ function weightHero(state, date) {
     </div>
     ${maintain ? '' : `<div class="ms-strip">${ms.map((m) => `<div class="ms ${done.includes(m) ? 'done' : m === next ? 'next' : ''}"><b>${done.includes(m) ? '✓ ' : ''}${m.pct}%</b><span>${conv(m.weightKg).toFixed(1)}</span></div>`).join('')}</div>
     <p class="ms-info">${esc((next || ms[ms.length - 1]).info)}</p>`}
-    <p class="muted" style="font-size:var(--text-xs);margin:8px 2px 0">Dots are ${daily ? 'daily' : 'your'} weigh-ins; the line is the smoothed trend — water and salt move a single day by 1–2 kg. BMI ${bmi(trend, p.heightCm).toFixed(1)} (${bmiCategory(bmi(trend, p.heightCm))}); waist and how you feel count too. <a href="#/journey">Your journey</a></p>
+    <details class="w-chart" ${chartOpen ? 'open' : ''}><summary>${icon('progress')}<span class="grow">Weight chart</span>${icon('chevron')}</summary>
+      <div class="w-ranges" role="tablist" aria-label="Chart range">${RANGES.map(([k, l]) => `<button role="tab" class="${range === k ? 'on' : ''}" aria-selected="${range === k}" data-action="range" data-value="${k}">${l}</button>`).join('')}</div>
+      ${trendChart(shown, { target, projection, band, conv, unitLabel: unit, width: narrow ? 360 : 640, height: narrow ? 210 : 240 })}
+      <p class="muted" style="font-size:var(--text-xs);margin:6px 2px 0">Dots are ${daily ? 'daily' : 'your'} weigh-ins; the line is the smoothed trend — water and salt move a single day by 1–2 kg.</p>
+    </details>
+    <p class="muted" style="font-size:var(--text-xs);margin:8px 2px 0">BMI ${bmi(trend, p.heightCm).toFixed(1)} (${bmiCategory(bmi(trend, p.heightCm))}); waist and how you feel count too. <a href="#/journey">Your journey</a></p>
   </section>`;
 }
 
@@ -19261,7 +19276,7 @@ __m.default = {
       </div>`;
     const me = account.current();
     return head('Settings', 'Habit Lab') + `
-      <div class="card tight"><ul class="rows"><li><a class="lrow" href="#/account" style="text-decoration:none"><span class="slot-ico">${icon('check')}</span><span class="body"><span class="title" style="display:block">${me ? 'Account' : 'Save your progress'}</span><span class="sub" style="display:block">${me ? esc(`${me.email || 'Logged in'} · saved online`) : 'Create an account or log in — keep everything if you change phone'}</span></span><span class="trail">${icon('chevron')}</span></a></li></ul></div>
+      <div class="card tight"><ul class="rows"><li><a class="lrow" href="#/account" style="text-decoration:none"><span class="slot-ico">${icon('check')}</span><span class="body"><span class="title" style="display:block">${me ? 'Account' : 'Save your progress'}</span><span class="sub" style="display:block">${me ? esc(`${me.email || 'Logged in'} · saved online`) : 'Log in with your Habit Network login — keep everything if you change phone'}</span></span><span class="trail">${icon('chevron')}</span></a></li></ul></div>
       <div class="card tight"><ul class="rows">${SECTIONS.map(([id, t, sub, ic]) => `<li><a class="lrow" href="#/settings/${id}" style="text-decoration:none"><span class="slot-ico">${icon(ic)}</span><span class="body"><span class="title" style="display:block">${t}</span><span class="sub" style="display:block">${esc(sub)}</span></span><span class="trail">${icon('chevron')}</span></a></li>`).join('')}</ul></div>
       <div class="card tight"><ul class="rows">
         <li><a class="lrow" href="#/learn" style="text-decoration:none"><span class="slot-ico">${icon('learn')}</span><span class="body"><span class="title" style="display:block">The evidence</span><span class="sub" style="display:block">The research behind every feature</span></span><span class="trail">${icon('chevron')}</span></a></li>

@@ -97,7 +97,12 @@ const shots = process.argv[3] || null;
   if (counted.done !== counted.ticked) errors.push('day counter does not match ticked rows: ' + JSON.stringify(counted));
   // Progress ends on your weight: trend, chart, next milestone, one-tap weigh-in — below everything else
   await page.goto(base + '#/progress');
-  await page.waitForSelector('.w-hero .trend-chart');
+  await page.waitForSelector('.w-hero .w-big');
+  // The chart is folded away until you ask for it
+  if (await page.locator('.w-hero .trend-chart').isVisible()) errors.push('Progress: the weight chart should be folded away at first');
+  if (!(await page.locator('.w-hero .w-tiles').isVisible()) || !(await page.locator('.w-hero .w-weigh').isVisible())) errors.push('Progress: the numbers and the weigh-in button should show without opening the chart');
+  await page.click('.w-hero .w-chart > summary');
+  await page.waitForSelector('.w-hero .w-chart[open] .trend-chart');
   const place = await page.evaluate(() => {
     const after = (a, b) => !!(a && b && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_PRECEDING)); // b comes before a
     const hero = document.querySelector('main .w-hero');
@@ -120,6 +125,16 @@ const shots = process.argv[3] || null;
   if (Math.min(...yTicks) < 95) errors.push('chart axis should hug your weight, not stretch to a far goal: ' + yTicks.join(','));
   await page.click('.w-ranges button[data-value=all]');
   await page.waitForSelector('.w-ranges button.on[data-value=all]');
+  if (!(await page.locator('.w-hero .trend-chart').isVisible())) errors.push('Progress: changing the range folded the chart away');
+  // …and it stays as you left it while you look around, then folds again when you close it
+  await page.goto(base + '#/today');
+  await page.waitForSelector('.tg-hero');
+  await page.goto(base + '#/progress');
+  await page.waitForSelector('.w-hero .w-big');
+  if (!(await page.locator('.w-hero .trend-chart').isVisible())) errors.push('Progress: the chart did not stay open after a visit to Today');
+  await page.click('.w-hero .w-chart > summary');
+  await page.waitForTimeout(200);
+  if (await page.locator('.w-hero .trend-chart').isVisible()) errors.push('Progress: the chart did not fold away again');
   await page.click('.w-hero .w-weigh');
   await page.waitForSelector('.sheet form[data-form=sheetWeigh]');
   await page.keyboard.press('Escape');
