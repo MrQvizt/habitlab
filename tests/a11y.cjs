@@ -61,6 +61,12 @@ const routes = ['today', 'meals', 'move', 'habits', 'diary', 'progress', 'journe
       await page.goto(base + '#/' + r);
       await audit(r);
     }
+    // Progress again with the weight chart opened (it is folded away by default)
+    await page.goto(base + '#/progress');
+    await page.click('.w-hero .w-chart > summary');
+    await page.waitForSelector('.w-chart[open] .trend-chart');
+    await audit('progress, chart open');
+    await page.click('.w-hero .w-chart > summary');
     // A sheet
     await page.goto(base + '#/today');
     await page.waitForSelector('.body-rings .br');
