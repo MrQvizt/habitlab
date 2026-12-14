@@ -294,7 +294,18 @@ export function start(ctx) {
   });
 }
 
-/** Delete your account's copy of your data (the account login itself stays). */
+/** Delete Habit Lab's data in your account (the login, and Lastly's data, stay). */
 export async function deleteCloudCopy() {
   await rpc('hl_delete_my_data');
+}
+
+/**
+ * Delete the Habit Network account: the login and the data of every app that uses it. Returns
+ * 'ownsSpaces' (deleting nothing) while you own Lastly shared spaces that have other members.
+ */
+export async function deleteAccount() {
+  if ((await rpc('can_delete_account')) === false) return 'ownsSpaces';
+  await rpc('delete_my_account');
+  await logOut();
+  return 'deleted';
 }
