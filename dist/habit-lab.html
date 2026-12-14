@@ -9924,12 +9924,23 @@ function start(ctx) {
   });
 }
 
-/** Delete your account's copy of your data (the account login itself stays). */
+/** Delete Habit Lab's data in your account (the login, and Lastly's data, stay). */
 async function deleteCloudCopy() {
   await rpc('hl_delete_my_data');
 }
 
-Object.assign(__m, { onChange, current, markConfirmed, rpc, signUp, setAbout, logIn, resetPassword, setPassword, logOut, takeTokensFromUrl, whoAmI, syncNow, queue, start, deleteCloudCopy });
+/**
+ * Delete the Habit Network account: the login and the data of every app that uses it. Returns
+ * 'ownsSpaces' (deleting nothing) while you own Lastly shared spaces that have other members.
+ */
+async function deleteAccount() {
+  if ((await rpc('can_delete_account')) === false) return 'ownsSpaces';
+  await rpc('delete_my_account');
+  await logOut();
+  return 'deleted';
+}
+
+Object.assign(__m, { onChange, current, markConfirmed, rpc, signUp, setAbout, logIn, resetPassword, setPassword, logOut, takeTokensFromUrl, whoAmI, syncNow, queue, start, deleteCloudCopy, deleteAccount });
 },
 /* js/support.js */ 38: function (__m, __req) {
 // A supporter's account: the people you support. Who you follow is kept with your account, so it is
@@ -10114,6 +10125,7 @@ Object.assign(__m, { list, isFresh, person, load, follow, unfollow, join, leave,
 const { esc, icon } = __req(26);
 const account = __req(37);
 const support = __req(38);
+const store = __req(25);
 
 let mode = 'login'; // 'login' | 'signup' | 'forgot'
 let typedName = ''; // a supporter's first name, kept like the email
@@ -10268,9 +10280,18 @@ function loggedIn(state, me) {
       <p class="muted" style="font-size:var(--text-sm)">Everything you log is saved to your account a few seconds later. Log in on a new phone to get it all back.</p>
       ${state.profile?.demo ? '<div class="notice info">Demo data isn’t saved to your account. Start your own plan and it will be.</div>' : ''}
       <div class="row" style="flex-wrap:wrap;gap:8px"><button class="btn" data-action="accountSync" ${busy ? 'disabled' : ''}>Save now</button><button class="btn ghost" data-action="accountLogout">Log out</button></div></div>
-    <details class="card"><summary style="cursor:pointer"><strong>Delete my saved data</strong></summary>
-      <p class="muted" style="font-size:var(--text-sm)">Removes the copy in your account. What’s on this phone stays. It’s saved again next time you log something unless you log out first.</p>
-      <button class="btn ghost danger small" data-action="accountDeleteCloud">Delete the saved copy</button></details>`;
+    ${deleteChoices()}`;
+}
+
+/** What to delete: only Habit Lab's data (the login stays), or the whole account. */
+function deleteChoices() {
+  return `<details class="card"><summary style="cursor:pointer"><strong>Delete data</strong></summary>
+      <div style="margin-top:10px"><strong>Delete Habit Lab data</strong>
+        <p class="muted" style="font-size:var(--text-sm);margin:4px 0 8px">Your plan, progress and the people you support are deleted from this phone and your account. Your Habit Network login, email and Lastly data stay.</p>
+        <button class="btn ghost danger small" data-action="accountDeleteData">Delete Habit Lab data</button></div>
+      <div style="margin-top:16px"><strong>Delete account and all data</strong>
+        <p class="muted" style="font-size:var(--text-sm);margin:4px 0 8px">Removes your Habit Network login and the data of Habit Lab and Lastly. You can’t log in to either app with it again.</p>
+        <button class="btn ghost danger small" data-action="accountDeleteAccount">Delete account and all data</button></div></details>`;
 }
 
 function newPassword() {
@@ -10389,17 +10410,34 @@ __m.default = {
       }
       ctx.rerender();
     },
-    async accountDeleteCloud(el, ev, ctx) {
-      if (!(await ctx.confirm('Delete the copy of your data saved in your account? What’s on this phone stays.', { ok: 'Delete' }))) return;
+    async accountDeleteData(el, ev, ctx) {
+      if (!(await ctx.confirm('Delete your Habit Lab data from this phone and your account? Your login and Lastly stay. This can’t be undone.', { ok: 'Delete Habit Lab data', danger: true }))) return;
       try {
         await account.deleteCloudCopy();
-        await account.logOut();
-        support.forget();
-        ctx.toast('Your saved copy is deleted and you’re logged out.');
       } catch (e) {
-        ctx.toast(e.message);
+        return ctx.toast(e.message);
       }
-      ctx.rerender();
+      support.forget();
+      store.clearAll();
+      ctx.set(store.emptyState(), { render: false });
+      store.clearAll();
+      ctx.toast('Your Habit Lab data is deleted. You’re still logged in.');
+      ctx.go('#/start');
+    },
+    async accountDeleteAccount(el, ev, ctx) {
+      if (!(await ctx.confirm('Delete your Habit Network account? Your login and the data of Habit Lab and Lastly are removed. This can’t be undone.', { ok: 'Delete account', danger: true }))) return;
+      try {
+        const outcome = await account.deleteAccount();
+        if (outcome === 'ownsSpaces') return ctx.toast('You own shared spaces in Lastly with other members. Hand them over or delete them in Lastly first.');
+      } catch (e) {
+        return ctx.toast(e.message);
+      }
+      support.forget();
+      store.clearAll();
+      ctx.set(store.emptyState(), { render: false });
+      store.clearAll();
+      ctx.toast('Your account is deleted.');
+      ctx.go('#/start');
     },
   },
 };
